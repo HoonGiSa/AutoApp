@@ -116,7 +116,18 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
   }
 
   // 선택 서비스는 실패해도 전체 날씨는 보여주고, 그 칸에만 안내 문구를 둡니다.
-  const soft = (promise, message) => promise.then(value => value, () => ({unavailable: message}));
+  // 실패 원인을 사람이 읽을 수 있게 바꿉니다 (인증키·주소는 담지 않음).
+  //   공공데이터포털은 키가 그 서비스에 등록되지 않았으면 JSON 대신 XML 오류를 돌려줍니다 → 승인 반영 대기로 안내
+  const reason = error => {
+    if (error instanceof SyntaxError) return '인증키가 이 서비스에 아직 등록되지 않았어요 (승인 후 반영까지 1~2시간 걸릴 수 있어요)';
+    const status = /\((\d{3})\)/.exec(error?.message || '')?.[1];
+    if (error instanceof ApiError && status) return `외부 서비스가 요청을 거절했어요 (${status})`;
+    const code = /코드 (\d+)/.exec(error?.message || '')?.[1];
+    if (code) return `응답 오류 (코드 ${code})`;
+    if (/no (data|mid data|station)/.test(error?.message || '')) return '이 지역 자료가 아직 없어요';
+    return '응답을 받지 못했어요';
+  };
+  const soft = (promise, message) => promise.then(value => value, error => ({unavailable: `${message} · 원인: ${reason(error)}`}));
 
   async function status() {
     return {kma: Boolean(env.KMA_API_KEY?.trim())};
@@ -168,22 +179,23 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     const airKey = (env.AIRKOREA_API_KEY || env.KMA_API_KEY || '').trim();
     const [weather, mid, airInfo, uvInfo] = await Promise.all([
       cached({nx: place.nx, ny: place.ny}),
-      midForecast(place.lat, place.lon).catch(() => null),
+      midForecast(place.lat, place.lon).catch(error => ({failed: reason(error)})),
       soft(air.measure(decodeKey(airKey), place.lat, place.lon), '미세먼지는 에어코리아 대기오염정보·측정소정보 서비스 활용 신청 후 보여요.'),
       kakaoKey
         ? soft(uv.index(serviceKey(), kakaoKey, place.lat, place.lon), '자외선은 기상청 생활기상지수 서비스 활용 신청 후 보여요.')
         : {unavailable: '자외선 지역 확인에 KAKAO_REST_API_KEY가 필요해요.'},
     ]);
     // 주간예보: 단기예보가 있는 날(오늘~3일 뒤) + 중기예보(그 뒤 ~10일)
+    const midDays = Array.isArray(mid) ? mid : [];
     const known = new Set(weather.daily.map(day => day.date));
-    const daily = [...weather.daily, ...(mid || []).filter(day => !known.has(day.date))].slice(0, 10);
+    const daily = [...weather.daily, ...midDays.filter(day => !known.has(day.date))].slice(0, 10);
     const today = weather.daily[0]?.date ?? new Date(now() + 9 * 3600e3).toISOString().slice(0, 10);
     return {
       place: place.name,
       source: '기상청',
       ...weather,
       daily,
-      weeklyNote: mid ? null : '4일 뒤부터의 주간예보는 기상청 중기예보 서비스 활용 신청 후 보여요.',
+      weeklyNote: Array.isArray(mid) ? null : `나머지 날은 기상청 중기예보로 채워요 · 원인: ${mid.failed}`,
       sun: sunTimes(place.lat, place.lon, today),
       air: airInfo,
       uv: uvInfo,

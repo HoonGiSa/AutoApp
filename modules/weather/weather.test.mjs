@@ -118,7 +118,8 @@ test('weather API uses the grid, caches per grid and hides key errors', async ()
     calls.push(url);
     const op = url.pathname.split('/').at(-1);
     const items = {getUltraSrtNcst: ncst, getUltraSrtFcst: ultra, getVilageFcst: url.searchParams.get('base_time') === '0200' ? minMax : village}[op];
-    if (!items) throw new Error('선택 서비스 미승인'); // 중기예보·미세먼지·자외선은 실패해도 날씨는 나와야 함
+    // 중기예보·미세먼지·자외선: 키가 서비스에 등록 전이면 공공데이터포털은 XML을 돌려줌 → JSON 읽기 실패. 그래도 날씨는 나와야 함
+    if (!items) throw new SyntaxError('Unexpected token <');
     return {response: {header: {resultCode: '00'}, body: {items: {item: items}}}};
   };
   const weather = createWeatherModule({env: {KMA_API_KEY: 'test%2Bkey', KAKAO_REST_API_KEY: 'kakao'}, fetchJson, now: () => kst('2026-12-02T14:50')});
@@ -136,6 +137,9 @@ test('weather API uses the grid, caches per grid and hides key errors', async ()
   assert.match(result.air.unavailable, /에어코리아/);
   assert.match(result.uv.unavailable, /생활기상지수/);
   assert.match(result.weeklyNote, /중기예보/);
+  assert.match(result.weeklyNote, /아직 등록되지 않았어요/);
+  assert.match(result.uv.unavailable, /아직 등록되지 않았어요/);
+  assert.doesNotMatch(JSON.stringify(result), /test+key|test%2Bkey/); // 인증키는 응답에 없음
 
   await now({url: new URL('http://x/api/weather/now?lat=37.56&lon=126.99')}); // 같은 격자 → 캐시
   assert.equal(calls.filter(url => url.pathname.includes('VilageFcstInfoService')).length, 4);

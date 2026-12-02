@@ -61,7 +61,7 @@ export function createUvService({fetchJson, now = () => Date.now()}) {
       url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '10', dataType: 'JSON', areaNo: area, time});
       const promise = fetchJson(url).then(data => {
         const header = data?.response?.header;
-        if (!header || header.resultCode !== '00') throw new Error('uv api');
+        if (!header || header.resultCode !== '00') throw new Error(`생활기상지수 응답 오류 (코드 ${String(header?.resultCode ?? '').replace(/\D/g, '') || '미상'})`);
         const item = [].concat(data.response.body?.items?.item || [])[0];
         if (!item) throw new Error('no data');
         return item;

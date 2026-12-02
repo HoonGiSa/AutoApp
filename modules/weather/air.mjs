@@ -19,7 +19,7 @@ const number = value => (value === undefined || value === null || value === '' |
 
 function itemsOf(data) {
   const header = data?.response?.header;
-  if (!header || header.resultCode !== '00') throw new Error('air api');
+  if (!header || header.resultCode !== '00') throw new Error(`에어코리아 응답 오류 (코드 ${String(header?.resultCode ?? '').replace(/\D/g, '') || '미상'})`);
   const items = data.response.body?.items;
   return Array.isArray(items) ? items : Array.isArray(items?.item) ? items.item : [];
 }
