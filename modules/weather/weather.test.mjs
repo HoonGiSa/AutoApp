@@ -66,6 +66,23 @@ test('forecast responses are summarized for the screen', () => {
   assert.equal(summary.observedAt, '2026-12-02T14:00:00+09:00');
 });
 
+test('today min/max are corrected by observed and hourly temperatures', () => {
+  // 지금 16°인데 새벽 예보 최고는 14°, 밤 예보 기온은 새벽 최저(4°)보다 낮은 2°인 날
+  const warm = ncst.map(item => (item.category === 'T1H' ? {...item, obsrValue: '16'} : item));
+  const village = [
+    ...fcst('20261202', '1800', {TMP: '9', POP: '20'}),
+    ...fcst('20261202', '2300', {TMP: '2', POP: '10'}),
+    ...fcst('20261203', '0600', {TMP: '-5', TMN: '-5'}), // 내일 값은 빼야 함
+  ];
+  const forecastOnly = [...fcst('20261202', '0600', {TMN: '4'}), ...fcst('20261202', '1500', {TMX: '14'})];
+  const summary = summarize({ncst: warm, ultra, village, minMax: forecastOnly, today: '20261202'});
+  assert.deepEqual([summary.today.min, summary.today.max], [2, 16]);
+
+  // 관측·예보가 모두 예보 최저·최고 안쪽이면 예보값 그대로
+  const mild = summarize({ncst, ultra, village: [], minMax, today: '20261202'});
+  assert.deepEqual([mild.today.min, mild.today.max], [-3, 6]);
+});
+
 test('weather API uses the grid, caches per grid and hides key errors', async () => {
   const calls = [];
   const fetchJson = async url => {

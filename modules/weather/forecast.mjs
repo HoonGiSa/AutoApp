@@ -103,6 +103,18 @@ export function summarize({ncst, ultra, village, minMax, today}) {
   const pops = todaysVillage.map(slot => num(slot.POP)).filter(v => v !== null);
   const pick = (slots, key) => slots.map(slot => num(slot[key])).find(v => v !== null) ?? null;
 
+  // 오늘 최저·최고 보정: 새벽 2시 예보(TMN·TMX)만 쓰면 예보보다 따뜻해진 날 "지금 16°, 최고 14°"처럼 어색해집니다.
+  // 예보값, 지금 관측 기온, 오늘 남은 시간의 시간별 예보(초단기 T1H, 단기 TMP) 중 가장 낮은/높은 값을 씁니다.
+  const temps = [
+    num(observed.T1H),
+    ...hourly.filter(slot => slot.date === today).map(slot => num(slot.T1H)),
+    ...todaysVillage.map(slot => num(slot.TMP)),
+  ].filter(v => v !== null);
+  const forecastMin = pick(todaysMinMax, 'TMN');
+  const forecastMax = pick(todaysMinMax, 'TMX');
+  const lowest = [forecastMin, ...temps].filter(v => v !== null);
+  const highest = [forecastMax, ...temps].filter(v => v !== null);
+
   const base = ncst[0];
   return {
     now: {
@@ -114,8 +126,8 @@ export function summarize({ncst, ultra, village, minMax, today}) {
       mood: mood(nowCondition.condition),
     },
     today: {
-      min: pick(todaysMinMax, 'TMN'),
-      max: pick(todaysMinMax, 'TMX'),
+      min: lowest.length ? Math.min(...lowest) : null,
+      max: highest.length ? Math.max(...highest) : null,
       pop: pops.length ? Math.max(...pops) : null,
     },
     hourly: hourly.slice(0, 6).map(slot => ({
