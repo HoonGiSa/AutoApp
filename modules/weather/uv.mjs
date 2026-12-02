@@ -2,7 +2,11 @@
 // 지역은 행정구역코드(10자리)로 묻습니다. 위경도 → 시군구 코드는 카카오 좌표→행정구역 변환을 씁니다.
 // 매일 06시·18시 발표, 3시간 간격(h0, h3, h6 …) 값이 옵니다. 공공데이터포털에서 활용 신청이 필요합니다.
 
-const UV_URL = 'https://apis.data.go.kr/1360000/LivingWthrIdxServiceV4/getUVIdxV4';
+// 생활기상지수 조회서비스는 버전마다 주소가 다릅니다: (4.0) = V5, (3.0) = V4. 새 버전부터 차례로 시도합니다.
+const UV_URLS = [
+  'https://apis.data.go.kr/1360000/LivingWthrIdxServiceV5/getUVIdxV5',
+  'https://apis.data.go.kr/1360000/LivingWthrIdxServiceV4/getUVIdxV4',
+];
 const REGION_URL = 'https://dapi.kakao.com/v2/local/geo/coord2regioncode.json';
 const KST_MS = 9 * 3600 * 1000;
 const pad = n => String(n).padStart(2, '0');
@@ -42,7 +46,13 @@ export function createUvService({fetchJson, now = () => Date.now()}) {
     if (areas.has(id)) return areas.get(id);
     const url = new URL(REGION_URL);
     url.search = new URLSearchParams({x: String(lon), y: String(lat)});
-    const data = await fetchJson(url, {Authorization: `KakaoAK ${kakaoKey}`});
+    let data;
+    try {
+      data = await fetchJson(url, {Authorization: `KakaoAK ${kakaoKey}`});
+    } catch (error) {
+      error.step = '지역 확인(카카오)'; // 어느 단계에서 실패했는지 원인 문구에 붙습니다.
+      throw error;
+    }
     const region = (data.documents || []).find(d => d.region_type === 'B') || data.documents?.[0];
     if (!region?.code) throw new Error('no region');
     const code = `${String(region.code).slice(0, 5)}00000`; // 시군구 단위
@@ -57,15 +67,28 @@ export function createUvService({fetchJson, now = () => Date.now()}) {
     const id = `${area}|${time}`;
     let entry = cache.get(id);
     if (!entry) {
-      const url = new URL(UV_URL);
-      url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '10', dataType: 'JSON', areaNo: area, time});
-      const promise = fetchJson(url).then(data => {
+      const request = async address => {
+        const url = new URL(address);
+        url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '10', dataType: 'JSON', areaNo: area, time});
+        const data = await fetchJson(url);
         const header = data?.response?.header;
         if (!header || header.resultCode !== '00') throw new Error(`생활기상지수 응답 오류 (코드 ${String(header?.resultCode ?? '').replace(/\D/g, '') || '미상'})`);
         const item = [].concat(data.response.body?.items?.item || [])[0];
         if (!item) throw new Error('no data');
         return item;
-      });
+      };
+      const promise = (async () => {
+        let last;
+        for (const address of UV_URLS) {
+          try {
+            return await request(address);
+          } catch (error) {
+            last = error;
+          }
+        }
+        last.step = '자외선 조회';
+        throw last;
+      })();
       promise.catch(() => cache.delete(id));
       if (cache.size >= 300) cache.delete(cache.keys().next().value);
       entry = {promise};

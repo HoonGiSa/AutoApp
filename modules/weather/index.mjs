@@ -92,7 +92,11 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
   async function midCall(operation, regId, tmFc, key) {
     const url = new URL(operation, MID_URL);
     url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '10', dataType: 'JSON', regId, tmFc});
-    return itemsOf(await fetchJson(url))[0] || null;
+    const data = await fetchJson(url);
+    const item = itemsOf(data)[0];
+    // 자료가 없으면 원인을 알 수 있게 결과 코드를 남깁니다 (예: 03 자료 없음).
+    if (!item && operation === 'getMidLandFcst') throw new Error(`중기예보 자료 없음 (코드 ${String(data?.response?.header?.resultCode ?? '').replace(/\D/g, '') || '미상'}, ${regId} ${tmFc})`);
+    return item || null;
   }
 
   function midForecast(lat, lon) {
@@ -127,7 +131,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     if (/no (data|mid data|station)/.test(error?.message || '')) return '이 지역 자료가 아직 없어요';
     return '응답을 받지 못했어요';
   };
-  const soft = (promise, message) => promise.then(value => value, error => ({unavailable: `${message} · 원인: ${reason(error)}`}));
+  const soft = (promise, message) => promise.then(value => value, error => ({unavailable: `${message} · 원인: ${error?.step ? `${error.step} – ` : ''}${reason(error)}`}));
 
   async function status() {
     return {kma: Boolean(env.KMA_API_KEY?.trim())};

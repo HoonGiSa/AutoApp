@@ -56,8 +56,9 @@ export function itemsOf(data) {
   if (!header) throw new ForecastError('기상청 응답 형식이 올바르지 않습니다.');
   if (header.resultCode === '03') return []; // 자료 없음 (발표 직후 등)
   if (header.resultCode !== '00') throw new ForecastError(`기상청 응답 오류 (코드 ${String(header.resultCode).replace(/\D/g, '').slice(0, 3) || '미상'})`);
+  // 결과가 하나뿐이면 목록 대신 객체 하나로 오는 경우가 있어 둘 다 받습니다 (중기예보 등).
   const items = data.response.body?.items?.item;
-  return Array.isArray(items) ? items : [];
+  return items ? [].concat(items) : [];
 }
 
 const num = value => {

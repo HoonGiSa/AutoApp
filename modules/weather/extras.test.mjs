@@ -69,3 +69,22 @@ test('sunrise and sunset are calculated for the place and date', () => {
   assert.deepEqual(sunTimes(37.5665, 126.978, '2026-12-02'), {sunrise: '07:29', sunset: '17:15'});
   assert.deepEqual(sunTimes(37.5665, 126.978, '2026-06-21'), {sunrise: '05:11', sunset: '19:56'});
 });
+
+test('UV tries the 4.0 address first, falls back to 3.0, and names the failing step', async () => {
+  const tried = [];
+  const fetchJson = async url => {
+    if (url.hostname === 'dapi.kakao.com') return {documents: [{region_type: 'B', code: '1114010300'}]};
+    tried.push(url.pathname.split('/')[2]);
+    if (url.pathname.includes('V5')) throw new SyntaxError('Unexpected token <'); // 4.0 실패
+    return {response: {header: {resultCode: '00'}, body: {items: {item: {h0: '5', h3: '6'}}}}}; // 3.0 성공, 결과가 객체 하나
+  };
+  const uv = createUvService({fetchJson, now: () => kst('2026-12-02T08:00')});
+  assert.equal((await uv.index('k', 'kakao', 37.56, 126.99)).value, 5);
+  assert.deepEqual(tried, ['LivingWthrIdxServiceV5', 'LivingWthrIdxServiceV4']);
+
+  const failing = createUvService({fetchJson: async url => {
+    if (url.hostname === 'dapi.kakao.com') return {documents: [{region_type: 'B', code: '1114010300'}]};
+    throw new Error('rejected (400)');
+  }, now: () => kst('2026-12-02T08:00')});
+  await assert.rejects(failing.index('k', 'kakao', 37.56, 126.99), error => error.step === '자외선 조회');
+});
