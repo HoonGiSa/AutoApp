@@ -117,7 +117,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
       try {
         return await load(tmFc);
       } catch (error) {
-        // 최신 발표에 자료가 없으면(코드 03) 바로 앞 발표(12시간 전)로 한 번 더 묻습니다.
+        // 최신 18시 발표에 자료가 없으면(코드 03, 발표 지연 등) 전날 18시 발표로 한 번 더 묻습니다.
         if (!/코드 03/.test(error?.message || '')) throw error;
         try {
           return await load(previousRelease(tmFc));

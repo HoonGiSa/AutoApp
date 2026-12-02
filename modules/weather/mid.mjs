@@ -1,7 +1,8 @@
 // 기상청 중기예보 조회서비스(MidFcstInfoService): 4일 뒤 ~ 10일 뒤의 오전·오후 날씨, 강수확률, 최저·최고 기온.
 //   육상예보(getMidLandFcst): 넓은 권역 코드(예: 서울·인천·경기 11B00000)
 //   기온(getMidTa): 도시 코드(예: 서울 11B10101)
-// 발표는 매일 06시·18시. 위치는 가장 가까운 도시로 고릅니다.
+// 발표는 2026.11.26.부터 하루 1회 18시 (그 전에는 06시·18시). 18시 발표는 5일 뒤~10일 뒤를 담고, 최근 24시간 자료만 제공됩니다.
+// 위치는 가장 가까운 도시로 고릅니다. 도시 코드는 활용가이드의 '중기기온예보구역코드(2025.12)' 표와 맞춰 두었습니다.
 
 import {condition} from './forecast.mjs';
 
@@ -32,7 +33,12 @@ export const MID_CITIES = [
   ['11C20101', '서산', 36.7848, 126.45, '11C20000'],
   ['11F10201', '전주', 35.8242, 127.148, '11F10000'],
   ['11F20501', '광주', 35.1595, 126.8526, '11F20000'],
-  ['11F20401', '목포', 34.8118, 126.3922, '11F20000'],
+  ['21F20801', '목포', 34.8118, 126.3922, '11F20000'],
+  ['11F20401', '여수', 34.7604, 127.6622, '11F20000'],
+  ['21F10501', '군산', 35.9676, 126.7366, '11F10000'],
+  ['11C20404', '세종', 36.48, 127.289, '11C20000'],
+  ['11H10501', '안동', 36.5684, 128.7294, '11H10000'],
+  ['11G00401', '서귀포', 33.2541, 126.56, '11G00000'],
   ['11H10701', '대구', 35.8714, 128.6014, '11H10000'],
   ['11H10201', '포항', 36.019, 129.3435, '11H10000'],
   ['11H20101', '울산', 35.5384, 129.3114, '11H20000'],
@@ -64,19 +70,16 @@ const KST_MS = 9 * 3600 * 1000;
 const pad = n => String(n).padStart(2, '0');
 
 // 가장 최근 발표 시각 'YYYYMMDDHHMM' (발표 후 20분 여유)
+// 가장 최근 18시 발표 'YYYYMMDD1800' (발표 후 20분 여유: 18시 20분 전이면 어제 18시)
 export function midBase(now) {
   const d = new Date(now + KST_MS - 20 * 60 * 1000);
-  const hour = d.getUTCHours();
-  let base = new Date(d);
-  let at = '1800';
-  if (hour < 6) base = new Date(d.getTime() - 86400e3);
-  else if (hour < 18) at = '0600';
-  return `${base.getUTCFullYear()}${pad(base.getUTCMonth() + 1)}${pad(base.getUTCDate())}${at}`;
+  const base = d.getUTCHours() >= 18 ? d : new Date(d.getTime() - 86400e3);
+  return `${base.getUTCFullYear()}${pad(base.getUTCMonth() + 1)}${pad(base.getUTCDate())}1800`;
 }
 
-// 바로 앞 발표 (06시 → 전날 18시, 18시 → 같은 날 06시)
+// 바로 앞 발표 = 전날 18시
 export function previousRelease(tmFc) {
-  if (tmFc.endsWith('1800')) return `${tmFc.slice(0, 8)}0600`;
+  // 06시 발표는 2026.11.26.부터 없으므로, 앞 발표는 항상 전날 18시입니다.
   const day = new Date(Date.UTC(Number(tmFc.slice(0, 4)), Number(tmFc.slice(4, 6)) - 1, Number(tmFc.slice(6, 8))) - 86400e3);
   return `${day.getUTCFullYear()}${pad(day.getUTCMonth() + 1)}${pad(day.getUTCDate())}1800`;
 }

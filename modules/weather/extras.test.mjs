@@ -8,16 +8,18 @@ import {sunTimes} from './sun.mjs';
 const kst = text => Date.parse(text + ':00+09:00');
 const ok = item => ({response: {header: {resultCode: '00'}, body: {items: item}}});
 
-test('mid forecast base time and nearest city', () => {
-  assert.equal(midBase(kst('2026-12-02T14:00')), '202612020600');
-  assert.equal(midBase(kst('2026-12-02T06:10')), '202612011800'); // 발표 직후 20분은 이전 발표
+test('mid forecast uses the once-a-day 18:00 release (since 2026-11-26) and the nearest city', () => {
+  assert.equal(midBase(kst('2026-12-02T14:00')), '202612011800'); // 06시 발표는 없어짐 → 어제 18시
+  assert.equal(midBase(kst('2026-12-02T18:10')), '202612011800'); // 발표 직후 20분은 이전 발표
   assert.equal(midBase(kst('2026-12-02T19:00')), '202612021800');
   assert.equal(midBase(kst('2026-12-02T03:00')), '202612011800');
-  assert.equal(previousRelease('202612020600'), '202612011800');
-  assert.equal(previousRelease('202612021800'), '202612020600');
-  assert.equal(previousRelease('202701010600'), '202612311800');
+  assert.equal(previousRelease('202612021800'), '202612011800');
+  assert.equal(previousRelease('202701011800'), '202612311800');
   assert.equal(nearestCity(37.4762, 126.8661).name, '광명');
   assert.equal(nearestCity(35.18, 129.07).name, '부산');
+  // 활용가이드 2025.12 코드표: 목포 21F20801, 여수 11F20401
+  assert.equal(nearestCity(34.81, 126.39).code, '21F20801');
+  assert.equal(nearestCity(34.76, 127.66).code, '11F20401');
 });
 
 test('mid forecast text and items become daily rows', () => {
