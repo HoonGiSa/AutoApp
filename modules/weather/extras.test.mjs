@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {midBase, nearestCity, parseMid, textCondition} from './mid.mjs';
+import {midBase, nearestCity, parseMid, previousRelease, textCondition} from './mid.mjs';
 import {createAirService, nearestStation, pmGrade, stationPoint} from './air.mjs';
 import {createUvService, uvBase, uvLevel} from './uv.mjs';
 import {sunTimes} from './sun.mjs';
@@ -13,6 +13,9 @@ test('mid forecast base time and nearest city', () => {
   assert.equal(midBase(kst('2026-12-02T06:10')), '202612011800'); // 발표 직후 20분은 이전 발표
   assert.equal(midBase(kst('2026-12-02T19:00')), '202612021800');
   assert.equal(midBase(kst('2026-12-02T03:00')), '202612011800');
+  assert.equal(previousRelease('202612020600'), '202612011800');
+  assert.equal(previousRelease('202612021800'), '202612020600');
+  assert.equal(previousRelease('202701010600'), '202612311800');
   assert.equal(nearestCity(37.4762, 126.8661).name, '광명');
   assert.equal(nearestCity(35.18, 129.07).name, '부산');
 });

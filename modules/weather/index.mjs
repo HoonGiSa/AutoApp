@@ -4,7 +4,7 @@ import {searchPlaces} from '../../core/places.mjs';
 import {createAirService} from './air.mjs';
 import {ForecastError, itemsOf, minMaxBase, ncstBase, nextHourKey, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
 import {inKorea, toGrid} from './grid.mjs';
-import {LAND_CAPITAL, midBase, nearestCity, parseMid} from './mid.mjs';
+import {LAND_CAPITAL, midBase, nearestCity, parseMid, previousRelease} from './mid.mjs';
 import {REGIONS} from './regions.mjs';
 import {sunTimes} from './sun.mjs';
 import {createUvService} from './uv.mjs';
@@ -106,12 +106,26 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     const previous = midCache.get(id);
     if (previous && now() - previous.time < MID_CACHE_MS) return previous.promise;
     const key = serviceKey();
-    const promise = (async () => {
-      const [land, ta] = await Promise.all([midCall('getMidLandFcst', city.land, tmFc, key), midCall('getMidTa', city.code, tmFc, key)]);
+    const load = async release => {
+      const [land, ta] = await Promise.all([midCall('getMidLandFcst', city.land, release, key), midCall('getMidTa', city.code, release, key)]);
       // 도시 기온 코드가 맞지 않으면 권역 대표 도시로 다시 묻습니다.
-      const temps = ta || await midCall('getMidTa', LAND_CAPITAL[city.land], tmFc, key);
+      const temps = ta || await midCall('getMidTa', LAND_CAPITAL[city.land], release, key);
       if (!land) throw new Error('no mid data');
-      return parseMid(land, temps || {}, tmFc);
+      return parseMid(land, temps || {}, release);
+    };
+    const promise = (async () => {
+      try {
+        return await load(tmFc);
+      } catch (error) {
+        // 최신 발표에 자료가 없으면(코드 03) 바로 앞 발표(12시간 전)로 한 번 더 묻습니다.
+        if (!/코드 03/.test(error?.message || '')) throw error;
+        try {
+          return await load(previousRelease(tmFc));
+        } catch (retry) {
+          retry.detail = `${city.land}·${city.code}, ${tmFc}·${previousRelease(tmFc)} 발표`; // 원인 문구에 지역 코드·발표 시각
+          throw retry;
+        }
+      }
     })();
     promise.catch(() => midCache.delete(id));
     if (midCache.size >= 100) midCache.delete(midCache.keys().next().value);
@@ -183,7 +197,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     const airKey = (env.AIRKOREA_API_KEY || env.KMA_API_KEY || '').trim();
     const [weather, mid, airInfo, uvInfo] = await Promise.all([
       cached({nx: place.nx, ny: place.ny}),
-      midForecast(place.lat, place.lon).catch(error => ({failed: reason(error)})),
+      midForecast(place.lat, place.lon).catch(error => ({failed: `${reason(error)}${error?.detail ? ` (${error.detail})` : ''}`})),
       soft(air.measure(decodeKey(airKey), place.lat, place.lon), '미세먼지는 에어코리아 대기오염정보·측정소정보 서비스 활용 신청 후 보여요.'),
       kakaoKey
         ? soft(uv.index(serviceKey(), kakaoKey, place.lat, place.lon), '자외선은 기상청 생활기상지수 서비스 활용 신청 후 보여요.')

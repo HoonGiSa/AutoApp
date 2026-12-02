@@ -74,6 +74,13 @@ export function midBase(now) {
   return `${base.getUTCFullYear()}${pad(base.getUTCMonth() + 1)}${pad(base.getUTCDate())}${at}`;
 }
 
+// 바로 앞 발표 (06시 → 전날 18시, 18시 → 같은 날 06시)
+export function previousRelease(tmFc) {
+  if (tmFc.endsWith('1800')) return `${tmFc.slice(0, 8)}0600`;
+  const day = new Date(Date.UTC(Number(tmFc.slice(0, 4)), Number(tmFc.slice(4, 6)) - 1, Number(tmFc.slice(6, 8))) - 86400e3);
+  return `${day.getUTCFullYear()}${pad(day.getUTCMonth() + 1)}${pad(day.getUTCDate())}1800`;
+}
+
 // 예보 문구('흐리고 비', '구름많고 눈' 등)를 날씨 종류로
 export function textCondition(text = '') {
   if (/비|소나기/.test(text) && /눈/.test(text)) return {condition: 'sleet', label: text};
