@@ -269,6 +269,8 @@ function showSheet(heading, children, back) {
   $('sheet-back').hidden = !back;
   $('sheet-back').onclick = back;
   $('sheet-body').replaceChildren(...children);
+  // 단계가 바뀌면 초점을 제목으로 옮깁니다 (화면 읽기 프로그램도 새 단계를 읽어 줍니다).
+  if ($('widget-sheet').open) $('sheet-heading').focus();
 }
 
 async function addWidget(module, meta, settings) {
