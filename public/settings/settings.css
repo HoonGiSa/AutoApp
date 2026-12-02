@@ -42,7 +42,6 @@
   vertical-align: 1px;
 }
 
-.sheet-actions.single { grid-template-columns: 1fr; }
 
 /* 고정할 톤 고르기 (분위기를 끈 경우에만 보임) */
 .group .row.tone-row { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 4px; }

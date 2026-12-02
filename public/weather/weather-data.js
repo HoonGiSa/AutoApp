@@ -14,7 +14,6 @@ async function get(path) {
   return data;
 }
 
-export const loadRegions = () => get(`${API}/regions`).then(data => data.regions);
 
 function currentPosition() {
   return new Promise((resolve, reject) => {
@@ -27,11 +26,18 @@ function currentPosition() {
   });
 }
 
-// place: {current: true} 또는 {region: '<지역 id>'}
+// 지역 검색 (동네·주소·장소 이름) → [{name, address, lat, lon}]
+export const searchWeatherPlaces = query => get(`${API}/places?` + new URLSearchParams({q: query})).then(data => data.places);
+
+// place: {current: true} (현재 위치) | {name, lat, lon} (내가 추가한 지역) | {region: '<기본 지역 id>'} (예전 위젯)
 export async function loadWeather(place) {
   if (place?.current) {
     const {latitude, longitude} = await currentPosition();
     return get(`${API}/now?` + new URLSearchParams({lat: latitude.toFixed(2), lon: longitude.toFixed(2)}));
+  }
+  if (Number.isFinite(place?.lat) && Number.isFinite(place?.lon)) {
+    const weather = await get(`${API}/now?` + new URLSearchParams({lat: place.lat.toFixed(2), lon: place.lon.toFixed(2)}));
+    return {...weather, place: place.name || weather.place};
   }
   return get(`${API}/now?` + new URLSearchParams({region: place?.region || 'seoul-jung'}));
 }

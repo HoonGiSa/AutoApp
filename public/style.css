@@ -293,6 +293,12 @@ button:disabled { opacity: .4; cursor: default; }
 .tab[aria-current='page'] { color: var(--accent); }
 .tab[aria-current='page'] svg { background: var(--accent-soft); }
 
+/* 끝 탭에서 더 넘기려 할 때 살짝 튕기기 (shell.js) */
+.page.edge-left { animation: edge-left .35s ease-out; }
+.page.edge-right { animation: edge-right .35s ease-out; }
+@keyframes edge-left { 40% { transform: translateX(-14px); } }
+@keyframes edge-right { 40% { transform: translateX(14px); } }
+
 /* 알림 문구(토스트) */
 .toast {
   position: fixed;
@@ -412,7 +418,12 @@ dialog.sheet {
   color: var(--text);
 }
 dialog.sheet::backdrop { background: var(--backdrop); }
-.sheet-grip { width: 36px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: var(--fill); }
+/* 손잡이: 보이는 막대는 작게, 잡는 영역은 넉넉하게. 위쪽(손잡이·제목)을 아래로 끌면 닫힙니다 (shell.js). */
+.sheet-grip { position: relative; height: 22px; margin: -8px -20px 4px; touch-action: none; cursor: grab; }
+.sheet-grip::before { content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--fill); }
+.sheet h2, .sheet-title, .account-head { touch-action: none; }
+dialog.sheet[open] { animation: sheet-up .25s ease-out; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
 .sheet h2 { margin: 0 0 4px; font-size: 20px; }
 .sheet p { margin: 0 0 14px; font-size: 13px; color: var(--text-2); }
 .sheet input {
@@ -427,6 +438,8 @@ dialog.sheet::backdrop { background: var(--backdrop); }
 .sheet .group-label { margin: 16px 4px 6px; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .sheet-actions .secondary { border: 0; border-radius: 12px; background: var(--fill); font-weight: 600; }
+.sheet-actions.single { grid-template-columns: 1fr; } /* 버튼 하나짜리 (확인·닫기) */
+.sheet-actions .secondary { padding: 13px 18px; }
 
 /* ── 날씨·계절 효과 (effects.js가 그림, theme.js의 data-fx·data-season·data-windy로 정해짐) ──
    카드 뒤 바탕에만 보이고, 터치를 막지 않습니다. */

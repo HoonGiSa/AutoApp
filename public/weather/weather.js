@@ -1,42 +1,95 @@
-// 날씨 화면: 지역(또는 현재 위치)을 고르면 지금 날씨, 오늘 최저·최고, 6시간 예보를 보여줍니다.
+// 날씨 화면: 현재 위치 또는 내가 추가한 지역을 고르면 지금 날씨, 오늘 최저·최고, 6시간 예보를 보여줍니다.
+// 지역은 검색해서 추가하고, 편집에서 지웁니다.
 import {toast} from '/shell.js';
-import {loadRegions, loadWeather, shareMood} from '/weather/weather-data.js';
+import {loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
+import {createPlaceStore} from '/weather/my-places.js';
 import {currentBlock, el, factsLine, hourlyStrip} from '/weather/weather-view.js';
 
 const $ = id => document.getElementById(id);
-const PLACE_KEY = 'haru-weather-place-v1'; // 마지막으로 고른 지역 (이 기기에만)
+const store = createPlaceStore(localStorage);
+const SELECTED_KEY = 'haru-weather-place-v1'; // 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
 
-function savedPlace() {
-  try {
-    const place = JSON.parse(localStorage.getItem(PLACE_KEY));
-    if (place?.current === true || typeof place?.region === 'string') return place;
-  } catch {}
-  return {region: 'seoul-jung'};
-}
-
-let place = savedPlace();
+let places = [];
+let editing = false;
 let version = 0;
 
-function renderChips(regions) {
-  const choices = [{label: '현재 위치', place: {current: true}}, ...regions.map(r => ({label: r.name, place: {region: r.id}}))];
-  $('places').replaceChildren(...choices.map(choice => {
-    const chip = el('button', 'place-chip', choice.label);
-    chip.type = 'button';
-    chip.setAttribute('role', 'radio');
-    const selected = choice.place.current ? place.current : choice.place.region === place.region;
-    chip.setAttribute('aria-checked', String(Boolean(selected)));
-    chip.onclick = () => {
-      place = choice.place;
-      try { localStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch {}
-      renderChips(regions);
-      show();
-    };
-    return chip;
-  }));
+function readSelected() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SELECTED_KEY));
+    if (saved?.current === true || typeof saved?.id === 'string') return saved;
+  } catch {}
+  return null;
 }
+function writeSelected(selected) {
+  try { localStorage.setItem(SELECTED_KEY, JSON.stringify(selected)); } catch {}
+}
+
+// 고른 지역이 지워졌거나 없으면 첫 지역(없으면 현재 위치)으로
+function selectedPlace() {
+  const saved = readSelected();
+  if (saved?.current) return {current: true};
+  const found = places.find(p => p.id === saved?.id) || places[0];
+  return found ? {id: found.id, name: found.name, lat: found.lat, lon: found.lon} : {current: true};
+}
+
+// ── 지역 칩 ──
+
+function chip(label, selected, onClick, extraClass = '') {
+  const button = el('button', `place-chip ${extraClass}`.trim(), label);
+  button.type = 'button';
+  if (selected !== null) {
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-checked', String(selected));
+  }
+  button.onclick = onClick;
+  return button;
+}
+
+function renderChips() {
+  const current = selectedPlace();
+  const chips = [];
+  if (!editing) chips.push(chip('📍 현재 위치', Boolean(current.current), () => select({current: true})));
+  for (const place of places) {
+    if (editing) {
+      const remove = chip(`${place.name} ✕`, null, () => removePlace(place), 'removable');
+      remove.setAttribute('aria-label', `${place.name} 지우기`);
+      chips.push(remove);
+    } else {
+      chips.push(chip(place.name, current.id === place.id, () => select({id: place.id})));
+    }
+  }
+  if (!editing) chips.push(chip('＋ 지역 추가', null, openSearch, 'add'));
+  $('places').replaceChildren(...chips);
+  $('edit-places').textContent = editing ? '완료' : '편집';
+  $('edit-places').hidden = !places.length && !editing;
+}
+
+function select(selected) {
+  writeSelected(selected);
+  renderChips();
+  show();
+}
+
+async function removePlace(place) {
+  if (!confirm(`‘${place.name}’을(를) 내 지역에서 지울까요?`)) return;
+  await store.remove(place.id);
+  places = await store.list();
+  if (!places.length) editing = false;
+  renderChips();
+  show();
+  toast('지역을 지웠어요.');
+}
+
+$('edit-places').onclick = () => {
+  editing = !editing;
+  renderChips();
+};
+
+// ── 날씨 카드 ──
 
 async function show() {
   const current = ++version;
+  const place = selectedPlace();
   $('weather-card').replaceChildren(el('p', 'widget-empty', place.current ? '현재 위치를 확인하고 있어요…' : '날씨를 불러오는 중…'));
   try {
     const weather = await loadWeather(place);
@@ -53,19 +106,77 @@ async function show() {
     shareMood(weather);
   } catch (error) {
     if (current !== version) return;
-    if (error.status === 503) {
+    if (error.status === 503 && /KMA/.test(error.message)) {
       $('weather-card').hidden = true;
       $('setup').hidden = false;
       return;
     }
     $('weather-card').replaceChildren(el('p', 'widget-empty', error.message));
+  }
+}
+
+// ── 지역 추가 (검색 시트) ──
+
+let searchVersion = 0;
+let searchTimer = null;
+
+function openSearch() {
+  $('place-query').value = '';
+  $('place-results').replaceChildren();
+  $('place-sheet').showModal();
+  $('place-query').focus();
+}
+
+async function search() {
+  const query = $('place-query').value.trim();
+  const current = ++searchVersion;
+  if (query.length < 2) return $('place-results').replaceChildren();
+  $('place-results').replaceChildren(el('p', 'widget-empty', '찾는 중…'));
+  try {
+    const found = await searchWeatherPlaces(query);
+    if (current !== searchVersion) return;
+    if (!found.length) return $('place-results').replaceChildren(el('p', 'widget-empty', '찾는 지역이 없어요. 다른 이름으로 찾아보세요.'));
+    $('place-results').replaceChildren(...found.map(place => {
+      const item = el('button', 'place-result');
+      item.type = 'button';
+      item.append(el('strong', '', place.name), el('span', '', place.address));
+      item.onclick = () => addPlace(place);
+      return item;
+    }));
+  } catch (error) {
+    if (current === searchVersion) $('place-results').replaceChildren(el('p', 'widget-empty', error.message));
+  }
+}
+
+async function addPlace(place) {
+  try {
+    const saved = await store.add(place);
+    places = await store.list();
+    $('place-sheet').close();
+    select({id: saved.id});
+    toast(`‘${saved.name}’을(를) 내 지역에 추가했어요.`);
+  } catch (error) {
     toast(error.message);
   }
 }
 
+$('place-query').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(search, 350);
+});
+$('place-search').addEventListener('submit', event => {
+  event.preventDefault();
+  clearTimeout(searchTimer);
+  search();
+});
+$('place-sheet-close').onclick = () => $('place-sheet').close();
+
+// ── 시작 ──
+
 try {
-  renderChips(await loadRegions());
-} catch {
-  toast('지역 목록을 불러오지 못했어요.');
+  places = await store.list();
+} catch (error) {
+  toast(error.message);
 }
+renderChips();
 show();

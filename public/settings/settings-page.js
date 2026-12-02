@@ -128,10 +128,4 @@ $('mood-help').addEventListener('click', event => {
   $('mood-sheet').showModal();
 });
 $('mood-sheet-close').onclick = () => $('mood-sheet').close();
-// 시트 바깥(어두운 배경)을 눌러도 닫습니다.
-$('mood-sheet').addEventListener('click', event => {
-  if (event.target !== $('mood-sheet')) return;
-  const box = $('mood-sheet').getBoundingClientRect();
-  const outside = event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right;
-  if (outside) $('mood-sheet').close();
-});
+// 시트 바깥을 누르거나 위쪽을 아래로 끌어내려도 닫힙니다 (shell.js가 모든 시트에 적용).

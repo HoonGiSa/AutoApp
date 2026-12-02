@@ -18,12 +18,13 @@ AI 비서 "훈비스"(오픈클로 + 텔레그램, 별도 프로젝트)는 AutoA
 ## 구조
 ```
 server.mjs              진입점 (로컬: npm start / Vercel: 기본 내보내기)
-core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors)
+core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
   style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
-  shell.js              앱 틀: 하단 탭(홈·기능·설정·관리자), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle
+  shell.js              앱 틀: 하단 탭(홈·기능·설정·관리자), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
+                        시트 끌어내려 닫기, 좌우로 밀어 탭 넘기기
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
   effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
   settings.js           설정 저장 (테마·분위기·고정 톤·효과·계절 기간·알림)
@@ -53,6 +54,15 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 기능 모듈의 CSS(`public/<id>/<id>.css`)는 그 기능 화면이 불러오고, 홈 위젯용으로는 `widgets.js`가 `loadStyle()`로 불러옵니다.
 - 기능 색과 아이콘은 공통 파일이 아니라 **모듈 정의**(`hue`, `icon`)에 적습니다. 한 기능에서만 쓰는 아이콘은 그 기능 폴더(`public/<id>/icons.js`)에 둡니다.
 - 지하철 노선 색은 알아보기 쉽도록 공식 색을 씁니다 (`public/transit/line-colors.js`).
+
+## 시트 규칙 (아래에서 올라오는 창)
+목록 고르기·검색·설명·입력처럼 화면 위에 잠깐 띄우는 창은 **모두 같은 시트**로 만듭니다. 그러면 아이폰식 닫기 제스처가 자동으로 붙습니다.
+- 구조: `<dialog class="sheet">` 맨 위에 `<div class="sheet-grip"></div>`, 그다음 제목 `<h2 tabindex="-1" autofocus>`(첫 초점을 제목에 두어 버튼에 초점 테두리가 생기지 않게).
+- 여는 것은 `dialog.showModal()`. 닫는 버튼을 두더라도 아래 제스처는 `shell.js`가 모든 `dialog.sheet`에 공통으로 붙입니다 (따로 코드 불필요):
+  손잡이·제목 부분을 **아래로 끌어내리면 닫힘**(조금만 끌면 제자리), **바깥을 눌러도 닫힘**, 열 때 아래에서 올라옴.
+- 시트 안에서 제목 위에 다른 요소를 두지 않습니다 (끌기 영역은 시트 위쪽 76px).
+- 시트 바닥 버튼은 `.sheet-actions` (두 개: 취소·확인, 하나: `.sheet-actions.single`).
+- 새 시트를 만들면 손잡이를 끌어 닫히는지 화면에서 확인합니다.
 
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`

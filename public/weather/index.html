@@ -15,6 +15,10 @@
       <h1 class="large-title">날씨</h1>
     </header>
 
+    <div class="section-head places-head">
+      <h2>내 지역</h2>
+      <button id="edit-places" class="text-button" type="button">편집</button>
+    </div>
     <div id="places" class="place-chips" role="radiogroup" aria-label="지역"></div>
 
     <section id="weather-card" class="card weather-card" aria-live="polite">
@@ -28,9 +32,22 @@
 
     <p class="fineprint">
       자료: 기상청 단기예보. 지금 날씨는 매시 정각 관측값이고, 시간별 예보는 앞으로 6시간이에요.<br>
-      현재 위치는 약 1km 단위로만 서버에 보내고, 기상청에는 약 5km 격자 번호만 전달돼요.
+      내 지역은 이 기기에만 저장돼요. 현재 위치와 지역 좌표는 약 1km 단위로만 서버에 보내고, 기상청에는 약 5km 격자 번호만 전달돼요.
     </p>
   </main>
+
+  <dialog id="place-sheet" class="sheet" aria-labelledby="place-sheet-title">
+    <div class="sheet-grip"></div>
+    <h2 id="place-sheet-title" tabindex="-1" autofocus>지역 추가</h2>
+    <p>동네·구·시 이름이나 주소, 장소 이름으로 찾아요. 예: 철산동, 강남구, 광명시청</p>
+    <form id="place-search" class="place-search" autocomplete="off">
+      <input id="place-query" type="search" placeholder="지역 검색" aria-label="지역 검색" maxlength="60" enterkeyhint="search">
+    </form>
+    <div id="place-results" class="place-results" aria-live="polite"></div>
+    <div class="sheet-actions single">
+      <button class="secondary" type="button" id="place-sheet-close">닫기</button>
+    </div>
+  </dialog>
 
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <nav id="tabbar" class="tabbar" aria-label="탭"></nav>

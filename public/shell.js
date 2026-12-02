@@ -50,6 +50,13 @@ export function loadModules() {
   return modulesPromise;
 }
 
+// 탭 사이 이동은 '뒤로 가기' 기록을 쌓지 않습니다 (앱의 탭처럼).
+// 그래서 Safari의 가장자리 뒤로·앞으로 가기로 탭을 오가거나, 첫 탭에서 더 뒤로 넘어가는 일이 없습니다.
+// (기능 화면 → 대중교통처럼 안으로 들어가는 이동은 기록을 남겨 뒤로 가기로 돌아올 수 있습니다.)
+export function goTab(href) {
+  location.replace(href);
+}
+
 function tab(href, label, icon, active) {
   const link = document.createElement('a');
   link.className = 'tab';
@@ -57,6 +64,11 @@ function tab(href, label, icon, active) {
   link.innerHTML = icon; // 이 파일에 직접 적은 SVG만 넣습니다.
   link.append(label);
   if (active) link.setAttribute('aria-current', 'page');
+  link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button > 0) return; // 새 탭으로 열기 등은 그대로
+    event.preventDefault();
+    if (!active) goTab(href);
+  });
   return link;
 }
 
@@ -104,6 +116,116 @@ export function toast(text, ms = 3500) {
   element.textContent = text;
   element.classList.remove('hide');
   if (text) toastTimer = setTimeout(() => element.classList.add('hide'), ms);
+}
+
+// ── 시트 닫기 제스처 ─────────────────────────
+// 아래에서 올라오는 시트(dialog.sheet)를 아이폰처럼 닫습니다.
+//  - 위쪽(손잡이·제목 부분)을 잡고 아래로 끌어내리면 닫힘 (조금만 끌면 제자리로)
+//  - 시트 바깥(어두운 배경)을 누르면 닫힘
+const SHEET_DRAG_ZONE = 76; // 시트 위쪽에서 끌기를 시작할 수 있는 높이(px)
+
+function closeSheet(sheet) {
+  sheet.style.transition = 'transform .2s ease-in';
+  sheet.style.transform = 'translateY(100%)';
+  setTimeout(() => {
+    sheet.close();
+    sheet.style.transition = '';
+    sheet.style.transform = '';
+  }, 200);
+}
+
+document.addEventListener('pointerdown', event => {
+  const sheet = event.target.closest?.('dialog.sheet[open]');
+  if (!sheet || event.button > 0 || sheet.scrollTop > 2) return;
+  if (event.clientY - sheet.getBoundingClientRect().top > SHEET_DRAG_ZONE) return;
+  if (event.target.closest('button, input, select, textarea, a, label')) return; // 뒤로·닫기 버튼 등은 그대로 눌림
+
+  const startY = event.clientY;
+  const startTime = performance.now();
+  let distance = 0;
+  sheet.setPointerCapture(event.pointerId);
+  sheet.style.transition = 'none';
+
+  const move = e => {
+    distance = Math.max(0, e.clientY - startY); // 위로는 끌리지 않습니다.
+    sheet.style.transform = `translateY(${distance}px)`;
+  };
+  const end = () => {
+    sheet.removeEventListener('pointermove', move);
+    sheet.removeEventListener('pointerup', end);
+    sheet.removeEventListener('pointercancel', end);
+    const speed = distance / Math.max(1, performance.now() - startTime); // px/ms
+    const far = distance > Math.min(140, sheet.offsetHeight * 0.25);
+    if (far || (speed > 0.6 && distance > 30)) {
+      closeSheet(sheet);
+    } else {
+      sheet.style.transition = 'transform .2s ease-out';
+      sheet.style.transform = '';
+    }
+  };
+  sheet.addEventListener('pointermove', move);
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+});
+
+document.addEventListener('click', event => {
+  const sheet = event.target;
+  if (!(sheet instanceof HTMLDialogElement) || !sheet.classList.contains('sheet') || !sheet.open) return;
+  const box = sheet.getBoundingClientRect();
+  const outside = event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right;
+  if (outside) closeSheet(sheet);
+});
+
+// ── 탭 넘기기 제스처 ─────────────────────────
+// 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 ↔ 설정 (↔ 관리자).
+// 기능 안의 화면(대중교통·날씨 등)은 '기능' 탭 자리로 봅니다.
+// 화면 어디서 시작해도(가장자리 근처 포함) 됩니다. 맨 왼쪽 탭(홈)에서는 오른쪽으로, 맨 오른쪽 탭에서는 왼쪽으로
+// 더 넘어가지 않고 살짝 튕기기만 합니다. (Safari가 가장자리 밀기를 가져가면 touchcancel이 와서 아무 일도 하지 않습니다.)
+const SWIPE_MIN_PX = 60;
+function tabOrder() {
+  return ['/', '/apps/', '/settings/', ...(isAdminPreview() ? ['/admin/'] : [])];
+}
+function currentTab() {
+  const path = location.pathname;
+  if (path === '/' || path === '/index.html') return 0;
+  if (path.startsWith('/settings')) return 2;
+  if (path.startsWith('/admin')) return 3;
+  return 1;
+}
+
+let swipe = null;
+document.addEventListener('touchstart', event => {
+  swipe = null;
+  if (event.touches.length !== 1 || document.querySelector('dialog[open]')) return;
+  const touch = event.touches[0];
+  // 옆으로 넘기는 목록·입력칸·위젯 편집 중에는 탭을 넘기지 않습니다.
+  if (event.target.closest('.favorites, .place-chips, .tone-picker, .segmented, input, textarea, select, .widget.editing, .drag-handle')) return;
+  swipe = {x: touch.clientX, y: touch.clientY, time: performance.now()};
+}, {passive: true});
+
+document.addEventListener('touchend', event => {
+  if (!swipe) return;
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - swipe.x;
+  const dy = touch.clientY - swipe.y;
+  const quick = performance.now() - swipe.time < 700;
+  swipe = null;
+  if (!quick || Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+  const order = tabOrder();
+  const next = currentTab() + (dx < 0 ? 1 : -1); // 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 이전 탭
+  if (next >= 0 && next < order.length) goTab(order[next]);
+  else bounce(dx < 0 ? 'left' : 'right'); // 끝 탭: 더 넘어가지 않고 튕김
+}, {passive: true});
+document.addEventListener('touchcancel', () => { swipe = null; }, {passive: true});
+
+// 끝 탭에서 더 밀었을 때 화면이 살짝 밀렸다 돌아오는 표시
+function bounce(direction) {
+  const page = document.querySelector('main.page');
+  if (!page) return;
+  page.classList.remove('edge-left', 'edge-right');
+  void page.offsetWidth; // 같은 방향으로 연달아 밀어도 다시 튕기게
+  page.classList.add(`edge-${direction}`);
+  setTimeout(() => page.classList.remove(`edge-${direction}`), 350);
 }
 
 renderBrand();

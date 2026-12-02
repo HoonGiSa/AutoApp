@@ -1,5 +1,6 @@
 import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
+import {searchPlaces} from '../../core/places.mjs';
 import {ForecastError, itemsOf, minMaxBase, ncstBase, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
 import {inKorea, toGrid} from './grid.mjs';
 import {REGIONS} from './regions.mjs';
@@ -67,6 +68,27 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     return {kma: Boolean(env.KMA_API_KEY?.trim())};
   }
 
+  // 지역 검색: 동네·주소로 먼저 찾고, 결과가 적으면 장소 이름으로도 찾습니다. (KAKAO_REST_API_KEY 사용)
+  // 사용자가 고른 지역은 화면(이 기기)에 저장하고, 날씨는 좌표로 조회합니다.
+  async function places({url}) {
+    const query = url.searchParams.get('q');
+    const found = await searchPlaces({query, kind: 'address', size: 8, env, fetchJson});
+    if (found.length < 3) found.push(...await searchPlaces({query, kind: 'keyword', size: 8, env, fetchJson}));
+    const seen = new Set();
+    return {
+      places: found
+        .map(p => ({name: p.name, address: p.address, lat: Math.round(Number(p.y) * 1e4) / 1e4, lon: Math.round(Number(p.x) * 1e4) / 1e4}))
+        .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon) && inKorea(p.lat, p.lon))
+        .filter(p => {
+          const key = `${p.name}|${p.address}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .slice(0, 10),
+    };
+  }
+
   async function regions() {
     return {regions: REGIONS.map(({id, name}) => ({id, name}))};
   }
@@ -105,6 +127,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     routes: [
       {method: 'GET', path: 'status', handle: status},
       {method: 'GET', path: 'regions', handle: regions},
+      {method: 'GET', path: 'places', handle: places},
       {method: 'GET', path: 'now', handle: current},
     ],
   };

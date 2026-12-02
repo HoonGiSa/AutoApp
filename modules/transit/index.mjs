@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
+import {searchPlaces} from '../../core/places.mjs';
 import {arrivalTargets, createArrivalService} from './arrivals.mjs';
 import {validateBrowserPaths} from './browser-paths.mjs';
 import {odsayError} from './odsay-errors.mjs';
@@ -54,21 +55,10 @@ export function createTransitModule({env = process.env, fetchJson}) {
     }
   }
 
+  // 장소 검색은 공통 core/places.mjs를 씁니다 (날씨 지역 검색과 같은 코드).
   async function places({url}) {
-    const query = url.searchParams.get('q')?.trim();
-    if (!query || query.length > 150) throw new ApiError(400, '주소 또는 장소명을 150자 이내로 입력하세요.');
     const kind = url.searchParams.get('kind') === 'address' ? 'address' : 'keyword';
-    const endpoint = new URL(`https://dapi.kakao.com/v2/local/search/${kind}.json`);
-    endpoint.search = new URLSearchParams({query, size: '10'}).toString();
-    const data = await fetchJson(endpoint, {Authorization: `KakaoAK ${requireEnv('KAKAO_REST_API_KEY', env)}`});
-    return {
-      places: (data.documents || []).map(d => ({
-        name: d.place_name || d.road_address?.building_name || d.address_name,
-        address: d.road_address_name || d.road_address?.address_name || d.address_name,
-        x: d.x,
-        y: d.y,
-      })),
-    };
+    return {places: await searchPlaces({query: url.searchParams.get('q'), kind, env, fetchJson})};
   }
 
   // 브라우저가 경로를 직접 검색할 때 쓸 설정입니다. 서버 키는 절대 내보내지 않습니다.

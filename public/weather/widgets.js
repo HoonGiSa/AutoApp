@@ -1,6 +1,7 @@
 // 날씨 모듈이 홈 화면에 올리는 위젯. 위젯 약속은 AGENTS.md "홈 위젯 규칙" 참고.
 import {loadStyle} from '/shell.js';
-import {loadRegions, loadWeather, shareMood} from '/weather/weather-data.js';
+import {loadWeather, shareMood} from '/weather/weather-data.js';
+import {createPlaceStore} from '/weather/my-places.js';
 import {currentBlock, el, factsLine, hourlyStrip} from '/weather/weather-view.js';
 
 // 홈 화면에서도 날씨 위젯 모양이 나오도록 이 기능의 CSS를 불러옵니다.
@@ -9,13 +10,16 @@ loadStyle('/weather/weather.css');
 const REFRESH_MS = 15 * 60 * 1000; // 서버도 10분 캐시하므로 자주 부르지 않습니다.
 
 const today = {
+  // 고를 지역: 현재 위치 + 날씨 화면에서 추가한 '내 지역'. 지역 좌표를 위젯 설정에 복사해 두므로,
+  // 나중에 내 지역에서 지워도 위젯은 계속 그 지역 날씨를 보여줍니다.
   async options() {
-    const regions = await loadRegions();
+    const places = await createPlaceStore(localStorage).list();
     return {
       choices: [
         {label: '현재 위치', detail: '휴대폰 위치를 써요 (처음에 권한을 물어봐요)', settings: {current: true}},
-        ...regions.map(region => ({label: region.name, detail: '고정 지역', settings: {region: region.id}})),
+        ...places.map(place => ({label: place.name, detail: place.address || '내 지역', settings: {name: place.name, lat: place.lat, lon: place.lon}})),
       ],
+      empty: '날씨 화면에서 지역을 먼저 추가해 주세요.',
     };
   },
 

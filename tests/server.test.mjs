@@ -34,7 +34,7 @@ function withEnv(values, fn) {
 
 test('Vercel entry points return JSON without listening or depending on local Host', withEnv({VERCEL: '1'}, async () => {
   const entries = ['status', 'modules', 'transit/status', 'transit/preset', 'transit/places', 'transit/route-config', 'transit/routes', 'transit/arrivals',
-    'weather/status', 'weather/regions', 'weather/now'];
+    'weather/status', 'weather/regions', 'weather/now', 'weather/places'];
   for (const name of entries) {
     assert.equal(typeof (await import(`../api/${name}.js`)).default, 'function', name);
   }

@@ -117,3 +117,27 @@ test('weather API uses the grid, caches per grid and hides key errors', async ()
   await assert.rejects(noKey.routes.find(r => r.path === 'now').handle({url: new URL('http://x/?region=busan')}), {status: 503});
   assert.deepEqual(await noKey.routes.find(r => r.path === 'status').handle({}), {kma: false});
 });
+
+test('weather place search uses address first, then keywords, inside Korea only', async () => {
+  const calls = [];
+  const fetchJson = async (url, headers) => {
+    calls.push({kind: url.pathname.split('/').at(-1), auth: headers.Authorization});
+    if (url.pathname.endsWith('address.json')) {
+      return {documents: [{address_name: '경기 광명시 철산동', x: '126.8661', y: '37.4762'}]};
+    }
+    return {documents: [
+      {place_name: '철산역 7호선', road_address_name: '경기 광명시 철산로 13', x: '126.86601', y: '37.47622'},
+      {place_name: '도쿄 어딘가', road_address_name: '일본', x: '139.7', y: '35.6'},
+      {address_name: '경기 광명시 철산동', x: '126.8661', y: '37.4762'}, // 주소 결과와 중복
+    ]};
+  };
+  const weather = createWeatherModule({env: {KMA_API_KEY: 'k', KAKAO_REST_API_KEY: 'kakao'}, fetchJson});
+  const {places} = await weather.routes.find(r => r.path === 'places').handle({url: new URL('http://x/api/weather/places?q=철산')});
+  assert.deepEqual(calls.map(c => c.kind), ['address.json', 'keyword.json']);
+  assert.equal(calls[0].auth, 'KakaoAK kakao');
+  assert.deepEqual(places, [
+    {name: '경기 광명시 철산동', address: '경기 광명시 철산동', lat: 37.4762, lon: 126.8661},
+    {name: '철산역 7호선', address: '경기 광명시 철산로 13', lat: 37.4762, lon: 126.866},
+  ]);
+  await assert.rejects(weather.routes.find(r => r.path === 'places').handle({url: new URL('http://x/api/weather/places?q=')}), {status: 400});
+});
