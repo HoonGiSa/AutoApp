@@ -3,7 +3,8 @@
 import {toast} from '/shell.js';
 import {loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
-import {currentBlock, el, factsLine, hourlyStrip} from '/weather/weather-view.js';
+import {currentBlock, el, factsLine} from '/weather/weather-view.js';
+import {dailyList, hourlyChart, infoTiles} from '/weather/weather-charts.js';
 
 const $ = id => document.getElementById(id);
 const store = createPlaceStore(localStorage);
@@ -91,6 +92,7 @@ async function show() {
   const current = ++version;
   const place = selectedPlace();
   $('weather-card').replaceChildren(el('p', 'widget-empty', place.current ? '현재 위치를 확인하고 있어요…' : '날씨를 불러오는 중…'));
+  for (const id of ['hourly-card', 'info-card', 'daily-card']) $(id).hidden = true;
   try {
     const weather = await loadWeather(place);
     if (current !== version) return;
@@ -101,8 +103,13 @@ async function show() {
       el('div', 'weather-place', `${weather.place}${checked ? ` · ${checked} 관측` : ''}`),
       currentBlock(weather, {large: true}),
       factsLine(weather),
-      hourlyStrip(weather, 6),
     );
+    $('hourly').replaceChildren(hourlyChart(weather));
+    $('info').replaceChildren(infoTiles(weather));
+    $('daily').replaceChildren(dailyList(weather));
+    $('weekly-note').textContent = weather.weeklyNote || '';
+    $('weekly-note').hidden = !weather.weeklyNote;
+    for (const id of ['hourly-card', 'info-card', 'daily-card']) $(id).hidden = false;
     shareMood(weather);
   } catch (error) {
     if (current !== version) return;

@@ -59,11 +59,38 @@ const minMax = [
 ];
 
 test('forecast responses are summarized for the screen', () => {
-  const summary = summarize({ncst, ultra, village, minMax, today: '20261202'});
+  const summary = summarize({ncst, ultra, village, minMax, today: '20261202', nextHour: '20261202 1500'});
   assert.deepEqual(summary.now, {temp: 3.4, humidity: 55, wind: 2.1, rain1h: 0, condition: 'clear', label: '맑음', mood: 'clear'});
   assert.deepEqual(summary.today, {min: -3, max: 6, pop: 60}); // 내일 강수확률 90은 빼고 오늘 것만
-  assert.deepEqual(summary.hourly.map(h => `${h.time} ${h.temp} ${h.label}`), ['15:00 4 맑음', '16:00 3 구름많음', '17:00 2 비']);
   assert.equal(summary.observedAt, '2026-12-02T14:00:00+09:00');
+});
+
+test('hourly forecast covers about a day, with the first hours from the finer forecast', () => {
+  const village = [
+    ...fcst('20261202', '1500', {TMP: '5', SKY: '4', PTY: '0', POP: '20'}),
+    ...fcst('20261202', '1600', {TMP: '5', SKY: '4', PTY: '0', POP: '30'}),
+    ...fcst('20261202', '1800', {TMP: '3', SKY: '3', PTY: '0', POP: '60'}),
+    ...fcst('20261203', '0000', {TMP: '0', SKY: '1', PTY: '0', POP: '0'}),
+    ...fcst('20261203', '0900', {TMP: '1', SKY: '1', PTY: '0', POP: '10'}),
+    ...fcst('20261203', '1500', {TMP: '7', SKY: '4', PTY: '1', POP: '70', TMX: '8'}),
+    ...fcst('20261203', '0600', {TMN: '-2'}),
+  ];
+  const summary = summarize({ncst, ultra, village, minMax, today: '20261202', nextHour: '20261202 1500'});
+  assert.deepEqual(summary.hourly.map(h => `${h.date} ${h.time} ${h.temp} ${h.label} ${h.pop}`), [
+    '2026-12-02 15:00 4 맑음 20', // 초단기예보(기온 4, 맑음)가 단기예보(5, 흐림)를 덮음
+    '2026-12-02 16:00 3 구름많음 30',
+    '2026-12-02 17:00 2 비 null', // 초단기예보에만 있는 시각
+    '2026-12-02 18:00 3 구름많음 60',
+    '2026-12-03 00:00 0 맑음 0',
+    '2026-12-03 06:00 null 정보 없음 null',
+    '2026-12-03 09:00 1 맑음 10',
+    '2026-12-03 15:00 7 비 70',
+  ]);
+  // 날짜별: 오늘은 보정된 최저·최고, 내일은 TMN·TMX, 오전·오후 대표 날씨와 최대 강수확률
+  assert.deepEqual(summary.daily.map(d => [d.date, d.min, d.max, d.am?.label, d.am?.pop, d.pm?.label, d.pm?.pop]), [
+    ['2026-12-02', -3, 6, '정보 없음', 0, '흐림', 60],
+    ['2026-12-03', -2, 8, '맑음', 10, '비', 70],
+  ]);
 });
 
 test('today min/max are corrected by observed and hourly temperatures', () => {
@@ -89,21 +116,27 @@ test('weather API uses the grid, caches per grid and hides key errors', async ()
     calls.push(url);
     const op = url.pathname.split('/').at(-1);
     const items = {getUltraSrtNcst: ncst, getUltraSrtFcst: ultra, getVilageFcst: url.searchParams.get('base_time') === '0200' ? minMax : village}[op];
+    if (!items) throw new Error('선택 서비스 미승인'); // 중기예보·미세먼지·자외선은 실패해도 날씨는 나와야 함
     return {response: {header: {resultCode: '00'}, body: {items: {item: items}}}};
   };
-  const weather = createWeatherModule({env: {KMA_API_KEY: 'test%2Bkey'}, fetchJson, now: () => kst('2026-12-02T14:50')});
+  const weather = createWeatherModule({env: {KMA_API_KEY: 'test%2Bkey', KAKAO_REST_API_KEY: 'kakao'}, fetchJson, now: () => kst('2026-12-02T14:50')});
   const now = weather.routes.find(r => r.path === 'now').handle;
 
   const result = await now({url: new URL('http://x/api/weather/now?region=seoul-jung')});
   assert.equal(result.place, '서울 중구');
   assert.equal(result.now.temp, 3.4);
   assert.equal(result.today.max, 6);
-  assert.equal(calls.length, 4); // 실황, 초단기예보, 단기예보(14시), 단기예보(02시, 최저·최고)
-  assert.equal(calls[0].searchParams.get('nx'), '60');
-  assert.equal(calls[0].searchParams.get('serviceKey'), 'test+key');
+  const forecastCalls = calls.filter(url => url.pathname.includes('VilageFcstInfoService'));
+  assert.equal(forecastCalls.length, 4); // 실황, 초단기예보, 단기예보(14시), 단기예보(02시, 최저·최고)
+  assert.equal(forecastCalls[0].searchParams.get('nx'), '60');
+  assert.equal(forecastCalls[0].searchParams.get('serviceKey'), 'test+key');
+  assert.deepEqual(result.sun, {sunrise: '07:29', sunset: '17:15'});
+  assert.match(result.air.unavailable, /에어코리아/);
+  assert.match(result.uv.unavailable, /생활기상지수/);
+  assert.match(result.weeklyNote, /중기예보/);
 
   await now({url: new URL('http://x/api/weather/now?lat=37.56&lon=126.99')}); // 같은 격자 → 캐시
-  assert.equal(calls.length, 4);
+  assert.equal(calls.filter(url => url.pathname.includes('VilageFcstInfoService')).length, 4);
 
   await assert.rejects(now({url: new URL('http://x/api/weather/now?region=nowhere')}), {status: 400});
   await assert.rejects(now({url: new URL('http://x/api/weather/now?lat=35.68&lon=139.76')}), {status: 400});

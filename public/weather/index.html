@@ -25,13 +25,29 @@
       <p class="widget-empty">날씨를 불러오는 중…</p>
     </section>
 
+    <section id="hourly-card" class="card weather-section" aria-labelledby="hourly-title" hidden>
+      <h2 id="hourly-title">시간별 예보</h2>
+      <div id="hourly"></div>
+    </section>
+
+    <section id="info-card" class="card weather-section" aria-labelledby="info-title" hidden>
+      <h2 id="info-title">미세먼지 · 자외선 · 일몰</h2>
+      <div id="info"></div>
+    </section>
+
+    <section id="daily-card" class="card weather-section" aria-labelledby="daily-title" hidden>
+      <h2 id="daily-title">주간 예보</h2>
+      <div id="daily"></div>
+      <p id="weekly-note" class="info-note weekly-note" hidden></p>
+    </section>
+
     <section id="setup" class="card empty-card" hidden>
       <strong>기상청 인증키가 필요해요</strong>
       <p>공공데이터포털에서 ‘기상청_단기예보 조회서비스’를 활용 신청한 뒤,<br>인증키를 서버 환경변수 KMA_API_KEY에 넣어 주세요.</p>
     </section>
 
     <p class="fineprint">
-      자료: 기상청 단기예보. 지금 날씨는 매시 정각 관측값이고, 시간별 예보는 앞으로 6시간이에요.<br>
+      자료: 기상청 단기·중기예보, 생활기상지수(자외선), 한국환경공단 에어코리아(미세먼지). 일출·일몰은 위치로 계산해요.<br>
       내 지역은 이 기기에만 저장돼요. 현재 위치와 지역 좌표는 약 1km 단위로만 서버에 보내고, 기상청에는 약 5km 격자 번호만 전달돼요.
     </p>
   </main>

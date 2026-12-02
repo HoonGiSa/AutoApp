@@ -92,28 +92,82 @@ function bySlot(items) {
   return [...slots.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
 
-export function summarize({ncst, ultra, village, minMax, today}) {
+const isoDate = date => `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`;
+const hhmm = time => `${time.slice(0, 2)}:${time.slice(2)}`;
+const maxOf = values => (values.length ? Math.max(...values) : null);
+const minOf = values => (values.length ? Math.min(...values) : null);
+const present = values => values.filter(v => v !== null);
+
+// 오전·오후 날씨: 대표 시각(09시·15시)의 하늘·강수, 그 반나절의 최대 강수확률
+function halfDay(slots, preferred) {
+  if (!slots.length) return null;
+  const main = slots.find(slot => slot.time === preferred) || slots[Math.floor(slots.length / 2)];
+  return {...condition(num(main.PTY), num(main.SKY)), pop: maxOf(present(slots.map(slot => num(slot.POP))))};
+}
+
+// ncst: 초단기실황, ultra: 초단기예보(6시간), village: 최신 단기예보(약 3일), minMax: 오늘 02시 발표 단기예보(오늘 최저·최고)
+// today: 'YYYYMMDD', nextHour: 'YYYYMMDD HHMM' (지금 다음 정시)
+export function summarize({ncst, ultra, village, minMax, today, nextHour}) {
   const observed = Object.fromEntries(ncst.map(item => [item.category, item.obsrValue]));
-  const hourly = bySlot(ultra);
-  const next = hourly[0] || {};
+  const ultraSlots = bySlot(ultra);
+  const next = ultraSlots[0] || {};
   const nowCondition = condition(num(observed.PTY), num(next.SKY));
 
+  // 단기예보는 02시 발표 위에 최신 발표를 덮어 한 줄로 합칩니다 (최신 값 우선).
+  const forecast = bySlot([...minMax, ...village]);
   const todaysVillage = bySlot(village).filter(slot => slot.date === today);
   const todaysMinMax = bySlot(minMax).filter(slot => slot.date === today);
-  const pops = todaysVillage.map(slot => num(slot.POP)).filter(v => v !== null);
   const pick = (slots, key) => slots.map(slot => num(slot[key])).find(v => v !== null) ?? null;
 
   // 오늘 최저·최고 보정: 새벽 2시 예보(TMN·TMX)만 쓰면 예보보다 따뜻해진 날 "지금 16°, 최고 14°"처럼 어색해집니다.
   // 예보값, 지금 관측 기온, 오늘 남은 시간의 시간별 예보(초단기 T1H, 단기 TMP) 중 가장 낮은/높은 값을 씁니다.
-  const temps = [
+  const temps = present([
     num(observed.T1H),
-    ...hourly.filter(slot => slot.date === today).map(slot => num(slot.T1H)),
+    ...ultraSlots.filter(slot => slot.date === today).map(slot => num(slot.T1H)),
     ...todaysVillage.map(slot => num(slot.TMP)),
-  ].filter(v => v !== null);
-  const forecastMin = pick(todaysMinMax, 'TMN');
-  const forecastMax = pick(todaysMinMax, 'TMX');
-  const lowest = [forecastMin, ...temps].filter(v => v !== null);
-  const highest = [forecastMax, ...temps].filter(v => v !== null);
+  ]);
+  const todayMin = minOf(present([pick(todaysMinMax, 'TMN'), ...temps]));
+  const todayMax = maxOf(present([pick(todaysMinMax, 'TMX'), ...temps]));
+
+  // 시간별 예보: 다음 정시부터 약 하루(26시간). 앞쪽 6시간은 더 정확한 초단기예보로 덮습니다.
+  const ultraByKey = new Map(ultraSlots.map(slot => [`${slot.date} ${slot.time}`, slot]));
+  const forecastKeys = new Set(forecast.map(slot => `${slot.date} ${slot.time}`));
+  const hourlySlots = [...forecast, ...ultraSlots.filter(slot => !forecastKeys.has(`${slot.date} ${slot.time}`))]
+    .sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+  const hourly = hourlySlots
+    .filter(slot => `${slot.date} ${slot.time}` >= nextHour)
+    .slice(0, 26)
+    .map(slot => {
+      const fine = ultraByKey.get(`${slot.date} ${slot.time}`) || {};
+      return {
+        date: isoDate(slot.date),
+        time: hhmm(slot.time),
+        temp: num(fine.T1H ?? slot.TMP ?? slot.T1H),
+        ...condition(num(fine.PTY ?? slot.PTY), num(fine.SKY ?? slot.SKY)),
+        pop: num(slot.POP),
+        humidity: num(fine.REH ?? slot.REH),
+        wind: num(fine.WSD ?? slot.WSD),
+      };
+    });
+
+  // 날짜별 요약 (단기예보가 있는 날까지: 보통 오늘~3일 뒤). 4일 뒤부터는 중기예보가 채웁니다.
+  const days = new Map();
+  for (const slot of forecast) {
+    if (slot.date < today) continue;
+    if (!days.has(slot.date)) days.set(slot.date, []);
+    days.get(slot.date).push(slot);
+  }
+  const daily = [...days.entries()].map(([date, slots]) => {
+    const isToday = date === today;
+    const dayTemps = present(slots.map(slot => num(slot.TMP)));
+    return {
+      date: isoDate(date),
+      min: isToday ? todayMin : pick(slots, 'TMN') ?? minOf(dayTemps),
+      max: isToday ? todayMax : pick(slots, 'TMX') ?? maxOf(dayTemps),
+      am: halfDay(slots.filter(slot => slot.time < '1200'), '0900'),
+      pm: halfDay(slots.filter(slot => slot.time >= '1200'), '1500'),
+    };
+  });
 
   const base = ncst[0];
   return {
@@ -126,15 +180,18 @@ export function summarize({ncst, ultra, village, minMax, today}) {
       mood: mood(nowCondition.condition),
     },
     today: {
-      min: lowest.length ? Math.min(...lowest) : null,
-      max: highest.length ? Math.max(...highest) : null,
-      pop: pops.length ? Math.max(...pops) : null,
+      min: todayMin,
+      max: todayMax,
+      pop: maxOf(present(todaysVillage.map(slot => num(slot.POP)))),
     },
-    hourly: hourly.slice(0, 6).map(slot => ({
-      time: `${slot.time.slice(0, 2)}:${slot.time.slice(2)}`,
-      temp: num(slot.T1H),
-      ...condition(num(slot.PTY), num(slot.SKY)),
-    })),
-    observedAt: base ? `${base.baseDate.slice(0, 4)}-${base.baseDate.slice(4, 6)}-${base.baseDate.slice(6)}T${base.baseTime.slice(0, 2)}:${base.baseTime.slice(2)}:00+09:00` : null,
+    hourly,
+    daily,
+    observedAt: base ? `${isoDate(base.baseDate)}T${hhmm(base.baseTime)}:00+09:00` : null,
   };
+}
+
+// 지금 다음 정시 (한국 시각) 'YYYYMMDD HHMM'
+export function nextHourKey(now) {
+  const {date, hour} = kst(now + 3600e3);
+  return `${date} ${pad(hour)}00`;
 }

@@ -1,20 +1,43 @@
 import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
 import {searchPlaces} from '../../core/places.mjs';
-import {ForecastError, itemsOf, minMaxBase, ncstBase, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
+import {createAirService} from './air.mjs';
+import {ForecastError, itemsOf, minMaxBase, ncstBase, nextHourKey, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
 import {inKorea, toGrid} from './grid.mjs';
+import {LAND_CAPITAL, midBase, nearestCity, parseMid} from './mid.mjs';
 import {REGIONS} from './regions.mjs';
+import {sunTimes} from './sun.mjs';
+import {createUvService} from './uv.mjs';
 
-// 날씨 모듈: 기상청 단기예보로 지금 날씨·오늘 최저/최고·강수확률·6시간 예보를 알려줍니다.
-// API 주소는 /api/weather/<path> 입니다. 인증키는 KMA_API_KEY (공공데이터포털 '기상청_단기예보 조회서비스' 활용 신청 필요).
+// 날씨 모듈: 지금 날씨, 오늘 최저/최고, 약 하루치 시간별 예보, 10일 주간예보, 일출·일몰, 미세먼지, 자외선.
+// API 주소는 /api/weather/<path> 입니다. 인증키는 KMA_API_KEY 하나(공공데이터포털 인증키)를 함께 씁니다.
+// 공공데이터포털에서 서비스마다 활용 신청이 필요합니다:
+//   필수  기상청_단기예보 조회서비스                       (지금·시간별·3일)
+//   선택  기상청_중기예보 조회서비스                       (4~10일 뒤)
+//   선택  한국환경공단_에어코리아_대기오염정보 + 측정소정보 (미세먼지)
+//   선택  기상청_생활기상지수 조회서비스                   (자외선, 지역 코드는 카카오 KAKAO_REST_API_KEY로 찾음)
+// 선택 서비스가 승인 전이면 그 칸만 안내 문구를 보여주고 나머지는 그대로 동작합니다.
 
 const BASE_URL = 'https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/';
+const MID_URL = 'https://apis.data.go.kr/1360000/MidFcstInfoService/';
+const MID_CACHE_MS = 60 * 60 * 1000;
 const CACHE_MS = 10 * 60 * 1000;
 const CACHE_LIMIT = 200;
 const KEY_HELP = '기상청 응답을 읽지 못했습니다. 공공데이터포털에서 단기예보 조회서비스 활용 승인과 KMA_API_KEY를 확인하세요.';
 
 export function createWeatherModule({env = process.env, fetchJson, now = () => Date.now()}) {
   const cache = new Map();
+  const midCache = new Map();
+  const air = createAirService({fetchJson, now});
+  const uv = createUvService({fetchJson, now});
+
+  function decodeKey(key) {
+    try {
+      return decodeURIComponent(key);
+    } catch {
+      return key;
+    }
+  }
 
   function serviceKey() {
     const key = requireEnv('KMA_API_KEY', env);
@@ -27,7 +50,8 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
 
   async function call(operation, base, grid, key) {
     const url = new URL(operation, BASE_URL);
-    url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '1000', dataType: 'JSON', ...base, nx: String(grid.nx), ny: String(grid.ny)});
+    // 단기예보는 약 3일 × 시간 × 항목 12개라 넉넉히 받습니다.
+    url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '1500', dataType: 'JSON', ...base, nx: String(grid.nx), ny: String(grid.ny)});
     try {
       return itemsOf(await fetchJson(url));
     } catch (error) {
@@ -49,7 +73,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
       call('getVilageFcst', village, grid, key),
       sameBase ? null : call('getVilageFcst', minMax, grid, key),
     ]);
-    return summarize({ncst, ultra, village: villageItems, minMax: minMaxItems ?? villageItems, today: todayKst(time)});
+    return summarize({ncst, ultra, village: villageItems, minMax: minMaxItems ?? villageItems, today: todayKst(time), nextHour: nextHourKey(time)});
   }
 
   // 같은 격자는 10분 동안 같은 결과를 씁니다 (호출 한도 절약).
@@ -63,6 +87,36 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     cache.set(id, {time: now(), promise});
     return promise;
   }
+
+  // ── 주간예보 (중기예보, 4~10일 뒤) ── 도시별 1시간 캐시
+  async function midCall(operation, regId, tmFc, key) {
+    const url = new URL(operation, MID_URL);
+    url.search = new URLSearchParams({serviceKey: key, pageNo: '1', numOfRows: '10', dataType: 'JSON', regId, tmFc});
+    return itemsOf(await fetchJson(url))[0] || null;
+  }
+
+  function midForecast(lat, lon) {
+    const city = nearestCity(lat, lon);
+    const tmFc = midBase(now());
+    const id = `${city.code}|${tmFc}`;
+    const previous = midCache.get(id);
+    if (previous && now() - previous.time < MID_CACHE_MS) return previous.promise;
+    const key = serviceKey();
+    const promise = (async () => {
+      const [land, ta] = await Promise.all([midCall('getMidLandFcst', city.land, tmFc, key), midCall('getMidTa', city.code, tmFc, key)]);
+      // 도시 기온 코드가 맞지 않으면 권역 대표 도시로 다시 묻습니다.
+      const temps = ta || await midCall('getMidTa', LAND_CAPITAL[city.land], tmFc, key);
+      if (!land) throw new Error('no mid data');
+      return parseMid(land, temps || {}, tmFc);
+    })();
+    promise.catch(() => midCache.delete(id));
+    if (midCache.size >= 100) midCache.delete(midCache.keys().next().value);
+    midCache.set(id, {time: now(), promise});
+    return promise;
+  }
+
+  // 선택 서비스는 실패해도 전체 날씨는 보여주고, 그 칸에만 안내 문구를 둡니다.
+  const soft = (promise, message) => promise.then(value => value, () => ({unavailable: message}));
 
   async function status() {
     return {kma: Boolean(env.KMA_API_KEY?.trim())};
@@ -100,7 +154,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     if (regionId) {
       const region = REGIONS.find(r => r.id === regionId);
       if (!region) throw new ApiError(400, '알 수 없는 지역입니다.');
-      place = {name: region.name, ...toGrid(region.lat, region.lon)};
+      place = {name: region.name, lat: region.lat, lon: region.lon, ...toGrid(region.lat, region.lon)};
     } else {
       const lat = Number(url.searchParams.get('lat'));
       const lon = Number(url.searchParams.get('lon'));
@@ -108,16 +162,38 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
         throw new ApiError(400, '지역 또는 위치(lat, lon)가 필요합니다.');
       }
       if (!inKorea(lat, lon)) throw new ApiError(400, '한국 안의 위치만 날씨를 알려줄 수 있어요.');
-      place = {name: '현재 위치', ...toGrid(lat, lon)};
+      place = {name: '현재 위치', lat, lon, ...toGrid(lat, lon)};
     }
-    const weather = await cached({nx: place.nx, ny: place.ny});
-    return {place: place.name, source: '기상청', ...weather};
+    const kakaoKey = env.KAKAO_REST_API_KEY?.trim();
+    const airKey = (env.AIRKOREA_API_KEY || env.KMA_API_KEY || '').trim();
+    const [weather, mid, airInfo, uvInfo] = await Promise.all([
+      cached({nx: place.nx, ny: place.ny}),
+      midForecast(place.lat, place.lon).catch(() => null),
+      soft(air.measure(decodeKey(airKey), place.lat, place.lon), '미세먼지는 에어코리아 대기오염정보·측정소정보 서비스 활용 신청 후 보여요.'),
+      kakaoKey
+        ? soft(uv.index(serviceKey(), kakaoKey, place.lat, place.lon), '자외선은 기상청 생활기상지수 서비스 활용 신청 후 보여요.')
+        : {unavailable: '자외선 지역 확인에 KAKAO_REST_API_KEY가 필요해요.'},
+    ]);
+    // 주간예보: 단기예보가 있는 날(오늘~3일 뒤) + 중기예보(그 뒤 ~10일)
+    const known = new Set(weather.daily.map(day => day.date));
+    const daily = [...weather.daily, ...(mid || []).filter(day => !known.has(day.date))].slice(0, 10);
+    const today = weather.daily[0]?.date ?? new Date(now() + 9 * 3600e3).toISOString().slice(0, 10);
+    return {
+      place: place.name,
+      source: '기상청',
+      ...weather,
+      daily,
+      weeklyNote: mid ? null : '4일 뒤부터의 주간예보는 기상청 중기예보 서비스 활용 신청 후 보여요.',
+      sun: sunTimes(place.lat, place.lon, today),
+      air: airInfo,
+      uv: uvInfo,
+    };
   }
 
   return {
     id: 'weather',
     name: '날씨',
-    description: '지금 날씨와 오늘 최저·최고, 강수확률',
+    description: '시간별·주간 예보, 미세먼지·자외선·일출일몰',
     page: '/weather/',
     hue: 'butter',
     icon: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2.5v1.2M3.7 4.4l.9.9M2.5 9h1.2M14.3 4.4l-.9.9"/><path d="M8 20h9a4 4 0 0 0 0-8 5 5 0 0 0-9.6 1.6A3.2 3.2 0 0 0 8 20z"/>',

@@ -193,13 +193,23 @@ function currentTab() {
   return 1;
 }
 
+// 손가락 아래에 옆으로 넘길 수 있는 영역이 있는지 (새로 만드는 가로 스크롤도 자동으로 포함)
+function inSideScroller(node) {
+  for (let el = node; el && el !== document.body; el = el.parentElement) {
+    if (!(el instanceof HTMLElement)) continue;
+    const overflow = getComputedStyle(el).overflowX;
+    if ((overflow === 'auto' || overflow === 'scroll') && el.scrollWidth > el.clientWidth + 1) return true;
+  }
+  return false;
+}
+
 let swipe = null;
 document.addEventListener('touchstart', event => {
   swipe = null;
   if (event.touches.length !== 1 || document.querySelector('dialog[open]')) return;
   const touch = event.touches[0];
-  // 옆으로 넘기는 목록·입력칸·위젯 편집 중에는 탭을 넘기지 않습니다.
-  if (event.target.closest('.favorites, .place-chips, .tone-picker, .segmented, input, textarea, select, .widget.editing, .drag-handle')) return;
+  // 옆으로 스크롤되는 곳(자주 가는 길·지역 칩·시간별 그래프 등)·입력칸·위젯 편집 중에는 탭을 넘기지 않습니다.
+  if (event.target.closest('.tone-picker, .segmented, input, textarea, select, .widget.editing, .drag-handle') || inSideScroller(event.target)) return;
   swipe = {x: touch.clientX, y: touch.clientY, time: performance.now()};
 }, {passive: true});
 
