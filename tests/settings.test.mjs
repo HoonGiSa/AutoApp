@@ -7,16 +7,19 @@ function memory(initial = {}) {
   return {data, getItem: k => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = v; }};
 }
 
-test('settings default to light theme with notifications off', () => {
-  assert.deepEqual(readSettings(memory()), {theme: 'light', notifications: false});
-  assert.deepEqual(readSettings(memory({'haru-settings-v1': 'not json'})), {theme: 'light', notifications: false});
-  assert.deepEqual(readSettings(memory({'haru-settings-v1': '{"theme":"neon"}'})), {theme: 'light', notifications: false});
+test('settings default to light theme, mood on, notifications off', () => {
+  assert.deepEqual(readSettings(memory()), {theme: 'light', mood: true, notifications: false});
+  assert.deepEqual(readSettings(memory({'haru-settings-v1': 'not json'})), {theme: 'light', mood: true, notifications: false});
+  assert.deepEqual(readSettings(memory({'haru-settings-v1': '{"theme":"neon"}'})), {theme: 'light', mood: true, notifications: false});
 });
 
 test('settings are saved and validated', () => {
   const storage = memory();
-  assert.deepEqual(saveSettings({theme: 'dark'}, storage), {theme: 'dark', notifications: false});
-  assert.deepEqual(saveSettings({notifications: true}, storage), {theme: 'dark', notifications: true});
+  assert.deepEqual(saveSettings({theme: 'dark'}, storage), {theme: 'dark', mood: true, notifications: false});
+  assert.deepEqual(saveSettings({notifications: true}, storage), {theme: 'dark', mood: true, notifications: true});
   assert.throws(() => saveSettings({theme: 'neon'}, storage));
-  assert.deepEqual(readSettings(storage), {theme: 'dark', notifications: true});
+  assert.throws(() => saveSettings({mood: 'yes'}, storage));
+  assert.equal(saveSettings({mood: false}, storage).mood, false);
+  saveSettings({mood: true}, storage);
+  assert.deepEqual(readSettings(storage), {theme: 'dark', mood: true, notifications: true});
 });

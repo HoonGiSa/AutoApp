@@ -33,7 +33,8 @@ function withEnv(values, fn) {
 }
 
 test('Vercel entry points return JSON without listening or depending on local Host', withEnv({VERCEL: '1'}, async () => {
-  const entries = ['status', 'modules', 'transit/status', 'transit/preset', 'transit/places', 'transit/route-config', 'transit/routes', 'transit/arrivals'];
+  const entries = ['status', 'modules', 'transit/status', 'transit/preset', 'transit/places', 'transit/route-config', 'transit/routes', 'transit/arrivals',
+    'weather/status', 'weather/regions', 'weather/now'];
   for (const name of entries) {
     assert.equal(typeof (await import(`../api/${name}.js`)).default, 'function', name);
   }
@@ -63,7 +64,9 @@ test('Vercel entry points return JSON without listening or depending on local Ho
 
 test('module registry drives the home screen list', withEnv({VERCEL: '1'}, async () => {
   const {modules} = JSON.parse((await request('/api/modules')).body);
-  assert.deepEqual(modules.map(m => m.id), ['transit']);
+  assert.deepEqual(modules.map(m => m.id), ['transit', 'weather']);
+  assert.equal(modules[1].hue, 'butter');
+  assert.deepEqual(modules[1].widgets.map(w => w.type), ['today']);
   assert.equal(modules[0].page, '/transit/');
   assert.equal(typeof modules[0].name, 'string');
   // 기능 색·아이콘·위젯 목록은 모듈 정의에서 옵니다.

@@ -42,3 +42,15 @@ test('every color token in the common stylesheet pairs light and dark values', (
   const darkBlock = dark.slice(0, dark.indexOf('}'));
   assert.ok(!RAW_COLOR.test(darkBlock), 'dark block should not define colors');
 });
+
+test('time and weather background tones pair light and dark values', () => {
+  const css = readFileSync(join(PUBLIC, 'style.css'), 'utf8');
+  const blocks = [...css.matchAll(/:root\[data-(time|weather)='([a-z]+)'\] \{([^}]*)\}/g)];
+  assert.deepEqual(blocks.filter(b => b[1] === 'time').map(b => b[2]), ['dawn', 'morning', 'day', 'evening', 'night']);
+  assert.deepEqual(blocks.filter(b => b[1] === 'weather').map(b => b[2]), ['cloudy', 'rain', 'snow']);
+  for (const [, , name, body] of blocks) {
+    for (const [, token, value] of body.matchAll(/(--glow-[0-9]):\s*([^;]+);/g)) {
+      assert.match(value.trim(), /^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/, `${name} ${token}`);
+    }
+  }
+});

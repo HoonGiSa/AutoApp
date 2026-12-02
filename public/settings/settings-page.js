@@ -15,6 +15,13 @@ for (const radio of document.querySelectorAll('input[name="theme"]')) {
   };
 }
 
+// ── 바탕 분위기 (시간대·날씨) ──
+$('mood').checked = settings.mood;
+$('mood').onchange = () => {
+  saveSettings({mood: $('mood').checked});
+  window.HaruTheme?.apply();
+};
+
 // ── 알림 ──
 // 브라우저 권한과 사용자의 켜기/끄기를 함께 봅니다. 권한이 없으면 켜도 알림이 오지 않습니다.
 function showNotificationState() {

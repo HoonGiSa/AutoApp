@@ -29,6 +29,7 @@ api/                Vercel 함수 진입점
 | SEOUL_SUBWAY_API_KEY | 지하철 실시간 도착정보 |
 | SEOUL_BUS_API_KEY | 서울 버스 정류소정보조회 |
 | GYEONGGI_BUS_API_KEY | 경기도 버스도착정보 조회 v2 |
+| KMA_API_KEY | 날씨: 공공데이터포털 '기상청_단기예보 조회서비스' 인증키 (활용 신청 필요) |
 
 | HOST, PORT | 선택. 서버 주소 (기본 127.0.0.1, 4317). 미니PC 등에서 다른 기기의 접속을 받을 때 지정 |
 | ALLOWED_HOSTS | 선택. 접속을 허용할 `호스트:포트` 목록(쉼표 구분). 기본은 127.0.0.1과 localhost |

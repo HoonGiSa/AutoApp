@@ -1,0 +1,76 @@
+/* 날씨 전용 스타일: 날씨 화면과 홈에 올린 날씨 위젯이 함께 씁니다.
+   (홈에서는 widgets.js가 이 파일을 불러옵니다.) 색은 공통 변수만 씁니다. */
+
+/* 지역 고르기 */
+.place-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -16px 14px;
+  padding: 2px 16px;
+  scrollbar-width: none;
+}
+.place-chips::-webkit-scrollbar { display: none; }
+.place-chip {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.place-chip[aria-checked='true'] { background: var(--butter-soft); color: var(--butter-ink); }
+
+/* 날씨 카드 */
+.weather-card { padding: 18px 18px 16px; }
+.weather-place { font-size: 14px; font-weight: 600; color: var(--text-2); }
+
+.weather-now { display: flex; align-items: center; gap: 14px; }
+.weather-now.large { margin: 8px 0 4px; }
+.weather-now-text { display: flex; flex-direction: column; min-width: 0; }
+.weather-temp { font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; }
+.weather-now.large .weather-temp { font-size: 56px; letter-spacing: -2px; }
+.weather-label { font-size: 16px; font-weight: 650; }
+.weather-range { font-size: 13px; color: var(--text-2); }
+.weather-facts { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+
+/* 날씨 아이콘: 날씨마다 다른 파스텔 색 */
+.weather-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--butter-soft);
+  color: var(--butter-ink);
+}
+.weather-icon svg { width: 32px; height: 32px; }
+.weather-now.large .weather-icon { flex-basis: 84px; width: 84px; height: 84px; border-radius: 24px; }
+.weather-now.large .weather-icon svg { width: 54px; height: 54px; }
+.weather-icon.mood-partly { background: var(--peach-soft); color: var(--peach-ink); }
+.weather-icon.mood-cloudy { background: var(--fill); color: var(--text-2); }
+.weather-icon.mood-rain,
+.weather-icon.mood-sleet { background: var(--sky-soft); color: var(--sky-ink); }
+.weather-icon.mood-snow { background: var(--lavender-soft); color: var(--lavender-ink); }
+
+/* 시간별 예보 */
+.weather-hourly {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 4px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: .5px solid var(--line);
+}
+.weather-hour { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.weather-hour-time { font-size: 12px; color: var(--text-2); }
+.weather-hour-temp { font-size: 14px; font-weight: 700; }
+.weather-icon.small { flex-basis: 32px; width: 32px; height: 32px; border-radius: 10px; }
+.weather-icon.small svg { width: 20px; height: 20px; }
+
+/* 홈 위젯 안에서는 조금 작게 */
+.widget-body .weather-hourly { margin-top: 10px; padding-top: 10px; }
