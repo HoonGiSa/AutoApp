@@ -1,24 +1,38 @@
 /* 하루 공통 스타일: 모든 화면이 함께 씁니다.
    아이폰 앱처럼 보이도록 큰 제목, 묶음 카드, 하단 탭 바를 씁니다.
-   색은 아래 변수로만 정합니다. 기본은 밝은 화면이고, 설정에서 다크 모드를 고를 수 있습니다. */
+   색은 따뜻한 파스텔(코랄·민트·하늘·라벤더·버터·로즈)이고, 아래 변수로만 정합니다. 기본은 밝은 화면이고, 설정에서 다크 모드를 고를 수 있습니다. */
 
 :root {
-  --bg: #f2f2f7;
+  /* 바탕: 따뜻한 크림색 */
+  --bg: #fbf7f2;
   --card: #ffffff;
-  --card-pressed: #e9e9ee;
-  --fill: #e9e9ee;
-  --text: #111114;
-  --text-2: #6c6c72;
-  --text-3: #a1a1a8;
-  --line: rgba(60, 60, 67, .16);
-  --accent: #16795c;
-  --accent-soft: #dff1ea;
-  --danger: #d6403a;
-  --warn: #b5650d;
-  --walk: #b9b9c0;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .04);
-  --bar: rgba(249, 249, 251, .86);
-  --radius: 16px;
+  --card-pressed: #f6efe8;
+  --fill: #f3ede6;
+  --text: #2d2926;
+  --text-2: #7a716a;
+  --text-3: #b2a9a1;
+  --line: rgba(110, 85, 60, .14);
+  --accent: #c45f42;       /* 주 강조색: 코랄 (글자·아이콘용 진한 톤) */
+  --accent-soft: #ffe3d8;  /* 주 강조색의 파스텔 바탕 */
+  --on-accent: #ffffff;
+  --danger: #c8445f;
+  --warn: #9a6b0c;
+  --walk: #d8cfc6;
+  --shadow: 0 1px 2px rgba(120, 90, 60, .05), 0 6px 20px rgba(120, 90, 60, .06);
+  --bar: rgba(253, 250, 246, .88);
+  --glow-1: #ffe6dc;       /* 화면 위쪽에 은은하게 번지는 파스텔 빛 */
+  --glow-2: #e3eefc;
+  --glow-3: #efe6fb;
+  --radius: 18px;
+
+  /* 파스텔 색 6가지: soft=바탕, ink=그 위 글자·아이콘 */
+  --peach-soft: #ffe2d6;    --peach-ink: #b9532f;
+  --mint-soft: #d9f2e6;     --mint-ink: #2b7a57;
+  --sky-soft: #dceafc;      --sky-ink: #34679f;
+  --lavender-soft: #e9e2fa; --lavender-ink: #6a51ad;
+  --butter-soft: #fdf0c6;   --butter-ink: #85650c;
+  --rose-soft: #fde1e8;     --rose-ink: #b03d5d;
+
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Malgun Gothic', system-ui, sans-serif;
   color: var(--text);
@@ -28,31 +42,58 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 다크 모드: /theme.js가 설정(라이트·다크·시스템)에 따라 <html data-theme='dark'>를 붙입니다. */
+/* 다크 모드: /theme.js가 설정(라이트·다크·시스템)에 따라 <html data-theme='dark'>를 붙입니다.
+   같은 색 이름을 어두운 바탕에 맞게 바꿉니다 (바탕은 짙은 색조, 글자는 밝은 파스텔). */
 :root[data-theme='dark'] {
-  --bg: #000000;
-  --card: #1c1c1e;
-  --card-pressed: #2c2c2e;
-  --fill: #2c2c2e;
-  --text: #f5f5f7;
-  --text-2: #9a9aa1;
-  --text-3: #68686e;
-  --line: rgba(84, 84, 88, .5);
-  --accent: #3ccf9b;
-  --accent-soft: #10392c;
-  --danger: #ff6961;
-  --warn: #ffb35c;
-  --walk: #5a5a60;
+  --bg: #171412;
+  --card: #24201d;
+  --card-pressed: #2f2a26;
+  --fill: #322c28;
+  --text: #f5efe9;
+  --text-2: #b8aea6;
+  --text-3: #7f766f;
+  --line: rgba(255, 235, 215, .12);
+  --accent: #ffab90;
+  --accent-soft: #43281f;
+  --on-accent: #2a150e;
+  --danger: #ff9cb0;
+  --warn: #f3d07a;
+  --walk: #4d4540;
   --shadow: none;
-  --bar: rgba(22, 22, 24, .86);
+  --bar: rgba(30, 26, 23, .9);
+  --glow-1: #3a2620;
+  --glow-2: #1d2738;
+  --glow-3: #2a2238;
+
+  --peach-soft: #43281f;    --peach-ink: #ffb59c;
+  --mint-soft: #1d3a2e;     --mint-ink: #9fe0c1;
+  --sky-soft: #1e2d42;      --sky-ink: #a9cbf5;
+  --lavender-soft: #2c2545; --lavender-ink: #c8b9f6;
+  --butter-soft: #3a3120;   --butter-ink: #f2d88a;
+  --rose-soft: #42232f;     --rose-ink: #f6adc0;
+
   color-scheme: dark;
 }
+
+/* 색 이름 붙이기: class="hue-mint"처럼 쓰면 그 요소 안에서 --hue-soft / --hue-ink로 씁니다. */
+.hue-peach { --hue-soft: var(--peach-soft); --hue-ink: var(--peach-ink); }
+.hue-mint { --hue-soft: var(--mint-soft); --hue-ink: var(--mint-ink); }
+.hue-sky { --hue-soft: var(--sky-soft); --hue-ink: var(--sky-ink); }
+.hue-lavender { --hue-soft: var(--lavender-soft); --hue-ink: var(--lavender-ink); }
+.hue-butter { --hue-soft: var(--butter-soft); --hue-ink: var(--butter-ink); }
+.hue-rose { --hue-soft: var(--rose-soft); --hue-ink: var(--rose-ink); }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--bg);
+  /* 화면 위쪽에 파스텔 빛이 은은하게 번지는 바탕 */
+  background:
+    radial-gradient(60% 320px at 0% 0%, var(--glow-1), transparent),
+    radial-gradient(55% 300px at 100% 0%, var(--glow-2), transparent),
+    radial-gradient(50% 260px at 50% 0%, var(--glow-3), transparent),
+    var(--bg);
+  background-repeat: no-repeat;
   /* 하단 탭 바와 아이폰 홈 표시줄만큼 아래 여백을 둡니다. */
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
@@ -112,7 +153,7 @@ button:disabled { opacity: .4; cursor: default; }
   border-radius: 12px;
   padding: 13px 18px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 700;
 }
 .fineprint { margin: 28px 8px 0; font-size: 12px; color: var(--text-3); line-height: 1.6; }
@@ -145,8 +186,10 @@ button:disabled { opacity: .4; cursor: default; }
   font-weight: 600;
   text-decoration: none;
 }
-.tab svg { width: 26px; height: 26px; }
+/* 아이콘 뒤에 알약 모양 바탕을 두고, 현재 탭은 파스텔 코랄로 채웁니다. */
+.tab svg { width: 52px; height: 30px; padding: 3px 14px; border-radius: 15px; transition: background .2s; }
 .tab[aria-current='page'] { color: var(--accent); }
+.tab[aria-current='page'] svg { background: var(--accent-soft); }
 
 /* ── 알림 문구(토스트) ─────────────────────────── */
 .toast {
@@ -159,8 +202,8 @@ button:disabled { opacity: .4; cursor: default; }
   margin: 0;
   padding: 11px 16px;
   border-radius: 14px;
-  background: rgba(30, 30, 32, .92);
-  color: #fff;
+  background: color-mix(in srgb, var(--text) 92%, transparent);
+  color: var(--bg);
   font-size: 14px;
   text-align: center;
   transform: translateX(-50%);
@@ -178,6 +221,7 @@ button:disabled { opacity: .4; cursor: default; }
   padding: 16px;
   color: inherit;
   text-decoration: none;
+  background: linear-gradient(160deg, var(--hue-soft, var(--accent-soft)) 0%, var(--card) 65%);
   transition: transform .12s;
 }
 .module-card:active { transform: scale(.97); }
@@ -186,9 +230,10 @@ button:disabled { opacity: .4; cursor: default; }
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  background: var(--accent);
-  color: #fff;
+  border-radius: 14px;
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue-ink, var(--accent)) 12%, transparent);
 }
 .module-icon svg { width: 26px; height: 26px; }
 .module-card strong { font-size: 17px; }
@@ -212,7 +257,11 @@ button:disabled { opacity: .4; cursor: default; }
   position: absolute;
   top: calc(env(safe-area-inset-top) + 22px);
   right: 20px;
-  color: var(--accent);
+  padding: 0 4px 4px;
+  background: linear-gradient(100deg, var(--peach-ink), var(--rose-ink) 55%, var(--lavender-ink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   text-decoration: none;
   font-family: 'Haru Brush', cursive;
   font-size: 30px;
@@ -220,8 +269,11 @@ button:disabled { opacity: .4; cursor: default; }
   transform: rotate(-4deg);
   user-select: none;
 }
-.widget-list { display: grid; gap: 12px; }
-.widget { padding: 14px 16px 16px; }
+.widget-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } /* 바로가기가 많아도 화면 폭을 넘지 않게 */
+.widget {
+  padding: 14px 16px 16px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hue-soft, var(--accent-soft)) 70%, var(--card)) 0, var(--card) 64px);
+}
 .widget-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .widget-icon {
   display: grid;
@@ -230,8 +282,8 @@ button:disabled { opacity: .4; cursor: default; }
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
 }
 .widget-icon svg { width: 16px; height: 16px; }
 .widget-title {
@@ -249,7 +301,7 @@ button:disabled { opacity: .4; cursor: default; }
 .icon-button.small { width: 30px; height: 30px; }
 .icon-button.small svg { width: 15px; height: 15px; }
 .widget-body .favorites { margin: 0 -16px; }
-.widget-body .favorite { background: var(--fill); }
+.widget-body .favorite:not([class*='hue-']) { background: var(--fill); }
 .widget-sub { margin-top: 10px; font-size: 13px; color: var(--text-2); }
 .widget-empty { margin: 4px 0; font-size: 14px; color: var(--text-2); }
 /* 편집 모드: 살짝 흔들리고, 왼쪽 위 − 로 삭제, 오른쪽 ≡ 를 끌어서 순서 변경 */
@@ -273,7 +325,7 @@ button:disabled { opacity: .4; cursor: default; }
   border: 2px solid var(--bg);
   border-radius: 50%;
   background: var(--danger);
-  color: #fff;
+  color: var(--card);
   font-size: 18px;
   font-weight: 800;
   line-height: 1;
@@ -293,7 +345,7 @@ button:disabled { opacity: .4; cursor: default; }
 }
 .drag-handle:active { cursor: grabbing; }
 .drag-handle svg { width: 18px; height: 18px; }
-.home-empty { padding: 20px; text-align: center; }
+.home-empty { padding: 22px 20px; text-align: center; background: linear-gradient(150deg, var(--butter-soft), var(--peach-soft)); }
 .home-empty strong { font-size: 17px; }
 .home-empty p { margin: 6px 0 0; font-size: 14px; color: var(--text-2); }
 .add-widget {
@@ -301,9 +353,9 @@ button:disabled { opacity: .4; cursor: default; }
   width: 100%;
   margin-top: 12px;
   padding: 14px;
-  border: 1.5px dashed var(--line);
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: var(--radius);
-  background: none;
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
   color: var(--accent);
   font-size: 15px;
   font-weight: 700;
@@ -346,11 +398,11 @@ button:disabled { opacity: .4; cursor: default; }
 .row-icon {
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--fill);
-  color: var(--text-2);
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--hue-soft, var(--fill));
+  color: var(--hue-ink, var(--text-2));
 }
 .row-icon svg { width: 20px; height: 20px; }
 .row-text { flex: 1; min-width: 0; }
@@ -387,7 +439,7 @@ button:disabled { opacity: .4; cursor: default; }
   box-shadow: 0 2px 4px rgba(0, 0, 0, .2);
   transition: transform .2s;
 }
-.switch:checked { background: var(--accent); }
+.switch:checked { background: var(--mint-ink); }
 .switch:checked::after { transform: translateX(20px); }
 
 /* 여러 개 중 하나 고르기 (라이트 | 다크 | 기기 설정) */
@@ -407,21 +459,22 @@ button:disabled { opacity: .4; cursor: default; }
 }
 .segmented input:checked + span { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .segmented input:focus-visible + span { outline: 3px solid var(--accent); }
-[data-theme='dark'] .segmented input:checked + span { background: #636366; }
+.segmented input:checked + span { color: var(--accent); }
+[data-theme='dark'] .segmented input:checked + span { background: #4a423c; }
 
 /* ── 관리자 ─────────────────────────── */
 .sample-banner {
   margin: 0 0 12px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--warn) 14%, transparent);
-  color: var(--warn);
+  background: var(--butter-soft);
+  color: var(--butter-ink);
   font-size: 13px;
   font-weight: 600;
 }
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.stat { padding: 12px 14px; }
-.stat strong { display: block; font-size: 26px; font-weight: 800; }
+.stat { padding: 12px 14px; background: var(--hue-soft, var(--card)); }
+.stat strong { display: block; font-size: 26px; font-weight: 800; color: var(--hue-ink, var(--text)); }
 .stat span { font-size: 13px; color: var(--text-2); }
 .search-box { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 0 14px; }
 .search-icon { flex: 0 0 18px; width: 18px; height: 18px; color: var(--text-3); }
@@ -437,14 +490,14 @@ button:disabled { opacity: .4; cursor: default; }
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
   font-weight: 800;
 }
 .avatar.large { flex-basis: 56px; width: 56px; height: 56px; font-size: 22px; }
 .status-badge { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }
-.status-badge.active { background: var(--accent-soft); color: var(--accent); }
-.status-badge.suspended { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.status-badge.active { background: var(--mint-soft); color: var(--mint-ink); }
+.status-badge.suspended { background: var(--rose-soft); color: var(--rose-ink); }
 .list-empty { padding: 14px 16px; }
 .reset { display: block; margin: 16px auto 0; font-size: 14px; color: var(--text-2); }
 .account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
@@ -463,6 +516,7 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
   margin: 0 -16px;
   padding: 2px 16px 6px;
   scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px; /* 첫 카드가 카드 가장자리에 붙지 않게 */
   scrollbar-width: none;
 }
 .favorites::-webkit-scrollbar { display: none; }
@@ -480,7 +534,9 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
   transition: transform .12s;
 }
 .favorite:active { transform: scale(.96); }
-.favorite.active { box-shadow: inset 0 0 0 2px var(--accent); }
+.favorite[class*='hue-'] { background: var(--hue-soft); }
+.favorite[class*='hue-'] strong { color: var(--hue-ink); }
+.favorite.active { box-shadow: inset 0 0 0 2px var(--hue-ink, var(--accent)); }
 .favorite strong { display: block; font-size: 16px; }
 .favorite span {
   display: block;
@@ -501,7 +557,7 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
   height: 24px;
   border-radius: 50%;
   background: var(--danger);
-  color: #fff;
+  color: var(--card);
   font-size: 15px;
   font-weight: 700;
 }
@@ -511,8 +567,8 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
 .search-card { position: relative; margin-top: 16px; padding: 4px 56px 4px 0; }
 .place-field { display: flex; align-items: center; gap: 12px; padding: 0 0 0 16px; }
 .field-divider { height: .5px; margin-left: 40px; background: var(--line); }
-.dot { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--accent); }
-.dot.end { border-color: var(--danger); background: var(--danger); }
+.dot { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--mint-ink); }
+.dot.end { border-color: var(--rose-ink); background: var(--rose-ink); }
 .place-field input {
   flex: 1;
   min-width: 0;
@@ -603,8 +659,8 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
   align-self: center;
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--mint-soft);
+  color: var(--mint-ink);
   font-size: 12px;
   font-weight: 800;
 }
@@ -644,7 +700,7 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
 .route-detail { padding: 4px 16px 16px; border-top: .5px solid var(--line); }
 .live-head { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; font-size: 13px; color: var(--text-2); }
 .live-head span { flex: 1; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint-ink); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 
 .timeline { margin: 0; padding: 0; list-style: none; }
@@ -672,7 +728,7 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
   color: #fff;
 }
 .step.walk .step-icon { background: var(--fill); color: var(--text-2); }
-.step.end .step-icon { background: var(--danger); }
+.step.end .step-icon { background: var(--rose-ink); color: var(--card); }
 .step-icon svg { width: 16px; height: 16px; }
 .step-body { padding-top: 3px; min-width: 0; }
 .step-title { font-size: 16px; font-weight: 650; }
@@ -701,7 +757,7 @@ dialog.sheet {
   background: var(--card);
   color: var(--text);
 }
-dialog.sheet::backdrop { background: rgba(0, 0, 0, .35); }
+dialog.sheet::backdrop { background: rgba(45, 30, 20, .32); }
 .sheet-grip { width: 36px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: var(--fill); }
 .sheet h2 { margin: 0 0 4px; font-size: 20px; }
 .sheet p { margin: 0 0 14px; font-size: 13px; color: var(--text-2); }
@@ -723,3 +779,6 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .35); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* 저장 버튼은 버터색으로 (경로 결과 위) */
+#save-trip { background: var(--butter-soft); color: var(--butter-ink); }

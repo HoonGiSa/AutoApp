@@ -1,7 +1,7 @@
 // 홈 화면: 사용자가 고른 위젯을 원하는 순서로 보여줍니다.
 // 위젯 목록은 각 모듈이 서버에 등록하고(/api/modules의 widgets),
 // 그리는 코드는 각 모듈의 /<모듈 id>/widgets.js에 있습니다.
-import {loadModules, iconFor, toast} from '/shell.js';
+import {loadModules, iconFor, hueFor, toast} from '/shell.js';
 import {createLayoutRepository} from '/home-layout.js';
 
 const $ = id => document.getElementById(id);
@@ -41,7 +41,7 @@ async function widgetsOf(moduleId) {
 // ── 위젯 그리기 ─────────────────────────────
 
 function frameFor(widget, module, meta) {
-  const card = el('section', 'card widget');
+  const card = el('section', 'card widget ' + hueFor(module.id));
   const head = el('header', 'widget-head');
   const icon = el('span', 'widget-icon');
   icon.innerHTML = iconFor(module.id); // shell.js에 직접 적은 SVG입니다.
@@ -250,7 +250,7 @@ $('edit-home').onclick = () => {
 // ── 위젯 추가 시트 ─────────────────────────────
 
 function sheetItem(title, detail, onClick, iconId) {
-  const item = el('button', 'sheet-item');
+  const item = el('button', 'sheet-item' + (iconId ? ' ' + hueFor(iconId) : ''));
   item.type = 'button';
   if (iconId) {
     const icon = el('span', 'widget-icon');

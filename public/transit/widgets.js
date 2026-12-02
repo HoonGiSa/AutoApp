@@ -8,6 +8,7 @@ import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {shortLine} from '/transit/line-colors.js';
 import {el, clock, durationLine, metaLine, segmentBar, lineChips, isSoon} from '/transit/route-view.js';
+import {hueAt} from '/shell.js';
 
 const API = '/api/transit';
 const LIVE_REFRESH_MS = 30000;
@@ -141,8 +142,8 @@ const shortcuts = {
         return;
       }
       const list = el('div', 'favorites');
-      list.append(...items.map(trip => {
-        const link = el('a', 'favorite');
+      list.append(...items.map((trip, index) => {
+        const link = el('a', 'favorite ' + hueAt(index));
         link.href = tripLink(trip);
         link.append(el('strong', '', trip.name), el('span', '', `${trip.origin.name} → ${trip.destination.name}`));
         return link;

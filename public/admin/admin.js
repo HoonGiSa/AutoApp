@@ -1,7 +1,7 @@
 // 관리자 화면: 계정 목록·검색, 계정별 역할·사용 여부·이용 가능 기능·훈비스 사용 설정.
 // 지금은 로그인이 없어서 로컬 개발 화면에서만 예시 데이터로 보여줍니다.
 import {createAccountStore} from '/admin/accounts.js';
-import {isAdminPreview, loadModules, toast} from '/shell.js';
+import {isAdminPreview, loadModules, hueAt, toast} from '/shell.js';
 
 const $ = id => document.getElementById(id);
 const store = createAccountStore(localStorage);
@@ -21,8 +21,11 @@ function seenText(iso) {
   return days <= 0 ? '오늘 접속' : `${days}일 전 접속`;
 }
 
+// 계정마다 고정 색 (아이디 번호로 고름)
+const accountHue = account => hueAt([...account.id].reduce((t, c) => t + c.charCodeAt(0), 0));
+
 function avatar(account, large = false) {
-  const span = el('span', 'avatar' + (large ? ' large' : ''), account.name.slice(0, 1));
+  const span = el('span', `avatar ${accountHue(account)}` + (large ? ' large' : ''), account.name.slice(0, 1));
   span.setAttribute('aria-hidden', 'true');
   return span;
 }
@@ -84,6 +87,7 @@ async function openAccount(id) {
   if (!account) return toast('계정을 찾을 수 없어요.');
   editingId = id;
   $('sheet-avatar').textContent = account.name.slice(0, 1);
+  $('sheet-avatar').className = `avatar large ${accountHue(account)}`;
   $('sheet-name').textContent = account.name;
   $('sheet-login').textContent = '@' + account.login;
   for (const radio of document.querySelectorAll('input[name="role"]')) radio.checked = radio.value === account.role;

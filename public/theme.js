@@ -18,7 +18,7 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     // 아이폰 상단 상태 표시줄 색도 맞춥니다.
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#000000' : '#f2f2f7';
+    if (meta) meta.content = dark ? '#171412' : '#fbf7f2';
   }
 
   apply(saved());

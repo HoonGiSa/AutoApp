@@ -20,6 +20,18 @@ export const ICONS = {
 
 export const iconFor = id => ICONS[id] || ICONS.module;
 
+// 파스텔 색 6가지 (style.css의 .hue-* 와 같은 이름)
+export const HUES = ['peach', 'mint', 'sky', 'lavender', 'butter', 'rose'];
+// 기능마다 고정 색을 줍니다. 목록에 없는 새 기능은 이름으로 색을 골라 늘 같은 색이 나옵니다.
+const MODULE_HUES = {transit: 'sky', weather: 'butter', budget: 'mint', invest: 'lavender', home: 'peach', news: 'rose'};
+export function hueFor(id = '') {
+  if (MODULE_HUES[id]) return 'hue-' + MODULE_HUES[id];
+  const sum = [...id].reduce((total, ch) => total + ch.charCodeAt(0), 0);
+  return 'hue-' + HUES[sum % HUES.length];
+}
+// 목록의 n번째 항목에 돌아가며 색을 줍니다 (자주 가는 길, 계정 등).
+export const hueAt = index => 'hue-' + HUES[index % HUES.length];
+
 let modulesPromise;
 // 기능 목록은 한 화면에서 한 번만 받아옵니다.
 export function loadModules() {

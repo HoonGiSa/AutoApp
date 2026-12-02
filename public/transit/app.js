@@ -3,7 +3,7 @@ import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {lineColor, shortLine} from '/transit/line-colors.js';
 import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, WALK, SUBWAY} from '/transit/route-view.js';
-import {ICONS, toast} from '/shell.js';
+import {ICONS, hueAt, toast} from '/shell.js';
 
 // 대중교통 화면.
 // 흐름: 자주 가는 길을 누르거나 출발지·도착지를 고르면 → 바로 경로를 찾고
@@ -190,8 +190,8 @@ async function renderFavorites() {
   if (!trips.length) {
     box.replaceChildren(el('p', 'card favorites-empty', '경로를 찾은 뒤 ☆ 저장을 누르면 여기서 바로 조회할 수 있어요.'));
   } else {
-    box.replaceChildren(...trips.map(trip => {
-      const chip = el('button', 'card favorite' + (trip.id === activeTripId ? ' active' : ''));
+    box.replaceChildren(...trips.map((trip, index) => {
+      const chip = el('button', `card favorite ${hueAt(index)}` + (trip.id === activeTripId ? ' active' : ''));
       chip.type = 'button';
       chip.append(el('strong', '', trip.name), el('span', '', `${trip.origin.name} → ${trip.destination.name}`));
       if (editing) {
