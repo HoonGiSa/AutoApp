@@ -125,8 +125,12 @@ export function createTransitModule({env = process.env, fetchJson}) {
   return {
     id: 'transit',
     name: '대중교통',
-    description: '저장한 이동의 경로를 비교하고 승차 지점의 실시간 도착정보를 확인합니다.',
+    description: '경로 비교와 승차 지점 실시간 도착정보',
     page: '/transit/',
+    widgets: [
+      {type: 'commute', name: '경로', description: '저장한 길의 최적 경로와 승차 지점 실시간 도착정보'},
+      {type: 'shortcuts', name: '자주 가는 길', description: '저장한 길을 한 번에 조회하는 바로가기'},
+    ],
     routes: [
       {method: 'GET', path: 'status', handle: status},
       {method: 'GET', path: 'preset', handle: preset},

@@ -1,12 +1,18 @@
 import {createTripRepository} from '/transit/storage.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
+import {lineColor, shortLine} from '/transit/line-colors.js';
+import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, WALK, SUBWAY} from '/transit/route-view.js';
+import {ICONS, toast} from '/shell.js';
 
-// 대중교통 화면: 장소 검색 → 이동 저장·불러오기 → 경로 비교 → 실시간 도착정보.
+// 대중교통 화면.
+// 흐름: 자주 가는 길을 누르거나 출발지·도착지를 고르면 → 바로 경로를 찾고
+//       → 가장 좋은 경로를 펼쳐 승차 지점의 실시간 도착정보를 보여줍니다.
 
 const API = '/api/transit';
 const SIDES = ['origin', 'destination'];
 const LIVE_REFRESH_MS = 30000;
+const SEARCH_DELAY_MS = 350;
 
 const repository = createTripRepository({
   getItem: k => localStorage.getItem(k),
@@ -16,25 +22,25 @@ const repository = createTripRepository({
 
 const $ = id => document.getElementById(id);
 const state = {origin: null, destination: null};
+let trips = []; // 저장한 이동 (화면 표시용 사본)
 let activeTripId = null;
+let editing = false;
 
 // 오래된 응답이 최신 화면을 덮어쓰지 않도록 요청마다 번호를 매깁니다.
-const searchVersions = {origin: 0, destination: 0};
+let suggestVersion = 0;
 let routeVersion = 0;
-let liveVersion = 0;
-let liveTimer = null;
-let resumeLive = null;
+let searchTimer = null;
+const live = {version: 0, timer: null, resume: null};
+
+$('swap').innerHTML = ICONS.swap;
+$('refresh-routes').innerHTML = ICONS.refresh;
 
 // ── 공통 도우미 ─────────────────────────────
 
-function duration(value) {
-  return typeof value === 'number' && value >= 0 ? `${value}분` : '시간 정보 없음';
-}
-
-function text(tag, value) {
-  const element = document.createElement(tag);
-  element.textContent = value;
-  return element;
+function icon(name) {
+  const span = el('span', 'step-icon');
+  span.innerHTML = ICONS[name]; // shell.js에 직접 적은 SVG입니다.
+  return span;
 }
 
 async function get(path) {
@@ -44,373 +50,445 @@ async function get(path) {
   return data;
 }
 
-function message(value) {
-  $('message').textContent = value;
-}
+const samePlace = (a, b) => a && b && String(a.x) === String(b.x) && String(a.y) === String(b.y);
+const matchingTrip = () => trips.find(t => samePlace(t.origin, state.origin) && samePlace(t.destination, state.destination));
 
 function stopLive() {
-  resumeLive = null;
-  liveVersion++;
-  clearTimeout(liveTimer);
-  liveTimer = null;
+  live.version++;
+  live.resume = null;
+  clearTimeout(live.timer);
 }
 
-// 장소가 바뀌면 이전 경로와 도착정보는 더 이상 맞지 않으므로 지웁니다.
-function invalidate() {
+// ── 출발지·도착지 입력 ─────────────────────────────
+
+function setPlace(side, place, {keepText = false} = {}) {
+  state[side] = place;
+  if (place) $(side).value = place.name;
+  else if (!keepText) $(side).value = '';
+  $(side + '-form').classList.toggle('selected', Boolean(place));
+  $(side + '-form').querySelector('.clear').hidden = !$(side).value;
+}
+
+function hideSuggestions() {
+  suggestVersion++;
+  clearTimeout(searchTimer);
+  $('suggestions').hidden = true;
+  $('suggestions').replaceChildren();
+}
+
+function clearRoutes() {
   stopLive();
   routeVersion++;
+  $('results').hidden = true;
   $('route-list').replaceChildren();
-  $('detail').replaceChildren();
-  $('routes').disabled = !(state.origin && state.destination);
 }
 
-function select(side, place) {
-  state[side] = place;
-  $(side + '-selected').textContent = place ? `${place.name} · ${place.address}` : '장소를 선택해주세요.';
-  invalidate();
+async function fetchPlaces(q, kind) {
+  return (await get(`${API}/places?` + new URLSearchParams({q, kind}))).places;
 }
 
-function clearResults(side) {
-  searchVersions[side]++;
-  $(side + '-results').replaceChildren();
-}
-
-// ── 장소 검색 ─────────────────────────────
-
-$('swap-places').onclick = () => {
-  const before = {};
-  for (const side of SIDES) {
-    before[side] = {value: $(side).value, kind: $(side + '-kind').value, place: state[side]};
-    clearResults(side); // 이전 방향의 검색 응답은 무시합니다.
+// 장소 이름으로 먼저 찾고, 없으면 주소로 다시 찾습니다.
+async function searchPlaces(side) {
+  const query = $(side).value.trim();
+  if (query.length < 2) return hideSuggestions();
+  const current = ++suggestVersion;
+  try {
+    let places = await fetchPlaces(query, 'keyword');
+    if (!places.length && current === suggestVersion) places = await fetchPlaces(query, 'address');
+    if (current !== suggestVersion) return;
+    renderSuggestions(side, places);
+  } catch (error) {
+    if (current === suggestVersion) toast(error.message);
   }
-  for (const [side, other] of [['origin', 'destination'], ['destination', 'origin']]) {
-    $(side).value = before[other].value;
-    $(side + '-kind').value = before[other].kind;
-    select(side, before[other].place);
+}
+
+function renderSuggestions(side, places) {
+  const box = $('suggestions');
+  box.hidden = false;
+  if (!places.length) {
+    box.replaceChildren(el('p', 'suggestion-empty', '검색 결과가 없어요. 다른 이름이나 주소로 찾아보세요.'));
+    return;
   }
-  message('출발지와 도착지를 바꿨습니다. '
-    + (state.origin && state.destination ? '경로 찾기로 반대 방향을 조회하세요.' : '장소를 검색해 선택해주세요.')
-    + (activeTripId ? ' 저장한 이동에 반영하려면 변경 내용 저장을 눌러주세요.' : ''));
-};
+  box.replaceChildren(...places.map(place => {
+    const item = el('button', 'suggestion');
+    item.type = 'button';
+    item.append(el('strong', '', place.name), el('span', '', place.address));
+    item.onclick = () => choosePlace(side, place);
+    return item;
+  }));
+}
+
+function choosePlace(side, place) {
+  hideSuggestions();
+  setPlace(side, place);
+  activeTripId = matchingTrip()?.id ?? null;
+  renderFavorites();
+  const other = side === 'origin' ? 'destination' : 'origin';
+  if (!state[other]) $(other).focus();
+  else {
+    $(side).blur();
+    findRoutes();
+  }
+}
 
 for (const side of SIDES) {
-  const reset = () => {
-    clearResults(side);
-    select(side, null);
-  };
-  $(side).addEventListener('input', reset);
-  $(side + '-kind').addEventListener('change', reset);
-
-  $(side + '-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    const current = ++searchVersions[side];
-    const button = event.submitter;
-    button.disabled = true;
-    message('장소를 검색하고 있습니다.');
-    $(side + '-results').replaceChildren();
-    select(side, null);
-    try {
-      const data = await get(`${API}/places?` + new URLSearchParams({q: $(side).value, kind: $(side + '-kind').value}));
-      if (current !== searchVersions[side]) return;
-      for (const place of data.places) {
-        const item = text('button', `${place.name} — ${place.address}`);
-        item.className = 'result';
-        item.onclick = () => {
-          select(side, place);
-          $(side + '-results').replaceChildren();
-          message('선택한 장소의 주소를 확인해주세요.');
-        };
-        $(side + '-results').append(item);
-      }
-      message(data.places.length
-        ? '검색 결과에서 정확한 장소를 선택하세요.'
-        : '검색 결과가 없습니다. 주소/장소 검색 유형이나 검색어를 바꿔보세요.');
-    } catch (error) {
-      if (current === searchVersions[side]) message(error.message);
-    } finally {
-      button.disabled = false;
+  $(side).addEventListener('input', () => {
+    if (state[side]) {
+      setPlace(side, null, {keepText: true});
+      activeTripId = null;
+      clearRoutes();
+      renderFavorites();
     }
+    $(side + '-form').querySelector('.clear').hidden = !$(side).value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => searchPlaces(side), SEARCH_DELAY_MS);
   });
+  $(side + '-form').addEventListener('submit', event => {
+    event.preventDefault();
+    clearTimeout(searchTimer);
+    searchPlaces(side);
+  });
+  $(side + '-form').querySelector('.clear').onclick = () => {
+    hideSuggestions();
+    setPlace(side, null);
+    activeTripId = null;
+    clearRoutes();
+    renderFavorites();
+    $(side).focus();
+  };
 }
 
-// ── 저장한 이동 ─────────────────────────────
+$('swap').onclick = () => {
+  hideSuggestions();
+  const before = {origin: {place: state.origin, text: $('origin').value}, destination: {place: state.destination, text: $('destination').value}};
+  for (const [side, other] of [['origin', 'destination'], ['destination', 'origin']]) {
+    const {place, text} = before[other];
+    setPlace(side, place, {keepText: true});
+    if (!place) $(side).value = text; // 아직 고르지 않은 검색어도 함께 바꿉니다.
+    $(side + '-form').querySelector('.clear').hidden = !$(side).value;
+  }
+  activeTripId = matchingTrip()?.id ?? null;
+  renderFavorites();
+  if (state.origin && state.destination) findRoutes();
+  else clearRoutes();
+};
 
-function editorState(id) {
-  activeTripId = id;
-  $('editor-title').textContent = id ? '저장한 이동 수정' : '새 이동';
-  $('save').textContent = id ? '변경 내용 저장' : '새 이동 저장';
-  $('save-copy').hidden = !id;
+// ── 자주 가는 길 (저장한 이동) ─────────────────────────────
+
+async function renderFavorites() {
+  try {
+    trips = await repository.list();
+  } catch (error) {
+    trips = [];
+    toast('저장 목록을 읽지 못했습니다. ' + error.message);
+  }
+  if (!trips.length) editing = false;
+  $('edit-favorites').hidden = !trips.length;
+  $('edit-favorites').textContent = editing ? '완료' : '편집';
+
+  const box = $('favorites');
+  if (!trips.length) {
+    box.replaceChildren(el('p', 'card favorites-empty', '경로를 찾은 뒤 ☆ 저장을 누르면 여기서 바로 조회할 수 있어요.'));
+  } else {
+    box.replaceChildren(...trips.map(trip => {
+      const chip = el('button', 'card favorite' + (trip.id === activeTripId ? ' active' : ''));
+      chip.type = 'button';
+      chip.append(el('strong', '', trip.name), el('span', '', `${trip.origin.name} → ${trip.destination.name}`));
+      if (editing) {
+        chip.append(el('span', 'remove', '−'));
+        chip.setAttribute('aria-label', trip.name + ' 삭제');
+        chip.onclick = () => removeTrip(trip);
+      } else {
+        chip.onclick = () => loadTrip(trip);
+      }
+      return chip;
+    }));
+  }
+  updateSaveButton();
 }
 
 function loadTrip(trip) {
-  editorState(trip.id);
-  $('name').value = trip.name;
-  for (const side of SIDES) {
-    clearResults(side);
-    $(side).value = trip[side].address;
-    select(side, trip[side]);
+  hideSuggestions();
+  activeTripId = trip.id;
+  setPlace('origin', trip.origin);
+  setPlace('destination', trip.destination);
+  renderFavorites();
+  findRoutes();
+}
+
+async function removeTrip(trip) {
+  if (!confirm(`‘${trip.name}’을(를) 삭제할까요?`)) return;
+  try {
+    await repository.remove(trip.id);
+    if (activeTripId === trip.id) activeTripId = null;
+    await renderFavorites();
+    toast('삭제했어요.');
+  } catch {
+    toast('삭제하지 못했습니다. 브라우저 저장 설정을 확인하세요.');
   }
 }
 
-function resetEditor() {
-  editorState(null);
-  $('name').value = '';
-  for (const side of SIDES) {
-    clearResults(side);
-    $(side).value = '';
-    select(side, null);
-  }
+$('edit-favorites').onclick = () => {
+  editing = !editing;
+  renderFavorites();
+};
+
+function updateSaveButton() {
+  const match = matchingTrip();
+  $('save-trip').textContent = match ? `★ ${match.name}` : '☆ 저장';
+  $('save-trip').setAttribute('aria-label', match ? `저장한 길 ‘${match.name}’ 이름 바꾸기` : '자주 가는 길에 저장');
 }
 
-async function renderSaved() {
-  const items = await repository.list();
-  $('saved-trips').replaceChildren();
-  if (!items.length) $('saved-trips').append(text('p', '아직 저장한 이동이 없습니다. 아래에서 장소를 검색해 저장하세요.'));
+$('save-trip').onclick = () => {
+  if (!state.origin || !state.destination) return;
+  const match = matchingTrip();
+  $('save-summary').textContent = `${state.origin.name} → ${state.destination.name}`;
+  $('trip-name').value = match?.name || '';
+  $('save-error').hidden = true;
+  $('save-dialog').showModal();
+  $('trip-name').focus();
+};
 
-  for (const trip of items) {
-    const card = text('article', '');
-    card.className = 'saved-trip';
-    card.append(text('strong', trip.name), text('p', trip.origin.address + ' → ' + trip.destination.address));
+$('save-cancel').onclick = () => $('save-dialog').close();
 
-    const actions = text('div', '');
-    actions.className = 'actions';
-
-    const load = text('button', '불러오기');
-    load.setAttribute('aria-label', trip.name + ' 불러오기');
-    load.onclick = async () => {
-      try {
-        const latest = await repository.get(trip.id);
-        if (!latest) throw new Error('이동 정보가 삭제되었습니다.');
-        loadTrip(latest);
-        message('이동 정보를 불러왔습니다. 경로 찾기로 최신 경로를 조회하세요.');
-      } catch (e) {
-        message(e.message);
-      }
-    };
-
-    const remove = text('button', '삭제');
-    remove.className = 'secondary';
-    remove.setAttribute('aria-label', trip.name + ' 삭제');
-    remove.onclick = async () => {
-      if (!confirm('“' + trip.name + '” 이동 정보를 삭제할까요?')) return;
-      try {
-        await repository.remove(trip.id);
-        if (activeTripId === trip.id) resetEditor();
-        await renderSaved();
-        message('저장한 이동을 삭제했습니다.');
-      } catch {
-        message('삭제하지 못했습니다. 브라우저 저장 설정을 확인하세요.');
-      }
-    };
-
-    actions.append(load, remove);
-    card.append(actions);
-    $('saved-trips').append(card);
-  }
-}
-
-async function saveTrip(asCopy = false) {
-  if (!state.origin || !state.destination) return message('출발지와 도착지를 검색해 선택한 후 저장하세요.');
-  $('save').disabled = true;
-  $('save-copy').disabled = true;
+$('save-form').addEventListener('submit', async event => {
+  event.preventDefault();
   try {
     const trip = await repository.save({
-      id: asCopy ? null : activeTripId,
-      name: $('name').value,
+      id: matchingTrip()?.id ?? null,
+      name: $('trip-name').value,
       origin: state.origin,
       destination: state.destination,
     });
-    editorState(trip.id);
-    await renderSaved();
-    message('이동 정보를 저장했습니다. 위 목록에서 다시 불러올 수 있습니다.');
-  } catch (e) {
-    message(e.message || '저장하지 못했습니다.');
-  } finally {
-    $('save').disabled = false;
-    $('save-copy').disabled = false;
+    activeTripId = trip.id;
+    $('save-dialog').close();
+    await renderFavorites();
+    toast(`‘${trip.name}’(으)로 저장했어요.`);
+  } catch (error) {
+    $('save-error').textContent = error.message || '저장하지 못했습니다.';
+    $('save-error').hidden = false;
   }
-}
-
-$('save').onclick = () => saveTrip();
-$('save-copy').onclick = () => saveTrip(true);
-$('new-trip').onclick = () => {
-  resetEditor();
-  message('새 이동의 이름과 장소를 입력하세요.');
-  $('name').focus();
-};
-// 다른 탭에서 저장 목록이 바뀌면 다시 그립니다.
-window.addEventListener('storage', () => {
-  renderSaved().catch(() => message('저장 목록을 갱신하지 못했습니다.'));
 });
 
-// ── 경로 비교 ─────────────────────────────
+// 다른 탭에서 저장 목록이 바뀌면 다시 그립니다.
+window.addEventListener('storage', () => renderFavorites());
 
-function routeCard(route) {
-  const card = text('article', '');
-  card.className = 'route';
-  card.append(
-    text('strong', (route.isOptimal ? '최적 · ' : '') + duration(route.minutes)),
-    text('p', `버스 ${route.busCount}회 · 지하철 ${route.subwayCount}회 · 도보 ${duration(route.walkMinutes)}`),
-    text('p', `예상 요금 ${route.fare ?? '—'}원`),
-    text('p', route.segments.map(s => (s.type === 3 ? '도보' : s.lines.join(' / ') || '대중교통')).join(' → ')),
-  );
-  const button = text('button', '이 경로 자세히 보기');
-  button.onclick = () => showDetail(route);
-  card.append(button);
-  return card;
-}
+// ── 경로 찾기 ─────────────────────────────
 
-function showDetail(route) {
-  stopLive();
-  $('detail').replaceChildren(
-    text('h2', '선택한 경로'),
-    text('p', `버스 ${route.busCount}회 · 지하철 ${route.subwayCount}회 · 총 도보 ${duration(route.walkMinutes)}`),
-  );
-  const list = document.createElement('ol');
-  for (const s of route.segments) {
-    list.append(text('li', s.type === 3
-      ? `도보 ${duration(s.minutes)}`
-      : `${s.lines.join(' / ')} · ${s.start} → ${s.end} · ${s.stops ?? '—'}개 구간 / ${duration(s.minutes)}`));
-  }
-  $('detail').append(list);
-  showArrivals(route);
-  $('detail').scrollIntoView({behavior: 'smooth'});
-}
-
-$('routes').onclick = async () => {
+async function findRoutes() {
   if (!state.origin || !state.destination) return;
   stopLive();
   const current = ++routeVersion;
-  $('routes').disabled = true;
+  const origin = state.origin;
+  const destination = state.destination;
+  $('results').hidden = false;
+  $('results-meta').textContent = '경로를 찾고 있어요…';
+  $('refresh-routes').classList.add('spinning');
+  $('refresh-routes').disabled = true;
   $('route-list').replaceChildren();
-  $('detail').replaceChildren();
-  message('대중교통 경로를 조회하고 있습니다.');
   try {
-    const data = await searchRoutes({sx: state.origin.x, sy: state.origin.y, ex: state.destination.x, ey: state.destination.y});
+    const data = await searchRoutes({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y});
     if (current !== routeVersion) return;
-    for (const route of data.routes) $('route-list').append(routeCard(route));
-    message(data.routes.length
-      ? `${data.routes.length}개 경로 · 소요시간 → 환승 횟수 → 도보시간 순으로 추천합니다. ${new Date(data.fetchedAt).toLocaleTimeString('ko-KR')} 조회. 표시 시간은 경로 예상치이며 실시간 도착정보가 아닙니다.`
-      : '조회 가능한 경로가 없습니다. 선택한 장소를 확인하세요.');
+    const fetchedAt = new Date(data.fetchedAt);
+    $('results-meta').textContent = data.routes.length
+      ? `${data.routes.length}개 경로 · ${clock(fetchedAt)} 기준`
+      : '조회 가능한 경로가 없어요. 장소를 확인해 주세요.';
+    const cards = data.routes.map(route => routeCard(route, {origin, destination, fetchedAt}));
+    $('route-list').replaceChildren(...cards);
+    if (cards.length) openRoute(cards[0], data.routes[0], {origin, destination}); // 가장 좋은 경로는 바로 펼칩니다.
   } catch (error) {
-    if (current === routeVersion) message(error.message);
+    if (current === routeVersion) {
+      $('results-meta').textContent = '경로를 찾지 못했어요.';
+      toast(error.message);
+    }
   } finally {
-    if (current === routeVersion) $('routes').disabled = !(state.origin && state.destination);
+    if (current === routeVersion) {
+      $('refresh-routes').classList.remove('spinning');
+      $('refresh-routes').disabled = false;
+    }
   }
-};
+}
+
+$('refresh-routes').onclick = () => findRoutes();
+
+function routeCard(route, context) {
+  const card = el('article', 'card route-card');
+  const summary = el('button', 'route-summary');
+  summary.type = 'button';
+  summary.setAttribute('aria-expanded', 'false');
+
+  const top = durationLine(route, context.fetchedAt);
+  top.append(el('span', 'chevron', '›'));
+  summary.append(top, metaLine(route), segmentBar(route), lineChips(route));
+  const detail = el('div', 'route-detail');
+  detail.hidden = true;
+  card.append(summary, detail);
+
+  summary.onclick = () => {
+    if (card.classList.contains('open')) closeRoute(card);
+    else openRoute(card, route, context);
+  };
+  return card;
+}
+
+function closeRoute(card) {
+  stopLive();
+  card.classList.remove('open');
+  card.querySelector('.route-summary').setAttribute('aria-expanded', 'false');
+  card.querySelector('.route-detail').hidden = true;
+}
+
+function openRoute(card, route, context) {
+  for (const other of document.querySelectorAll('.route-card.open')) closeRoute(other);
+  card.classList.add('open');
+  card.querySelector('.route-summary').setAttribute('aria-expanded', 'true');
+  const detail = card.querySelector('.route-detail');
+  detail.hidden = false;
+  renderDetail(detail, route, context);
+  startLive(detail, route);
+}
+
+// ── 경로 상세: 타임라인 ─────────────────────────────
+
+function renderDetail(detail, route, {origin, destination}) {
+  const head = el('div', 'live-head');
+  const refresh = el('button', 'icon-button');
+  refresh.type = 'button';
+  refresh.innerHTML = ICONS.refresh;
+  refresh.setAttribute('aria-label', '도착정보 새로고침');
+  head.append(el('i', 'live-dot'), el('span', 'live-text', '실시간 도착정보 확인 중…'), refresh);
+
+  const list = el('ol', 'timeline');
+  const last = route.segments.length - 1;
+  route.segments.forEach((s, index) => {
+    if (s.type === WALK) {
+      if (!s.minutes && index !== 0) return; // 같은 역 환승처럼 걷지 않는 구간은 숨깁니다.
+      const where = index === 0 ? `${origin.name}에서 출발` : index === last ? `${destination.name}까지` : '환승하러 이동';
+      const step = el('li', 'step walk');
+      const body = el('div', 'step-body');
+      body.append(el('div', 'step-title', `도보 ${minutesText(s.minutes)}`), el('div', 'step-sub', where));
+      step.append(icon('walk'), body);
+      list.append(step);
+      return;
+    }
+    const color = lineColor(s.type, s.lines[0]);
+    const step = colored(el('li', 'step'), color);
+    const body = el('div', 'step-body');
+    const lines = el('div', 'line-chips');
+    s.lines.forEach(name => lines.append(colored(el('span', 'line-chip', shortLine(name)), lineColor(s.type, name))));
+    const unit = s.type === SUBWAY ? '개 역' : '개 정류장';
+    const arrivals = el('div', 'arrivals');
+    arrivals.dataset.index = String(index);
+    body.append(
+      el('div', 'step-title', `${s.start} 승차`),
+      lines,
+      el('div', 'step-sub', `${s.stops ?? '—'}${unit} · ${minutesText(s.minutes)} → ${s.end} 하차`),
+      arrivals,
+    );
+    step.append(colored(icon(s.type === SUBWAY ? 'transit' : 'bus'), color), body);
+    list.append(step);
+  });
+  const end = el('li', 'step end');
+  const body = el('div', 'step-body');
+  body.append(el('div', 'step-title', destination.name), el('div', 'step-sub', '도착'));
+  end.append(icon('flag'), body);
+  list.append(end);
+
+  detail.replaceChildren(head, list);
+}
 
 // ── 실시간 도착정보 ─────────────────────────────
 
-function showArrivals(route) {
-  const panel = text('section', '');
-  panel.className = 'panel';
-  panel.append(
-    text('h2', '승차 지점의 실시간 도착정보'),
-    text('p', '현재 시각 기준입니다. 환승 지점에 도착했을 때의 예측이나 탑승·하차 안내는 아닙니다.'),
-  );
-  const refresh = text('button', '도착정보 새로고침');
-  const label = text('label', '');
-  const auto = document.createElement('input');
-  auto.type = 'checkbox';
-  auto.checked = true;
-  auto.style.width = 'auto';
-  label.append(auto, document.createTextNode(' 30초마다 자동 갱신 (화면을 보는 동안)'));
-  const time = text('p', '조회 중…');
-  const results = text('div', '');
-  results.setAttribute('aria-live', 'polite');
-  panel.append(refresh, label, time, results);
-  $('detail').append(panel);
-
-  const generation = liveVersion;
-  let busy = false;
-
-  function renderGroups(groups) {
-    results.replaceChildren();
-    for (const group of groups) {
-      const section = text('section', '');
-      section.className = 'saved-trip';
-      section.append(text('h3', group.start + ' → ' + group.end));
-      if (!group.items.length) section.append(text('p', '연결 가능한 노선 정보가 없습니다.'));
-      for (const item of group.items) {
-        section.append(text('strong', item.label || '노선'));
-        if (item.status !== 'ok') section.append(text('p', item.message));
-        for (const arrival of item.arrivals) {
-          section.append(text('p', arrivalMessage(arrival)));
-          if (arrival.note) section.append(text('p', arrival.note));
-        }
-      }
-      results.append(section);
+function fillArrivals(box, group) {
+  box.replaceChildren();
+  if (!group.items.length) {
+    box.append(el('div', 'arrival-line muted', '실시간 정보를 제공하지 않는 노선이에요.'));
+    return;
+  }
+  for (const item of group.items) {
+    const label = shortLine(item.label);
+    if (item.status !== 'ok') {
+      box.append(el('div', 'arrival-line muted', `${label} · ${item.message}`));
+      continue;
+    }
+    for (const arrival of item.arrivals.slice(0, 2)) {
+      const line = el('div', 'arrival-line');
+      const soon = isSoon(arrival);
+      line.append(el('b', '', label), el('span', soon ? 'soon' : '', arrivalMessage(arrival)));
+      const notes = [arrival.note, arrival.stale ? '2분 넘게 지난 정보예요' : null].filter(Boolean);
+      if (notes.length) line.append(el('small', '', notes.join(' · ')));
+      box.append(line);
     }
   }
+}
+
+function startLive(detail, route) {
+  stopLive();
+  const generation = live.version;
+  const text = detail.querySelector('.live-text');
+  const refresh = detail.querySelector('.live-head .icon-button');
+  let busy = false;
+  let auto = true;
 
   async function update() {
-    if (busy || generation !== liveVersion || document.hidden) return;
+    if (busy || generation !== live.version || document.hidden) return;
     busy = true;
+    clearTimeout(live.timer);
+    refresh.classList.add('spinning');
     refresh.disabled = true;
-    clearTimeout(liveTimer);
-    results.replaceChildren(text('p', '도착정보 조회 중…'));
     try {
       const data = await get(`${API}/arrivals?` + new URLSearchParams({route: route.arrivalToken}));
-      if (generation !== liveVersion) return;
-      renderGroups(data.groups);
-      time.textContent = '최근 확인: ' + new Date(data.checkedAt).toLocaleTimeString('ko-KR');
+      if (generation !== live.version) return;
+      for (const group of data.groups) {
+        const box = detail.querySelector(`.arrivals[data-index="${group.index}"]`);
+        if (box) fillArrivals(box, group);
+      }
       // 연동 설정이 안 된 노선뿐이면 자동 갱신을 멈춥니다.
-      if (data.groups.every(g => g.items.every(i => ['needs_setup', 'unsupported'].includes(i.status)))) {
-        auto.checked = false;
-        time.textContent += ' 연동 설정 후 수동으로 새로고침하세요.';
-      }
-    } catch (e) {
-      if (generation === liveVersion) {
-        results.replaceChildren(text('p', e.message));
-        time.textContent = '최신 도착정보를 확인하지 못했습니다.';
-      }
+      auto = !data.groups.every(g => g.items.every(i => ['needs_setup', 'unsupported'].includes(i.status)));
+      text.textContent = `실시간 · ${clock(new Date(data.checkedAt))} 확인` + (auto ? ' · 30초마다 갱신' : '');
+    } catch (error) {
+      if (generation !== live.version) return;
+      text.textContent = error.message || '도착정보를 확인하지 못했어요.';
     } finally {
       busy = false;
-      if (generation === liveVersion) {
+      if (generation === live.version) {
+        refresh.classList.remove('spinning');
         refresh.disabled = false;
-        if (auto.checked && !document.hidden) liveTimer = setTimeout(update, LIVE_REFRESH_MS);
+        if (auto && !document.hidden) live.timer = setTimeout(update, LIVE_REFRESH_MS);
       }
     }
   }
 
-  resumeLive = () => {
-    if (auto.checked) update();
-  };
   refresh.onclick = update;
-  auto.onchange = () => {
-    clearTimeout(liveTimer);
-    if (auto.checked) update();
-  };
+  live.resume = update;
   update();
 }
 
 // 화면을 보지 않는 동안에는 자동 갱신을 멈춥니다.
 document.addEventListener('visibilitychange', () => {
-  clearTimeout(liveTimer);
-  if (!document.hidden) resumeLive?.();
+  clearTimeout(live.timer);
+  if (!document.hidden) live.resume?.();
 });
 
 // ── 시작 ─────────────────────────────
 
 async function init() {
+  await renderFavorites();
+
+  // 홈 화면의 바로가기(/transit/?trip=...)로 들어오면 바로 조회합니다.
+  const tripId = new URLSearchParams(location.search).get('trip');
+  if (tripId) {
+    history.replaceState(null, '', location.pathname);
+    const trip = trips.find(t => t.id === tripId);
+    if (trip) loadTrip(trip);
+    else toast('저장한 길을 찾지 못했어요.');
+  }
+
   try {
     const status = await get(`${API}/status`);
-    $('status').textContent = status.kakao && status.odsay ? '장소와 경로를 검색할 수 있습니다.' : '검색 서비스 설정이 필요합니다.';
+    if (!(status.kakao && status.odsay)) toast('검색 서비스 설정이 필요합니다.', 6000);
   } catch {
-    $('status').textContent = '서버에 연결하지 못했습니다.';
-  }
-  try {
-    await renderSaved();
-  } catch (e) {
-    message('저장 목록을 읽지 못했습니다. ' + e.message);
-  }
-  try {
-    const preset = await get(`${API}/preset`);
-    $('name').value = preset.name;
-    $('origin').value = preset.origin;
-    $('destination').value = preset.destination;
-  } catch {
-    message('기본 장소를 불러오지 못했습니다. 직접 입력해주세요.');
+    toast('서버에 연결하지 못했습니다.', 6000);
   }
 }
 

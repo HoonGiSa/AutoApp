@@ -21,8 +21,12 @@ server.mjs              진입점 (로컬: npm start / Vercel: 기본 내보내�
 core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
-public/                 화면. index.html=메인(기능 목록), style.css=공통 스타일
-public/transit/         대중교통 화면
+public/                 화면. index.html=홈(사용자 위젯), apps/=기능 선택, settings/=설정, style.css=공통 스타일
+                        shell.js=하단 탭(홈·기능·설정)·아이콘·토스트, home-layout.js=홈 위젯 배치 저장
+                        settings.js=설정 저장, theme.js=테마 적용(모든 화면 <head>에서 일반 스크립트로 불러옴)
+public/admin/           관리자 화면 (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
+                        로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
+public/transit/         대중교통 화면과 홈 위젯(widgets.js)
 api/                    Vercel 함수 진입점. API 경로 하나당 파일 하나 (server.mjs를 다시 내보냄)
 scripts/check.mjs       문법 검사
 docs/개발기록.md         작업 기록 (작업 후 갱신)
@@ -34,13 +38,23 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 새 경로를 만들면 Vercel용 `api/<모듈 id>/<경로>.js`도 추가합니다 (Vercel을 쓰는 동안).
 - `handle({url, body})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
 
+## 홈 위젯 규칙
+홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.
+- 서버: 모듈 정의에 `widgets: [{type, name, description}]`를 적습니다. `/api/modules`로 공개됩니다.
+- 화면: `public/<id>/widgets.js`가 `export const widgets = {<type>: {options?, render}}`를 내보냅니다.
+  - `options()`(선택): 추가할 때 고를 설정 `{choices: [{label, detail, settings}], empty}`
+  - `render(frame, settings)`: `frame.body`에 그리고 정리 함수를 돌려줍니다. `frame.setTitle/setLink/onRefresh`를 쓸 수 있습니다.
+- 배치(순서·설정)는 지금은 기기별 localStorage(`haru-home-widgets-v1`)에 저장합니다. 로그인이 생기면 사용자별 서버 저장으로 바꿉니다.
+- 위젯은 자주 그려지므로 외부 API 호출을 아낍니다 (경로 검색은 열 때·새로고침 때만, 실시간 정보만 30초 갱신).
+
 ## 새 모듈 추가 순서
-1. `modules/<id>/index.mjs`에 `create<Name>Module({env, fetchJson})` 작성 → `{id, name, description, page, routes}` 반환
+1. `modules/<id>/index.mjs`에 `create<Name>Module({env, fetchJson})` 작성 → `{id, name, description, page, widgets, routes}` 반환
 2. `modules/index.mjs` 목록에 추가
 3. `public/<id>/index.html`과 스크립트 작성 (공통 `/style.css` 사용, 스크립트는 절대 경로로 불러오기)
-4. `api/<id>/<경로>.js` 추가
-5. `modules/<id>/*.test.mjs` 테스트 작성, `npm test`와 `npm run check` 통과 확인
-6. `docs/개발기록.md`에 기록
+4. 홈 위젯이 있으면 `public/<id>/widgets.js` 작성, 아이콘은 `public/shell.js`의 ICONS에 `<id>` 이름으로 추가
+5. `api/<id>/<경로>.js` 추가
+6. `modules/<id>/*.test.mjs` 테스트 작성, `npm test`와 `npm run check` 통과 확인
+7. `docs/개발기록.md`에 기록
 
 ## 확인 명령
 - `npm test` : 전체 테스트 (`**/*.test.mjs`)

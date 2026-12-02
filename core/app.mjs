@@ -21,6 +21,7 @@ const CONTENT_TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
 };
 
 const BASE_HEADERS = {
@@ -42,7 +43,14 @@ export function createApp({modules, env = process.env}) {
 
   register('GET', '/api/status', async () => ({ok: true, modules: modules.map(m => m.id)}));
   register('GET', '/api/modules', async () => ({
-    modules: modules.map(({id, name, description, page}) => ({id, name, description, page})),
+    modules: modules.map(({id, name, description, page, widgets = []}) => ({
+      id,
+      name,
+      description,
+      page,
+      // 홈 화면에 올릴 수 있는 위젯 목록. 그리는 코드는 public/<id>/widgets.js에 있습니다.
+      widgets: widgets.map(({type, name: widgetName, description: about}) => ({type, name: widgetName, description: about})),
+    })),
   }));
   for (const module of modules) {
     for (const route of module.routes) {

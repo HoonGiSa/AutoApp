@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f2f2f7">
+  <script src="/theme.js"></script>
+  <title>설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <h1 class="large-title">설정</h1>
+    </header>
+
+    <h2 class="group-label">계정</h2>
+    <section class="card group">
+      <div class="row">
+        <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+        <span class="row-text"><strong>로그인</strong><small>서버 이전 후 추가 예정이에요</small></span>
+        <span class="row-value">준비 중</span>
+      </div>
+    </section>
+
+    <h2 class="group-label">화면</h2>
+    <section class="card group">
+      <div class="row">
+        <span class="row-text"><strong>테마</strong></span>
+      </div>
+      <div class="row segmented-row">
+        <div class="segmented" role="radiogroup" aria-label="테마">
+          <label><input type="radio" name="theme" value="light"><span>라이트</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>다크</span></label>
+          <label><input type="radio" name="theme" value="system"><span>기기 설정</span></label>
+        </div>
+      </div>
+    </section>
+
+    <h2 class="group-label">알림</h2>
+    <section class="card group">
+      <label class="row">
+        <span class="row-text"><strong>알림 받기</strong><small id="notify-state">이 기기에서 하루 알림을 받아요</small></span>
+        <input id="notifications" class="switch" type="checkbox">
+      </label>
+      <button id="notify-test" class="row row-button" type="button" hidden>테스트 알림 보내기</button>
+    </section>
+    <p class="group-note">하차 알림 같은 알림 기능은 앞으로 추가돼요. 아이폰은 Safari에서 ‘홈 화면에 추가’한 뒤에만 웹 알림을 받을 수 있어요.</p>
+
+    <h2 class="group-label">정보</h2>
+    <section class="card group">
+      <div class="row"><span class="row-text"><strong>버전</strong></span><span class="row-value">개발 실험판</span></div>
+      <div class="row"><span class="row-text"><strong>데이터 보관</strong><small>저장한 길·홈 위젯·설정은 이 기기에만 저장돼요</small></span></div>
+    </section>
+  </main>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/settings-page.js"></script>
+</body>
+</html>

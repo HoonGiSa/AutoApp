@@ -2,19 +2,45 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f2f2f7">
+  <script src="/theme.js"></script>
+  <meta name="apple-mobile-web-app-title" content="하루">
   <title>하루</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header><a class="brand" href="/">하루</a><span class="badge">개발 실험판</span></header>
-  <main>
-    <p class="eyebrow">생활 자동화</p>
-    <h1>오늘 필요한 기능을 고르세요.</h1>
-    <p class="intro">자주 쓰는 일상 기능을 한곳에 모았어요. 기능은 계속 추가됩니다.</p>
-    <p id="status" role="status">기능 목록을 불러오는 중…</p>
-    <section id="modules" class="module-grid" aria-label="기능 목록"></section>
+  <main class="page">
+    <header class="page-head home-head">
+      <div>
+        <p id="today" class="eyebrow">오늘</p>
+        <h1 id="greeting" class="large-title">안녕하세요</h1>
+      </div>
+      <button id="edit-home" class="text-button" type="button" hidden>편집</button>
+    </header>
+
+    <section id="widgets" class="widget-list" aria-label="내 위젯" aria-live="polite"></section>
+
+    <section id="home-empty" class="card home-empty" hidden>
+      <strong>홈 화면을 꾸며 보세요</strong>
+      <p>각 기능의 위젯을 골라 원하는 순서로 올릴 수 있어요.<br>예: 출근길 경로와 다음 열차</p>
+    </section>
+
+    <button id="add-widget" class="add-widget" type="button">＋ 위젯 추가</button>
   </main>
+
+  <dialog id="widget-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <div class="sheet-title">
+      <button id="sheet-back" class="text-button" type="button" hidden>‹ 뒤로</button>
+      <h2 id="sheet-heading">위젯 추가</h2>
+      <button id="sheet-close" class="text-button" type="button">닫기</button>
+    </div>
+    <div id="sheet-body" class="sheet-list"></div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
   <script type="module" src="/home.js"></script>
 </body>
 </html>
