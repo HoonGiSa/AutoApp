@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {searchRoutes} from './public/route-search.js';
+import {searchRoutes} from '../../public/transit/route-search.js';
 import {validateBrowserPaths} from './browser-paths.mjs';
-import {api} from './server.mjs';
+import {api} from '../../server.mjs';
 const path={info:{totalTime:20,payment:1500},subPath:[{trafficType:1,startName:'시청',endName:'영등포',sectionTime:15,lane:[{name:'1호선',subwayCode:1,subwayCityCode:1000}],passStopList:{stations:[{stationName:'시청'},{stationName:'서울역'}]}},{trafficType:3,sectionTime:5}]};
 const reply=data=>({ok:true,json:async()=>data});
 test('browser calls provider with web key then submits paths for existing summaries and arrival tokens',async()=>{
@@ -11,7 +11,7 @@ test('browser calls provider with web key then submits paths for existing summar
    calls.push({url:String(url),options});
    if(calls.length===1)return reply({mode:'web',webKey:'test-web+key'});
    if(calls.length===2){assert.equal(new URL(url).searchParams.get('apiKey'),'test-web+key');return reply({result:{path:[path]}});}
-   assert.equal(url,'/api/routes');assert.equal(options.method,'POST');assert.deepEqual(JSON.parse(options.body),{paths:[path]});return reply({routes:[{id:0}],fetchedAt:'now'});
+   assert.equal(url,'/api/transit/routes');assert.equal(options.method,'POST');assert.deepEqual(JSON.parse(options.body),{paths:[path]});return reply({routes:[{id:0}],fetchedAt:'now'});
  });
  assert.equal(result.routes.length,1);assert.equal(calls.length,3);
 });
@@ -30,12 +30,12 @@ test('web configuration exposes only the dedicated key and browser routes keep s
  const keys=['ODSAY_API_KEY','ODSAY_WEB_API_KEY','SEOUL_SUBWAY_API_KEY'];const old=keys.map(k=>process.env[k]);
  process.env.ODSAY_API_KEY='server-secret';process.env.ODSAY_WEB_API_KEY='browser-key';delete process.env.SEOUL_SUBWAY_API_KEY;
  try{
-   assert.deepEqual(await api(new URL('http://localhost/api/route-config')),{mode:'web',webKey:'browser-key'});
-   const result=await api(new URL('http://localhost/api/routes'),{method:'POST',body:{paths:[path]}});
+   assert.deepEqual(await api(new URL('http://localhost/api/transit/route-config')),{mode:'web',webKey:'browser-key'});
+   const result=await api(new URL('http://localhost/api/transit/routes'),{method:'POST',body:{paths:[path]}});
    assert.equal(result.routes[0].subwayCount,1);assert.equal(result.routes[0].walkMinutes,5);
-   const live=await api(new URL('http://localhost/api/arrivals?'+new URLSearchParams({route:result.routes[0].arrivalToken})));
+   const live=await api(new URL('http://localhost/api/transit/arrivals?'+new URLSearchParams({route:result.routes[0].arrivalToken})));
    assert.equal(live.groups[0].items[0].station,'시청');assert.equal(live.groups[0].items[0].status,'needs_setup');
-   process.env.ODSAY_WEB_API_KEY='server-secret';await assert.rejects(api(new URL('http://localhost/api/route-config')),/웹 키와 서버 키/);
-   delete process.env.ODSAY_WEB_API_KEY;assert.deepEqual(await api(new URL('http://localhost/api/route-config')),{mode:'server'});
+   process.env.ODSAY_WEB_API_KEY='server-secret';await assert.rejects(api(new URL('http://localhost/api/transit/route-config')),/웹 키와 서버 키/);
+   delete process.env.ODSAY_WEB_API_KEY;assert.deepEqual(await api(new URL('http://localhost/api/transit/route-config')),{mode:'server'});
  }finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
 });

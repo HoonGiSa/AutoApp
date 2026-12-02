@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {arrivalMessage} from './public/arrival-display.js';
+import {arrivalMessage} from '../../public/transit/arrival-display.js';
 test('valid arrivals remain visible regardless of provider age',()=>{
   const now=Date.parse('2026-10-07T12:00:00+09:00');
   const row={message:'2분 후',sourceTime:'2026-10-07 11:57:59',kind:'일반'};

@@ -1,4 +1,4 @@
-import {createArrivalService} from './arrivals.mjs';
+import {createArrivalService} from '../arrivals.mjs';
 const service=createArrivalService({fetchJson:async url=>{
   const host=url.hostname;
   try{

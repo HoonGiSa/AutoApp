@@ -1,10 +1,10 @@
-import {api} from './server.mjs';
-import {arrivalTargets,parseSubway} from './arrivals.mjs';
+import {api} from '../../../server.mjs';
+import {arrivalTargets,parseSubway} from '../arrivals.mjs';
 const call=(path,params={})=>api(new URL(path+'?'+new URLSearchParams(params),'http://localhost'));
 try{
- const p=await call('/api/preset');
- const a=(await call('/api/places',{q:p.origin,kind:'address'})).places[0];
- const b=(await call('/api/places',{q:p.destination,kind:'keyword'})).places.find(x=>x.name==='한국금융연수원'&&x.address.includes('종로구'));
+ const p=await call('/api/transit/preset');
+ const a=(await call('/api/transit/places',{q:p.origin,kind:'address'})).places[0];
+ const b=(await call('/api/transit/places',{q:p.destination,kind:'keyword'})).places.find(x=>x.name==='한국금융연수원'&&x.address.includes('종로구'));
  const [start,end]=process.argv.includes('--reverse')?[b,a]:[a,b];
  const url=new URL('https://api.odsay.com/v1/api/searchPubTransPathT');url.search=new URLSearchParams({SX:start.x,SY:start.y,EX:end.x,EY:end.y,apiKey:process.env.ODSAY_API_KEY});
  const response=await fetch(url,{signal:AbortSignal.timeout(15000)});const data=await response.json();

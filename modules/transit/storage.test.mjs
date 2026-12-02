@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTripRepository} from './public/storage.js';
+import {createTripRepository} from '../../public/transit/storage.js';
 const place={name:'시험 장소',address:'시험 주소',x:'127',y:'37'};
 const trip=name=>({name,origin:place,destination:place});
 function memory(){const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};}

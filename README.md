@@ -1,6 +1,16 @@
-# AutoApp
+# 하루 (AutoApp)
 
-대중교통 경로 검색과 실시간 도착정보를 제공하는 로컬 웹앱입니다. Windows와 Node.js 24에서 실행하며 추가 패키지 설치가 필요하지 않습니다.
+일상 기능을 모은 개인 생활 자동화 웹앱입니다. 기능은 모듈 단위로 추가하며, 첫 번째 모듈은 대중교통 경로 검색과 실시간 도착정보입니다. Windows와 Node.js 24에서 실행하며 추가 패키지 설치가 필요하지 않습니다.
+
+구조와 작업 규칙은 [AGENTS.md](AGENTS.md), 작업 이력은 [docs/개발기록.md](docs/개발기록.md)를 참고하세요.
+
+```
+server.mjs          진입점
+core/               공통 기반 (라우팅, 정적 파일, 오류, 환경변수)
+modules/<기능>/     기능 모듈 서버 코드와 테스트 (현재: transit)
+public/             화면 (메인 = 기능 목록, public/<기능>/ = 기능 화면)
+api/                Vercel 함수 진입점
+```
 
 ## 실행
 
@@ -19,6 +29,9 @@
 | SEOUL_SUBWAY_API_KEY | 지하철 실시간 도착정보 |
 | SEOUL_BUS_API_KEY | 서울 버스 정류소정보조회 |
 | GYEONGGI_BUS_API_KEY | 경기도 버스도착정보 조회 v2 |
+
+| HOST, PORT | 선택. 서버 주소 (기본 127.0.0.1, 4317). 미니PC 등에서 다른 기기의 접속을 받을 때 지정 |
+| ALLOWED_HOSTS | 선택. 접속을 허용할 `호스트:포트` 목록(쉼표 구분). 기본은 127.0.0.1과 localhost |
 
 버스는 각각의 서비스 활용 승인이 필요합니다. ODsay 서버 IP 제한을 사용하는 경우 실행 환경의 외부 공인 IP를 등록해야 합니다.
 
@@ -48,7 +61,7 @@ npm test
 npm run check
 ```
 
-실서비스 검증 도구 `verify-live.mjs`, `inspect-transit.mjs`, `diagnose-arrivals.mjs`는 실제 키와 인터넷 연결이 필요합니다. 앞의 두 도구는 `local-settings.json`의 출발지 주소와 한국금융연수원 시험 경로를 사용하며 `--reverse`로 반대 방향을 확인할 수 있습니다.
+실서비스 검증 도구 `modules/transit/tools/` 의 `verify-live.mjs`, `inspect-transit.mjs`, `diagnose-arrivals.mjs`는 실제 키와 인터넷 연결이 필요합니다. 앞의 두 도구는 `local-settings.json`의 출발지 주소와 한국금융연수원 시험 경로를 사용하며 `--reverse`로 반대 방향을 확인할 수 있습니다.
 
 ## 안내서
 
@@ -63,13 +76,13 @@ Vercel에서 서버 IP 인증이 거절되는 경우 ODsay의 **URI 플랫폼**�
 
 웹 키가 있으면 브라우저가 ODsay를 직접 호출합니다. 웹 키는 브라우저의 네트워크 요청에서 보일 수 있는 URI 전용 키이며 서버 키·다른 API 키는 공개하지 않습니다. 경로 응답은 앱 서버로 보내 크기·구조를 검사한 후 도보시간과 추천 순서를 계산하고 도착정보 조회 토큰을 발급합니다. 실시간 버스·지하철 호출은 기존 서버에서 처리합니다. 웹 키가 없으면 기존 서버 호출 방식을 사용합니다.
 
-2026-11-03: `Invalid export found in module server.mjs` 오류를 해결하기 위해 기본 요청 처리 함수를 내보내고, `api/` 아래에 Vercel 함수 진입점을 추가했습니다. `vercel.json`은 화면을 `public/`에서 정적 제공하고 API만 함수로 실행하도록 지정합니다.
+2026-11-03: `Invalid export found in module server.mjs` 오류를 해결하기 위해 기본 요청 처리 함수를 내보내고, `api/` 아래에 Vercel 함수 진입점을 추가했습니다. 2026-12-02 모듈 구조 정리 후 진입점은 `api/status.js`, `api/modules.js`, `api/transit/*.js`입니다. `vercel.json`은 화면을 `public/`에서 정적 제공하고 API만 함수로 실행하도록 지정합니다.
 
 1. GitHub `main`의 최신 커밋으로 배포합니다. Root Directory는 저장소 최상위(기본값)입니다.
 2. Framework Preset은 **Other**, Output Directory는 **public**, Build Command는 **npm run check**, Node.js는 **24.x**입니다. 저장소의 설정 파일과 package.json에 지정돼 있습니다. Build Command에 `npm start`를 지정하지 않습니다.
 3. Vercel 프로젝트의 Settings → Environment Variables에 위 표의 다섯 API 키를 등록합니다. 운영 배포는 Production에 적용합니다. Preview에서도 시험하려면 해당 환경에도 등록합니다. GitHub에 `.env`를 올리지 않습니다.
 4. 환경변수를 변경했다면 새 배포를 실행합니다. 기존 오류 배포의 고정 URL 대신 새 배포의 Visit 또는 프로젝트 운영 도메인으로 접속합니다.
-5. `/api/status`에서 JSON이 반환되는지 확인하고 주소 검색 → 양방향 경로 검색 → 상세 도착정보를 확인합니다. `true`는 키가 설정됐다는 의미이며 유효성은 실제 조회로 확인해야 합니다.
+5. `/api/status`와 `/api/transit/status`에서 JSON이 반환되는지 확인하고 주소 검색 → 양방향 경로 검색 → 상세 도착정보를 확인합니다. `true`는 키가 설정됐다는 의미이며 유효성은 실제 조회로 확인해야 합니다.
 
 별도 DB 없이 동작하도록 경로 토큰은 ODsay 키를 이용해 용도가 구분된 HMAC으로 서명합니다. 선택적으로 `ROUTE_TOKEN_SECRET`을 별도 비밀 환경변수로 지정할 수 있습니다. 서명 키를 바꾸면 기존 토큰은 무효가 되므로 경로를 다시 검색합니다. 토큰에는 교통 역·정류장 정보만 담고 API 키나 검색한 상세주소는 담지 않습니다.
 
