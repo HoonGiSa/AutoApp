@@ -74,6 +74,7 @@ test('hourly forecast covers about a day, with the first hours from the finer fo
     ...fcst('20261203', '0900', {TMP: '1', SKY: '1', PTY: '0', POP: '10'}),
     ...fcst('20261203', '1500', {TMP: '7', SKY: '4', PTY: '1', POP: '70', TMX: '8'}),
     ...fcst('20261203', '0600', {TMN: '-2'}),
+    ...fcst('20261204', '0000', {TMP: '2', SKY: '4', PTY: '0', POP: '20'}), // 모레는 새벽만 있음 → 주간 목록에서 뺌
   ];
   const summary = summarize({ncst, ultra, village, minMax, today: '20261202', nextHour: '20261202 1500'});
   assert.deepEqual(summary.hourly.map(h => `${h.date} ${h.time} ${h.temp} ${h.label} ${h.pop}`), [
@@ -85,6 +86,7 @@ test('hourly forecast covers about a day, with the first hours from the finer fo
     '2026-12-03 06:00 null 정보 없음 null',
     '2026-12-03 09:00 1 맑음 10',
     '2026-12-03 15:00 7 비 70',
+    '2026-12-04 00:00 2 흐림 20',
   ]);
   // 날짜별: 오늘은 보정된 최저·최고, 내일은 TMN·TMX, 오전·오후 대표 날씨와 최대 강수확률
   assert.deepEqual(summary.daily.map(d => [d.date, d.min, d.max, d.am?.label, d.am?.pop, d.pm?.label, d.pm?.pop]), [

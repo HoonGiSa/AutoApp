@@ -122,46 +122,42 @@ export function infoTiles(weather) {
   return box;
 }
 
-// ── 주간 예보: 날짜 · 오전 · 오후 · 최저~최고 막대 ──
+// ── 주간 예보: 두 열, 왼쪽 열 위→아래 다음 오른쪽 열 위→아래 (네이버 날씨처럼) ──
+// 한 줄: 요일·날짜 | 오전(강수확률·아이콘) | 오후 | 최저(파랑) 최고(빨강). 오늘·내일 줄은 옅은 바탕으로 강조합니다.
 function halfDay(part, label) {
   const box = el('div', 'daily-half');
   box.setAttribute('aria-label', `${label} ${part?.label ?? '정보 없음'}${part?.pop != null ? `, 강수확률 ${part.pop}%` : ''}`);
-  if (!part) {
-    box.append(el('span', 'daily-pop', ''), el('span', 'weather-icon tiny empty'));
-    return box;
-  }
-  const icon = el('span', `weather-icon tiny mood-${part.condition}`);
-  icon.innerHTML = weatherIcon(part.condition, false);
-  box.append(el('span', 'daily-pop' + (part.pop >= 30 ? ' wet' : ''), part.pop != null ? `${part.pop}%` : ''), icon);
+  const icon = el('span', `weather-icon tiny${part ? ` mood-${part.condition}` : ' empty'}`);
+  if (part) icon.innerHTML = weatherIcon(part.condition, false); // icons.js에 직접 적은 SVG
+  box.append(el('span', 'daily-pop' + (part?.pop >= 30 ? ' wet' : ''), part?.pop != null ? `${part.pop}%` : ''), icon);
   return box;
 }
 
+function dayRow(day, today) {
+  const [, month, date] = day.date.split('-');
+  const label = dayName(day.date, today);
+  const weekday = new Date(`${day.date}T12:00:00Z`).getUTCDay();
+  const row = el('div', 'daily-row' + (label === '오늘' || label === '내일' ? ' near' : '') + (weekday === 0 ? ' sunday' : weekday === 6 ? ' saturday' : ''));
+  const name = el('div', 'daily-name');
+  name.append(el('strong', '', label.replace('요일', '')), el('span', '', `${month}.${date}.`));
+  const temps = el('div', 'daily-temps');
+  temps.append(el('span', 'daily-min', degrees(day.min)), el('span', 'daily-max', degrees(day.max)));
+  row.append(name, halfDay(day.am, '오전'), halfDay(day.pm, '오후'), temps);
+  return row;
+}
+
 export function dailyList(weather) {
-  const days = weather.daily || [];
-  const list = el('div', 'daily-list');
-  const temps = days.flatMap(day => [day.min, day.max]).filter(v => typeof v === 'number');
-  const low = Math.min(...temps);
-  const range = Math.max(Math.max(...temps) - low, 1);
+  const days = (weather.daily || []).slice(0, 10);
   const today = days[0]?.date;
-  for (const day of days) {
-    const [, month, date] = day.date.split('-');
-    const name = el('div', 'daily-name');
-    name.append(el('strong', '', dayName(day.date, today)), el('span', '', `${Number(month)}.${Number(date)}.`));
-
-    // 최저~최고 막대: 전체 기간의 가장 낮은~높은 기온 위에 그날 범위를 칠합니다.
-    const bar = el('span', 'daily-bar');
-    const fill = el('i', '');
-    if (typeof day.min === 'number' && typeof day.max === 'number') {
-      fill.style.left = `${((day.min - low) / range) * 100}%`;
-      fill.style.width = `${Math.max(((day.max - day.min) / range) * 100, 4)}%`;
-    }
-    bar.append(fill);
-    const tempBox = el('div', 'daily-temps');
-    tempBox.append(el('span', 'daily-min', degrees(day.min)), bar, el('span', 'daily-max', degrees(day.max)));
-
-    const row = el('div', 'daily-row');
-    row.append(name, halfDay(day.am, '오전'), halfDay(day.pm, '오후'), tempBox);
-    list.append(row);
+  const half = Math.ceil(days.length / 2);
+  const list = el('div', 'daily-list');
+  for (const part of [days.slice(0, half), days.slice(half)]) {
+    if (!part.length) continue;
+    const column = el('div', 'daily-column');
+    const head = el('div', 'daily-head');
+    head.append(el('span', '', ''), el('span', '', '오전'), el('span', '', '오후'), el('span', '', '최저 최고'));
+    column.append(head, ...part.map(day => dayRow(day, today)));
+    list.append(column);
   }
   return list;
 }

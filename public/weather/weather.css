@@ -139,29 +139,36 @@
 .info-detail { font-size: 11px; color: var(--text-2); }
 .info-note { margin: 8px 2px 0; font-size: 12px; color: var(--text-3); }
 
-/* 주간 예보 */
-.daily-row {
-  display: grid;
-  grid-template-columns: 62px 58px 58px 1fr;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 0;
-}
-.daily-row + .daily-row { border-top: .5px solid var(--line); }
-.daily-name strong { display: block; font-size: 15px; }
-.daily-name span { font-size: 12px; color: var(--text-3); }
-.daily-half { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.daily-pop { font-size: 12px; color: var(--text-3); }
+/* 주간 예보: 두 열 (왼쪽 열 먼저 위→아래, 그다음 오른쪽 열) */
+.daily-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.weather-section .daily-list { padding: 0 10px; }
+.daily-column { min-width: 0; }
+.daily-head, .daily-row { display: grid; grid-template-columns: 34px 1fr 1fr 58px; align-items: center; gap: 2px; }
+.daily-head { padding: 0 6px 4px; font-size: 10px; color: var(--text-3); text-align: center; white-space: nowrap; }
+.daily-head span:last-child { text-align: right; }
+.daily-row { padding: 7px 6px; border-radius: 12px; }
+.daily-row:not(.near) { border-radius: 0; }
+.daily-row + .daily-row:not(.near) { border-top: .5px solid var(--line); }
+.daily-row.near { background: var(--fill); }
+.daily-row.near + .daily-row.near { margin-top: 4px; }
+.daily-name strong { display: block; font-size: 14px; }
+.daily-name span { font-size: 11px; color: var(--text-3); }
+.daily-row.sunday .daily-name strong { color: var(--rose-ink); }
+.daily-row.saturday .daily-name strong { color: var(--sky-ink); }
+.daily-half { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.daily-pop { height: 13px; font-size: 10px; line-height: 13px; color: var(--text-3); }
 .daily-pop.wet { color: var(--sky-ink); font-weight: 700; }
-.weather-icon.tiny { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 9px; }
-.weather-icon.tiny svg { width: 18px; height: 18px; }
+.weather-icon.tiny { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px; }
+.weather-icon.tiny svg { width: 17px; height: 17px; }
 .weather-icon.tiny.empty { background: none; }
-.daily-temps { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; gap: 6px; }
-.daily-min { font-size: 14px; color: var(--sky-ink); text-align: right; }
-.daily-max { font-size: 14px; font-weight: 700; color: var(--peach-ink); }
-.daily-bar { position: relative; height: 5px; border-radius: 3px; background: var(--fill); }
-.daily-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--sky-ink), var(--peach-ink)); opacity: .7; }
+.daily-temps { display: flex; justify-content: flex-end; gap: 5px; font-size: 14px; white-space: nowrap; }
+.daily-min { color: var(--sky-ink); }
+.daily-max { font-weight: 700; color: var(--rose-ink); }
 
+/* 아주 좁은 화면에서는 한 열 */
+@media (max-width: 340px) {
+  .daily-list { grid-template-columns: 1fr; }
+}
 @media (max-width: 380px) {
   .info-grid { grid-template-columns: repeat(2, 1fr); }
 }

@@ -157,7 +157,10 @@ export function summarize({ncst, ultra, village, minMax, today, nextHour}) {
     if (!days.has(slot.date)) days.set(slot.date, []);
     days.get(slot.date).push(slot);
   }
-  const daily = [...days.entries()].map(([date, slots]) => {
+  // 단기예보 마지막 날은 오전 몇 시간만 있는 경우가 있어("최저 13° · 최고 13°"처럼 보임), 오후까지 있는 날만 씁니다.
+  // 빠진 날은 중기예보가 채웁니다. 오늘은 오후만 남아 있어도 항상 보여줍니다.
+  const complete = ([date, slots]) => date === today || (slots.some(slot => slot.time < '1200') && slots.some(slot => slot.time >= '1500'));
+  const daily = [...days.entries()].filter(complete).map(([date, slots]) => {
     const isToday = date === today;
     const dayTemps = present(slots.map(slot => num(slot.TMP)));
     return {
