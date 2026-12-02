@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="하루">
   <title>하루</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/home/home.css">
 </head>
 <body>
   <main class="page">
@@ -21,7 +22,7 @@
 
     <section id="widgets" class="widget-list" aria-label="내 위젯" aria-live="polite"></section>
 
-    <section id="home-empty" class="card home-empty" hidden>
+    <section id="home-empty" class="card empty-card" hidden>
       <strong>홈 화면을 꾸며 보세요</strong>
       <p>각 기능의 위젯을 골라 원하는 순서로 올릴 수 있어요.<br>예: 출근길 경로와 다음 열차</p>
     </section>
@@ -41,6 +42,6 @@
 
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
-  <script type="module" src="/home.js"></script>
+  <script type="module" src="/home/home.js"></script>
 </body>
 </html>

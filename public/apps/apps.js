@@ -1,6 +1,6 @@
 // 기능 선택 화면: 서버에 등록된 기능 모듈을 카드로 보여줍니다.
 // 모듈을 추가·삭제하면 이 화면은 고치지 않아도 자동으로 반영됩니다.
-import {loadModules, iconFor, hueFor} from '/shell.js';
+import {loadModules, moduleIcon, hueFor} from '/shell.js';
 
 const status = document.getElementById('status');
 const list = document.getElementById('modules');
@@ -9,11 +9,11 @@ try {
   const modules = await loadModules();
   list.replaceChildren(...modules.map(module => {
     const card = document.createElement('a');
-    card.className = 'card module-card ' + hueFor(module.id);
+    card.className = 'card module-card ' + hueFor(module);
     card.href = module.page;
     const icon = document.createElement('span');
     icon.className = 'module-icon';
-    icon.innerHTML = iconFor(module.id); // shell.js에 직접 적은 SVG입니다.
+    icon.innerHTML = moduleIcon(module); // 모듈 정의의 아이콘 (우리 서버가 준 SVG)
     const title = document.createElement('strong');
     title.textContent = module.name;
     const description = document.createElement('p');

@@ -8,7 +8,10 @@ import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {shortLine} from '/transit/line-colors.js';
 import {el, clock, durationLine, metaLine, segmentBar, lineChips, isSoon} from '/transit/route-view.js';
-import {hueAt} from '/shell.js';
+import {hueAt, loadStyle} from '/shell.js';
+
+// 홈 화면에서도 대중교통 위젯 모양이 나오도록 이 기능의 CSS를 불러옵니다.
+loadStyle('/transit/transit.css');
 
 const API = '/api/transit';
 const LIVE_REFRESH_MS = 30000;

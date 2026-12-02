@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {readdirSync} from 'node:fs';
 import {join} from 'node:path';
 
-const ROOTS = ['server.mjs', 'core', 'modules', 'public', 'api', 'scripts'];
+const ROOTS = ['server.mjs', 'core', 'modules', 'public', 'api', 'scripts', 'tests'];
 
 function collect(path) {
   try {

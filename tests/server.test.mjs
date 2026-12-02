@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import handler from './server.mjs';
+import handler from '../server.mjs';
 
 async function request(url, {host = 'autoapp.example', method = 'GET'} = {}) {
   const result = {};
@@ -35,7 +35,7 @@ function withEnv(values, fn) {
 test('Vercel entry points return JSON without listening or depending on local Host', withEnv({VERCEL: '1'}, async () => {
   const entries = ['status', 'modules', 'transit/status', 'transit/preset', 'transit/places', 'transit/route-config', 'transit/routes', 'transit/arrivals'];
   for (const name of entries) {
-    assert.equal(typeof (await import(`./api/${name}.js`)).default, 'function', name);
+    assert.equal(typeof (await import(`../api/${name}.js`)).default, 'function', name);
   }
   const status = await request('/api/transit/status');
   assert.equal(status.status, 200);
@@ -51,6 +51,14 @@ test('Vercel entry points return JSON without listening or depending on local Ho
   assert.equal((await request('/transit/')).status, 200);
   assert.equal((await request('/transit')).status, 200);
   assert.equal((await request('/transit/app.js')).status, 200);
+  // 탭 화면과 화면별 파일
+  for (const path of ['/apps/', '/settings/', '/admin/', '/theme.js', '/shell.js', '/home/home.js', '/home/layout.js',
+    '/home/home.css', '/apps/apps.css', '/admin/admin.css', '/transit/transit.css', '/transit/icons.js', '/transit/widgets.js']) {
+    assert.equal((await request(path)).status, 200, path);
+  }
+  const font = await request('/fonts/kaushan-script.woff2');
+  assert.equal(font.status, 200);
+  assert.equal(font.headers['Content-Type'], 'font/woff2');
 }));
 
 test('module registry drives the home screen list', withEnv({VERCEL: '1'}, async () => {
@@ -58,6 +66,10 @@ test('module registry drives the home screen list', withEnv({VERCEL: '1'}, async
   assert.deepEqual(modules.map(m => m.id), ['transit']);
   assert.equal(modules[0].page, '/transit/');
   assert.equal(typeof modules[0].name, 'string');
+  // 기능 색·아이콘·위젯 목록은 모듈 정의에서 옵니다.
+  assert.equal(modules[0].hue, 'sky');
+  assert.match(modules[0].icon, /^<[a-z]/);
+  assert.deepEqual(modules[0].widgets.map(w => w.type), ['commute', 'shortcuts']);
 }));
 
 test('local execution rejects other Hosts unless allowed', withEnv({VERCEL: undefined, PORT: undefined, ALLOWED_HOSTS: undefined}, async () => {
@@ -81,9 +93,9 @@ test('route search and arrivals work across fresh server modules', withEnv({ODSA
     throw Error('Unexpected upstream');
   };
   try {
-    const first = await import('./server.mjs?instance=first');
+    const first = await import('../server.mjs?instance=first');
     const routes = await first.api(new URL('http://localhost/api/transit/routes?sx=126&sy=37&ex=127&ey=38'));
-    const second = await import('./server.mjs?instance=second');
+    const second = await import('../server.mjs?instance=second');
     const arrivals = await second.api(new URL('http://localhost/api/transit/arrivals?' + new URLSearchParams({route: routes.routes[0].arrivalToken})));
     assert.equal(arrivals.groups[0].items[0].status, 'ok');
     assert.equal(arrivals.groups[0].items[0].arrivals[0].message, '3분 후');

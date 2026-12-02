@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSettings, saveSettings} from './public/settings.js';
+import {readSettings, saveSettings} from '../public/settings.js';
 
 function memory(initial = {}) {
   const data = {...initial};

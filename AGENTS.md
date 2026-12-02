@@ -21,16 +21,37 @@ server.mjs              진입점 (로컬: npm start / Vercel: 기본 내보내�
 core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
-public/                 화면. index.html=홈(사용자 위젯), apps/=기능 선택, settings/=설정, style.css=공통 스타일
-                        shell.js=하단 탭(홈·기능·설정)·아이콘·토스트, home-layout.js=홈 위젯 배치 저장
-                        settings.js=설정 저장, theme.js=테마 적용(모든 화면 <head>에서 일반 스크립트로 불러옴)
-public/admin/           관리자 화면 (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
+public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
+  style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
+  shell.js              앱 틀: 하단 탭(홈·기능·설정·관리자), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle
+  theme.js              테마 적용 (모든 화면 <head>에서 일반 스크립트로 불러옴)
+  settings.js           설정 저장 (테마·알림)
+  index.html            홈 화면 HTML (주소 / 라서 여기 있음)
+  fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
+public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
+public/apps/            기능 선택 화면 + apps.css
+public/settings/        설정 화면 (공통 부품만 써서 화면별 CSS 없음)
+public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
                         로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
-public/transit/         대중교통 화면과 홈 위젯(widgets.js)
+public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 api/                    Vercel 함수 진입점. API 경로 하나당 파일 하나 (server.mjs를 다시 내보냄)
+tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
 docs/개발기록.md         작업 기록 (작업 후 갱신)
 ```
+
+## 화면 스타일 규칙
+3층으로 나눕니다. 앱 전체를 바꿀 때는 ①·②만, 한 화면만 바꿀 때는 ③만 고칩니다.
+1. **디자인 값** (`public/style.css` 맨 위 `:root`): 색·그림자·모서리. 색 이름은 색이 아니라 용도로 짓습니다 (`--card`, `--accent`, `--mint-soft`).
+   - 색은 **`light-dark(라이트, 다크)`로 한 줄에 짝지어** 적습니다. 다크 블록(`:root[data-theme='dark']`)에는 그림자처럼 색이 아닌 값만 둡니다.
+   - 파스텔 6색(peach·mint·sky·lavender·butter·rose)은 `-soft`(바탕)와 `-ink`(글자·아이콘) 짝입니다. 요소에 `hue-<색>` 클래스를 붙이면 `--hue-soft/--hue-ink`로 씁니다.
+   - 시간대·날씨에 따라 바뀔 바탕 빛은 `--glow-1~3`입니다.
+2. **공통 부품** (`public/style.css` 아래쪽): 카드, 버튼, 아이콘 버튼, 탭 바, 토스트, 시트, 묶음 목록 행, 스위치, 여러 개 중 하나 고르기.
+   **두 화면 이상에서 쓰면 공통 부품**으로 올립니다.
+3. **화면별 배치** (`public/<화면>/<화면>.css`): 그 화면에만 있는 모양. **색·그림자 값을 직접 적지 않고 변수만** 씁니다 (`tests/style-rules.test.mjs`가 검사).
+- 기능 모듈의 CSS(`public/<id>/<id>.css`)는 그 기능 화면이 불러오고, 홈 위젯용으로는 `widgets.js`가 `loadStyle()`로 불러옵니다.
+- 기능 색과 아이콘은 공통 파일이 아니라 **모듈 정의**(`hue`, `icon`)에 적습니다. 한 기능에서만 쓰는 아이콘은 그 기능 폴더(`public/<id>/icons.js`)에 둡니다.
+- 지하철 노선 색은 알아보기 쉽도록 공식 색을 씁니다 (`public/transit/line-colors.js`).
 
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`
@@ -48,10 +69,12 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 위젯은 자주 그려지므로 외부 API 호출을 아낍니다 (경로 검색은 열 때·새로고침 때만, 실시간 정보만 30초 갱신).
 
 ## 새 모듈 추가 순서
-1. `modules/<id>/index.mjs`에 `create<Name>Module({env, fetchJson})` 작성 → `{id, name, description, page, widgets, routes}` 반환
+1. `modules/<id>/index.mjs`에 `create<Name>Module({env, fetchJson})` 작성 → `{id, name, description, page, hue, icon, widgets, routes}` 반환
+   (`hue`: 파스텔 6색 중 하나, `icon`: 24×24 SVG 안쪽 그림 문자열)
 2. `modules/index.mjs` 목록에 추가
-3. `public/<id>/index.html`과 스크립트 작성 (공통 `/style.css` 사용, 스크립트는 절대 경로로 불러오기)
-4. 홈 위젯이 있으면 `public/<id>/widgets.js` 작성, 아이콘은 `public/shell.js`의 ICONS에 `<id>` 이름으로 추가
+3. `public/<id>/index.html`과 스크립트 작성. `<head>`에 `/theme.js`, `/style.css`, `/<id>/<id>.css`를 불러오고, 스크립트는 절대 경로로 불러옵니다.
+   화면에 `<main class="page">`, `<p id="toast" class="toast">`, `<nav id="tabbar" class="tabbar">`를 두고 `shell.js`를 import하면 탭·로고가 붙습니다.
+4. 홈 위젯이 있으면 `public/<id>/widgets.js` 작성 (맨 위에서 `loadStyle('/<id>/<id>.css')`)
 5. `api/<id>/<경로>.js` 추가
 6. `modules/<id>/*.test.mjs` 테스트 작성, `npm test`와 `npm run check` 통과 확인
 7. `docs/개발기록.md`에 기록

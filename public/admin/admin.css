@@ -1,0 +1,50 @@
+/* 관리자 화면 전용: 예시 안내, 현황 카드, 검색, 계정 목록, 계정 설정 시트. 색은 공통 변수만 씁니다. */
+
+.sample-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--butter-soft);
+  color: var(--butter-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 현황 카드 (전체·사용 중·정지) */
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.stat { padding: 12px 14px; background: var(--hue-soft, var(--card)); }
+.stat strong { display: block; font-size: 26px; font-weight: 800; color: var(--hue-ink, var(--text)); }
+.stat span { font-size: 13px; color: var(--text-2); }
+
+/* 검색창과 필터 */
+.search-box { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 0 14px; }
+.search-icon { flex: 0 0 18px; width: 18px; height: 18px; color: var(--text-3); }
+.search-box input { flex: 1; min-width: 0; padding: 12px 0; border: 0; background: none; font-size: 16px; outline: none; }
+.segmented.filter { margin-top: 10px; }
+
+/* 계정 목록 */
+.account-row { width: 100%; border: 0; background: none; text-align: left; }
+.account-row:active { background: var(--card-pressed); }
+.account-row .chevron { margin-left: 0; }
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
+  font-weight: 800;
+}
+.avatar.large { flex-basis: 56px; width: 56px; height: 56px; font-size: 22px; }
+.status-badge { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+.status-badge.active { background: var(--mint-soft); color: var(--mint-ink); }
+.status-badge.suspended { background: var(--rose-soft); color: var(--rose-ink); }
+.list-empty { padding: 14px 16px; }
+.reset { display: block; margin: 16px auto 0; font-size: 14px; color: var(--text-2); }
+
+/* 계정 설정 시트 */
+.account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+.sheet-group { border-radius: 12px; background: var(--bg); }
+.sheet-group .row + .row { border-top: .5px solid var(--line); }

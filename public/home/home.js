@@ -1,8 +1,8 @@
 // 홈 화면: 사용자가 고른 위젯을 원하는 순서로 보여줍니다.
 // 위젯 목록은 각 모듈이 서버에 등록하고(/api/modules의 widgets),
 // 그리는 코드는 각 모듈의 /<모듈 id>/widgets.js에 있습니다.
-import {loadModules, iconFor, hueFor, toast} from '/shell.js';
-import {createLayoutRepository} from '/home-layout.js';
+import {loadModules, ICONS, moduleIcon, hueFor, toast} from '/shell.js';
+import {createLayoutRepository} from '/home/layout.js';
 
 const $ = id => document.getElementById(id);
 const layout = createLayoutRepository(localStorage);
@@ -41,16 +41,16 @@ async function widgetsOf(moduleId) {
 // ── 위젯 그리기 ─────────────────────────────
 
 function frameFor(widget, module, meta) {
-  const card = el('section', 'card widget ' + hueFor(module.id));
+  const card = el('section', 'card widget ' + hueFor(module));
   const head = el('header', 'widget-head');
   const icon = el('span', 'widget-icon');
-  icon.innerHTML = iconFor(module.id); // shell.js에 직접 적은 SVG입니다.
+  icon.innerHTML = moduleIcon(module); // 모듈 정의의 아이콘 (우리 서버가 준 SVG)
   const title = el('a', 'widget-title', `${module.name} · ${meta.name}`);
   const refresh = el('button', 'icon-button small');
   refresh.type = 'button';
   refresh.hidden = true;
   refresh.setAttribute('aria-label', '새로고침');
-  refresh.innerHTML = iconFor('refresh');
+  refresh.innerHTML = ICONS.refresh;
   head.append(icon, title, refresh);
   const body = el('div', 'widget-body');
   card.append(head, body);
@@ -86,7 +86,7 @@ function decorateForEdit(card, widget, head) {
 
   const handle = el('button', 'drag-handle');
   handle.type = 'button';
-  handle.innerHTML = iconFor('grip');
+  handle.innerHTML = ICONS.grip;
   handle.setAttribute('aria-label', '끌어서 순서 바꾸기 (키보드: 위·아래 화살표)');
   handle.addEventListener('pointerdown', event => startDrag(event, card));
   handle.addEventListener('keydown', event => {
@@ -249,12 +249,12 @@ $('edit-home').onclick = () => {
 
 // ── 위젯 추가 시트 ─────────────────────────────
 
-function sheetItem(title, detail, onClick, iconId) {
-  const item = el('button', 'sheet-item' + (iconId ? ' ' + hueFor(iconId) : ''));
+function sheetItem(title, detail, onClick, module) {
+  const item = el('button', 'sheet-item' + (module ? ' ' + hueFor(module) : ''));
   item.type = 'button';
-  if (iconId) {
+  if (module) {
     const icon = el('span', 'widget-icon');
-    icon.innerHTML = iconFor(iconId);
+    icon.innerHTML = moduleIcon(module);
     item.append(icon);
   }
   const text = el('span', 'sheet-item-text');
@@ -316,7 +316,7 @@ async function chooseModule() {
     return toast('서버에 연결하지 못했습니다.');
   }
   showSheet('위젯 추가', modules.length
-    ? modules.map(m => sheetItem(m.name, `위젯 ${m.widgets.length}개`, () => chooseWidget(m), m.id))
+    ? modules.map(m => sheetItem(m.name, `위젯 ${m.widgets.length}개`, () => chooseWidget(m), m))
     : [el('p', 'widget-empty', '아직 위젯을 제공하는 기능이 없어요.')]);
   if (!$('widget-sheet').open) $('widget-sheet').showModal();
 }

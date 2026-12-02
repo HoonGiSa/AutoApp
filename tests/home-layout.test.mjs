@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLayoutRepository} from './public/home-layout.js';
+import {createLayoutRepository} from '../public/home/layout.js';
 
 function memory(initial = {}) {
   const data = {...initial};

@@ -43,11 +43,13 @@ export function createApp({modules, env = process.env}) {
 
   register('GET', '/api/status', async () => ({ok: true, modules: modules.map(m => m.id)}));
   register('GET', '/api/modules', async () => ({
-    modules: modules.map(({id, name, description, page, widgets = []}) => ({
+    modules: modules.map(({id, name, description, page, hue, icon, widgets = []}) => ({
       id,
       name,
       description,
       page,
+      hue, // 기능 색 이름 (화면의 hue-* 색)
+      icon, // 기능 아이콘: 24×24 SVG 안쪽 그림
       // 홈 화면에 올릴 수 있는 위젯 목록. 그리는 코드는 public/<id>/widgets.js에 있습니다.
       widgets: widgets.map(({type, name: widgetName, description: about}) => ({type, name: widgetName, description: about})),
     })),
@@ -163,7 +165,8 @@ async function sendStatic(res, pathname) {
   }
   res.writeHead(200, {
     ...BASE_HEADERS,
-    'Content-Type': `${type}; charset=utf-8`,
+    // 글자 파일에만 문자 인코딩을 붙입니다 (글꼴·그림 같은 이진 파일에는 붙이지 않음).
+    'Content-Type': /^(text\/|application\/(json|manifest\+json)|image\/svg)/.test(type) ? `${type}; charset=utf-8` : type,
     'Content-Security-Policy': PAGE_POLICY,
   });
   res.end(content);

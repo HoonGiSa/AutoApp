@@ -1,0 +1,32 @@
+/* 기능 선택 화면 전용: 기능 카드. 기능마다 다른 파스텔 색(hue-*)을 씁니다. */
+
+.module-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 132px;
+  padding: 16px;
+  color: inherit;
+  text-decoration: none;
+  background: linear-gradient(160deg, var(--hue-soft, var(--accent-soft)) 0%, var(--card) 65%);
+  transition: transform .12s;
+}
+.module-card:active { transform: scale(.97); }
+.module-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue-ink, var(--accent)) 12%, transparent);
+}
+.module-icon svg { width: 26px; height: 26px; }
+.module-card strong { font-size: 17px; }
+.module-card p { margin: 0; font-size: 13px; color: var(--text-2); }
+
+@media (min-width: 720px) {
+  .module-grid { grid-template-columns: repeat(3, 1fr); }
+}

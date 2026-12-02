@@ -1,14 +1,11 @@
-// 모든 화면이 같이 쓰는 앱 틀: 하단 탭 바와 기능 아이콘.
-// 탭 목록은 서버의 /api/modules에서 받으므로, 모듈을 추가하면 탭도 자동으로 생깁니다.
+// 모든 화면이 같이 쓰는 앱 틀: 하단 탭 바, 로고, 공통 아이콘, 기능 색, 토스트, 기능별 CSS 불러오기.
+// 한 기능에서만 쓰는 아이콘·코드는 여기 두지 않고 그 기능 폴더(public/<id>/)에 둡니다.
 
-const svg = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+export const svg = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 
+// 여러 화면이 같이 쓰는 아이콘
 export const ICONS = {
   home: svg('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>'),
-  transit: svg('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><circle cx="9" cy="14" r=".6" fill="currentColor"/><circle cx="15" cy="14" r=".6" fill="currentColor"/><path d="m8 21 2-4M16 21l-2-4"/>'),
-  bus: svg('<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 21v-3M16 21v-3"/>'),
-  walk: svg('<circle cx="13" cy="4" r="2"/><path d="m9 21 3-7 3 3v4M7 12l3-4 4 1 2 3"/>'),
-  flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
   refresh: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
   swap: svg('<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>'),
   star: svg('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/>'),
@@ -18,19 +15,28 @@ export const ICONS = {
   module: svg('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'),
 };
 
-export const iconFor = id => ICONS[id] || ICONS.module;
+// 기능 아이콘: 기능 모듈 정의의 icon(SVG 안쪽 그림)으로 만듭니다. 없으면 기본 아이콘.
+export const moduleIcon = module => (module?.icon ? svg(module.icon) : ICONS.module);
 
 // 파스텔 색 6가지 (style.css의 .hue-* 와 같은 이름)
 export const HUES = ['peach', 'mint', 'sky', 'lavender', 'butter', 'rose'];
-// 기능마다 고정 색을 줍니다. 목록에 없는 새 기능은 이름으로 색을 골라 늘 같은 색이 나옵니다.
-const MODULE_HUES = {transit: 'sky', weather: 'butter', budget: 'mint', invest: 'lavender', home: 'peach', news: 'rose'};
-export function hueFor(id = '') {
-  if (MODULE_HUES[id]) return 'hue-' + MODULE_HUES[id];
-  const sum = [...id].reduce((total, ch) => total + ch.charCodeAt(0), 0);
+// 기능 색: 기능 모듈 정의의 hue를 씁니다. 없으면 기능 이름으로 골라 늘 같은 색이 나옵니다.
+export function hueFor(module) {
+  if (HUES.includes(module?.hue)) return 'hue-' + module.hue;
+  const sum = [...String(module?.id || '')].reduce((total, ch) => total + ch.charCodeAt(0), 0);
   return 'hue-' + HUES[sum % HUES.length];
 }
 // 목록의 n번째 항목에 돌아가며 색을 줍니다 (자주 가는 길, 계정 등).
 export const hueAt = index => 'hue-' + HUES[index % HUES.length];
+
+// 기능의 CSS를 한 번만 불러옵니다 (예: 홈에서 대중교통 위젯을 그릴 때 /transit/transit.css).
+export function loadStyle(href) {
+  if (!href.startsWith('/') || document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.append(link);
+}
 
 let modulesPromise;
 // 기능 목록은 한 화면에서 한 번만 받아옵니다.

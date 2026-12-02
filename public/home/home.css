@@ -1,0 +1,118 @@
+/* 홈 화면 전용: 위젯 틀, 편집 모드, 위젯 추가 시트. 색은 공통 변수만 씁니다. */
+
+.home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+
+/* 위젯 목록: 바로가기가 많아도 화면 폭을 넘지 않게 열 폭을 고정합니다. */
+.widget-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+/* 위젯 틀: 위쪽에 그 기능의 색이 은은하게 */
+.widget {
+  position: relative;
+  padding: 14px 16px 16px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hue-soft, var(--accent-soft)) 70%, var(--card)) 0, var(--card) 64px);
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.widget-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.widget-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--hue-soft, var(--accent-soft));
+  color: var(--hue-ink, var(--accent));
+}
+.widget-icon svg { width: 16px; height: 16px; }
+.widget-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.widget-title[href]::after { content: ' ›'; }
+
+/* 편집 모드: 살짝 흔들리고, 왼쪽 위 − 로 삭제, 오른쪽 ≡ 를 끌어서 순서 변경 */
+.widget.editing { animation: jiggle .32s ease-in-out infinite alternate; }
+.widget.editing:nth-child(even) { animation-delay: -.16s; }
+.widget.editing .widget-head .icon-button { display: none; }
+.widget.editing .widget-body { pointer-events: none; }
+.widget.dragging { z-index: 5; animation: none; transform: scale(1.03); box-shadow: var(--shadow-lift); }
+@keyframes jiggle { from { transform: rotate(-.35deg); } to { transform: rotate(.35deg); } }
+.remove-badge {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--card);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+}
+.drag-handle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+  cursor: grab;
+  touch-action: none;
+}
+.drag-handle:active { cursor: grabbing; }
+.drag-handle svg { width: 18px; height: 18px; }
+
+/* 위젯 추가 버튼 */
+.add-widget {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* 위젯 추가 시트: 뒤로 / 제목 / 닫기, 그리고 고를 목록 */
+.sheet-title { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-bottom: 8px; }
+.sheet-title h2 { grid-column: 2; text-align: center; }
+.sheet-title #sheet-back { justify-self: start; }
+.sheet-title #sheet-close { grid-column: 3; justify-self: end; }
+.sheet-list { max-height: 60vh; overflow-y: auto; }
+.sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: .5px solid var(--line);
+  background: none;
+  text-align: left;
+}
+.sheet-item:active { background: var(--card-pressed); }
+.sheet-item .widget-icon { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; }
+.sheet-item .widget-icon svg { width: 22px; height: 22px; }
+.sheet-item-text strong { display: block; font-size: 16px; }
+.sheet-item-text small { display: block; font-size: 13px; color: var(--text-2); }

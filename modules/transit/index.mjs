@@ -127,6 +127,9 @@ export function createTransitModule({env = process.env, fetchJson}) {
     name: '대중교통',
     description: '경로 비교와 승차 지점 실시간 도착정보',
     page: '/transit/',
+    hue: 'sky', // 기능 색 (peach·mint·sky·lavender·butter·rose 중 하나)
+    // 기능 아이콘: 24×24 SVG 안쪽 그림. 화면이 테두리(<svg>)를 씌웁니다.
+    icon: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><circle cx="9" cy="14" r=".6" fill="currentColor"/><circle cx="15" cy="14" r=".6" fill="currentColor"/><path d="m8 21 2-4M16 21l-2-4"/>',
     widgets: [
       {type: 'commute', name: '경로', description: '저장한 길의 최적 경로와 승차 지점 실시간 도착정보'},
       {type: 'shortcuts', name: '자주 가는 길', description: '저장한 길을 한 번에 조회하는 바로가기'},

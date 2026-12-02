@@ -4,6 +4,7 @@ import {searchRoutes} from '/transit/route-search.js';
 import {lineColor, shortLine} from '/transit/line-colors.js';
 import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, WALK, SUBWAY} from '/transit/route-view.js';
 import {ICONS, hueAt, toast} from '/shell.js';
+import {TRANSIT_ICONS} from '/transit/icons.js';
 
 // 대중교통 화면.
 // 흐름: 자주 가는 길을 누르거나 출발지·도착지를 고르면 → 바로 경로를 찾고
@@ -39,7 +40,7 @@ $('refresh-routes').innerHTML = ICONS.refresh;
 
 function icon(name) {
   const span = el('span', 'step-icon');
-  span.innerHTML = ICONS[name]; // shell.js에 직접 적은 SVG입니다.
+  span.innerHTML = TRANSIT_ICONS[name]; // icons.js에 직접 적은 SVG입니다.
   return span;
 }
 
