@@ -1,0 +1,75 @@
+/* 설정 화면 전용: 도움말(?) 버튼, 분위기 설명 시트의 색 견본. 색은 공통 변수만 씁니다. */
+
+/* 항목 이름 옆 작은 물음표 버튼 */
+.help-button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: 1px;
+}
+
+/* 분위기 견본: data-time / data-weather를 붙이면 style.css의 그 톤 색(--glow-1~3)이 들어옵니다. */
+.tone-swatch {
+  flex: 0 0 56px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(110deg, var(--glow-1), var(--glow-2) 55%, var(--glow-3));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.row-text .tone-hours { display: inline; font-size: 13px; font-weight: 500; color: var(--text-3); }
+
+/* 지금 적용 중인 시간대·날씨 표시 */
+.sheet-group .row.current { background: var(--accent-soft); }
+.sheet-group .row.current .row-text strong::after {
+  content: '지금';
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.sheet-actions.single { grid-template-columns: 1fr; }
+
+/* 고정할 톤 고르기 (분위기를 끈 경우에만 보임) */
+.group .row.tone-row { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 4px; }
+.tone-caption { font-size: 13px; color: var(--text-2); }
+.tone-picker { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.tone-option { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+.tone-option input { position: absolute; opacity: 0; pointer-events: none; }
+.tone-option .tone-swatch { width: 100%; flex: none; height: 30px; }
+.tone-name { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.tone-option input:checked + .tone-swatch { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.tone-option input:checked ~ .tone-name { color: var(--accent); }
+.tone-option input:focus-visible + .tone-swatch { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+/* 계절 효과 기간 */
+.group .row.season-row { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 4px; }
+.season-line { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; font-size: 14px; color: var(--text-2); }
+.season-name { font-weight: 600; color: var(--text); white-space: nowrap; }
+.season-line input {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fill);
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* 설명 시트의 효과 아이콘 */
+.fx-chip { display: grid; place-items: center; flex: 0 0 56px; height: 34px; border-radius: 10px; background: var(--fill); font-size: 18px; }

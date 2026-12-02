@@ -45,12 +45,13 @@ test('every color token in the common stylesheet pairs light and dark values', (
 
 test('time and weather background tones pair light and dark values', () => {
   const css = readFileSync(join(PUBLIC, 'style.css'), 'utf8');
-  const blocks = [...css.matchAll(/:root\[data-(time|weather)='([a-z]+)'\] \{([^}]*)\}/g)];
-  assert.deepEqual(blocks.filter(b => b[1] === 'time').map(b => b[2]), ['dawn', 'morning', 'day', 'evening', 'night']);
+  const blocks = [...css.matchAll(/^\[data-(time|weather)='([a-z]+)'\] \{([^}]*)\}/gm)];
+  assert.deepEqual(blocks.filter(b => b[1] === 'time').map(b => b[2]), ['base', 'dawn', 'morning', 'day', 'evening', 'night']);
   assert.deepEqual(blocks.filter(b => b[1] === 'weather').map(b => b[2]), ['cloudy', 'rain', 'snow']);
   for (const [, , name, body] of blocks) {
     for (const [, token, value] of body.matchAll(/(--glow-[0-9]):\s*([^;]+);/g)) {
-      assert.match(value.trim(), /^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/, `${name} ${token}`);
+      // 시간대·날씨 톤은 light-dark 짝, 기본 톤 견본은 기본 값(--glow-base-n)을 가리킵니다.
+      assert.match(value.trim(), /^(light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)|var\(--glow-base-[1-3]\))$/, `${name} ${token}`);
     }
   }
 });

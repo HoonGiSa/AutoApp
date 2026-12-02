@@ -24,13 +24,14 @@ modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ �
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
   style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
   shell.js              앱 틀: 하단 탭(홈·기능·설정·관리자), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle
-  theme.js              테마 적용 (모든 화면 <head>에서 일반 스크립트로 불러옴)
-  settings.js           설정 저장 (테마·알림)
+  theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
+  effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
+  settings.js           설정 저장 (테마·분위기·고정 톤·효과·계절 기간·알림)
   index.html            홈 화면 HTML (주소 / 라서 여기 있음)
   fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css
-public/settings/        설정 화면 (공통 부품만 써서 화면별 CSS 없음)
+public/settings/        설정 화면 + settings.css (도움말 버튼, 분위기 설명 시트의 색 견본)
 public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
                         로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)

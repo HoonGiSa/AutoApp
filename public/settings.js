@@ -1,10 +1,28 @@
-// 앱 설정(테마·분위기·알림)을 보관합니다. 지금은 기기별 localStorage에 저장합니다.
-// 로그인이 생기면 계정별 서버 저장으로 바꿉니다. 테마 적용은 /theme.js가 맡습니다.
+// 앱 설정(테마·분위기·날씨 효과·알림)을 보관합니다. 지금은 기기별 localStorage에 저장합니다.
+// 로그인이 생기면 계정별 서버 저장으로 바꿉니다. 테마·분위기·효과 적용은 /theme.js가 맡습니다.
 
 const KEY = 'haru-settings-v1';
 export const THEMES = ['light', 'dark', 'system'];
-// mood: 시간대·날씨에 따라 바탕 빛 색을 바꿀지 (기본 켬)
-const DEFAULTS = {theme: 'light', mood: true, notifications: false};
+// 분위기를 끈 경우 고정할 바탕 톤 (style.css의 [data-time] 이름과 같음)
+export const TONES = ['base', 'dawn', 'morning', 'day', 'evening', 'night'];
+
+// 계절 효과 기본 기간 (월-일, 수도권 평년 기준). 그해 개화·단풍 시기에 맞춰 설정에서 바꿀 수 있습니다.
+export const SEASON_DEFAULTS = {
+  blossom: {from: '03-25', to: '04-15'}, // 벚꽃
+  leaves: {from: '10-25', to: '11-15'}, // 단풍
+};
+
+// mood: 시간대·날씨에 따라 바탕 빛 색을 바꿀지, tone: 끈 경우 고정할 톤
+// effects: 비·눈·햇살·바람·벚꽃·단풍 효과를 보여줄지 (분위기를 켠 경우에만 동작)
+const DEFAULTS = {theme: 'light', mood: true, tone: 'base', effects: true, seasons: SEASON_DEFAULTS, notifications: false};
+
+const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const validRange = range => range && MONTH_DAY.test(range.from) && MONTH_DAY.test(range.to);
+
+function readSeasons(saved) {
+  return Object.fromEntries(Object.entries(SEASON_DEFAULTS).map(([name, range]) =>
+    [name, validRange(saved?.[name]) ? {from: saved[name].from, to: saved[name].to} : {...range}]));
+}
 
 export function readSettings(storage = localStorage) {
   try {
@@ -12,16 +30,27 @@ export function readSettings(storage = localStorage) {
     return {
       theme: THEMES.includes(saved.theme) ? saved.theme : DEFAULTS.theme,
       mood: saved.mood !== false,
+      tone: TONES.includes(saved.tone) ? saved.tone : DEFAULTS.tone,
+      effects: saved.effects !== false,
+      seasons: readSeasons(saved.seasons),
       notifications: saved.notifications === true,
     };
   } catch {
-    return {...DEFAULTS};
+    return {...DEFAULTS, seasons: readSeasons()};
   }
 }
 
 export function saveSettings(changes, storage = localStorage) {
-  const next = {...readSettings(storage), ...changes};
-  if (!THEMES.includes(next.theme) || typeof next.mood !== 'boolean' || typeof next.notifications !== 'boolean') throw new Error('설정 값이 올바르지 않습니다.');
+  const current = readSettings(storage);
+  const next = {...current, ...changes, seasons: {...current.seasons, ...changes.seasons}};
+  const valid = THEMES.includes(next.theme)
+    && typeof next.mood === 'boolean'
+    && TONES.includes(next.tone)
+    && typeof next.effects === 'boolean'
+    && Object.keys(SEASON_DEFAULTS).every(name => validRange(next.seasons[name]))
+    && Object.keys(next.seasons).length === Object.keys(SEASON_DEFAULTS).length
+    && typeof next.notifications === 'boolean';
+  if (!valid) throw new Error('설정 값이 올바르지 않습니다.');
   storage.setItem(KEY, JSON.stringify(next));
   return next;
 }

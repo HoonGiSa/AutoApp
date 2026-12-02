@@ -38,7 +38,7 @@ export async function loadWeather(place) {
 
 // 화면 바탕색 분위기를 날씨에 맞춥니다 (theme.js가 처리, 설정에서 끌 수 있음).
 export function shareMood(weather) {
-  if (weather?.now?.mood) window.HaruTheme?.setWeather(weather.now.mood);
+  if (weather?.now?.mood) window.HaruTheme?.setWeather(weather.now); // 날씨 효과(비·눈·햇살·바람)에도 씁니다.
 }
 
 export const degrees = value => (typeof value === 'number' ? `${Math.round(value)}°` : '–');
