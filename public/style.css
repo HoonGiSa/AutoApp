@@ -157,6 +157,19 @@ body {
   /* 하단 탭 바와 아이폰 홈 표시줄만큼 아래 여백을 둡니다. */
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
+/* 홈 화면 앱 모드: 아이폰이 상태 표시줄을 바탕색(theme-color = --bg) 한 가지로 칠하고 그 경계를 흐리게 처리해서,
+   바로 아래가 파스텔 빛으로 시작하면 위쪽이 뿌옇게 보입니다. 맨 위는 --bg로 시작해 빛이 아래에서 번지게 합니다. */
+@media (display-mode: standalone) {
+  body {
+    background:
+      linear-gradient(var(--bg) 0, transparent 96px),
+      radial-gradient(60% 320px at 0% 0%, var(--glow-1), transparent),
+      radial-gradient(55% 300px at 100% 0%, var(--glow-2), transparent),
+      radial-gradient(50% 260px at 50% 0%, var(--glow-3), transparent),
+      var(--bg);
+    background-repeat: no-repeat;
+  }
+}
 [hidden] { display: none !important; }
 a { color: var(--accent); }
 button, input { font: inherit; color: inherit; }
