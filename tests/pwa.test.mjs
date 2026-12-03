@@ -38,6 +38,17 @@ test('every screen links the manifest and home-screen icon', async () => {
   }
 });
 
+test('a solid fixed strip at the top keeps the iPhone status bar edge sharp', async () => {
+  const css = await readFile(new URL('style.css', PUBLIC), 'utf8');
+  const rule = css.match(/\.top-edge \{([^}]*)\}/)?.[1] || '';
+  assert.match(rule, /position: fixed/);
+  assert.match(rule, /top: 0/);
+  assert.match(rule, /background: var\(--bg\)/);
+  assert.ok(Number(rule.match(/height: (\d+)px/)?.[1]) >= 6, '1px는 iOS가 무시함 (아이폰에서 6px부터 동작 확인)');
+  const shell = await readFile(new URL('shell.js', PUBLIC), 'utf8');
+  assert.match(shell, /^renderTopEdge\(\);$/m);
+});
+
 test('server sends the manifest and icons with their content types', async () => {
   for (const [url, type] of [['/manifest.webmanifest', 'application/manifest+json'], ['/icons/icon-192.png', 'image/png']]) {
     const result = {};

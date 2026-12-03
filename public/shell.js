@@ -107,6 +107,16 @@ function renderBrand() {
   page.prepend(brand);
 }
 
+// 아이폰 홈 화면 앱: 화면 맨 위에 색이 칠해진 고정 요소가 없으면 상태 표시줄 경계가 뿌옇게 번집니다.
+// 바탕색으로 칠한 고정 띠(.top-edge, style.css)를 항상 둡니다 (상태 표시줄과 같은 색이라 눈에 띄지 않음).
+function renderTopEdge() {
+  if (document.querySelector('.top-edge')) return;
+  const edge = document.createElement('div');
+  edge.className = 'top-edge';
+  edge.setAttribute('aria-hidden', 'true');
+  document.body.append(edge);
+}
+
 // 화면 아래에 잠깐 보였다가 사라지는 안내 문구입니다.
 let toastTimer;
 export function toast(text, ms = 3500) {
@@ -239,4 +249,5 @@ function bounce(direction) {
 }
 
 renderBrand();
+renderTopEdge();
 renderTabbar();
