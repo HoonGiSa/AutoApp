@@ -45,7 +45,7 @@
   --fx-snow:      light-dark(#ffffff, #eef0ff);
   --fx-snow-edge: light-dark(rgba(110, 120, 165, .35), rgba(255, 255, 255, 0));
   --fx-sun:       light-dark(rgba(255, 212, 140, .55), rgba(255, 190, 120, .16));
-  --fx-sun-ray:   light-dark(rgba(255, 224, 168, .32), rgba(255, 200, 140, .07));
+  --fx-sun-ray:   light-dark(rgba(255, 224, 168, .22), rgba(255, 200, 140, .045));
   --fx-wind:      light-dark(rgba(120, 105, 95, .28), rgba(235, 225, 215, .2));
   --fx-petal:     light-dark(#f6a3bb, #f5b3c8);
   --fx-petal-2:   light-dark(#ffd3df, #ffdbe6);
@@ -493,13 +493,14 @@ dialog.sheet[open] { animation: sheet-up .25s ease-out; }
   to { transform: rotate3d(1, .4, 0, 160deg) rotate(65deg); }
 }
 
-/* 맑은 낮: 오른쪽 위에서 번지는 햇살과 천천히 도는 빛줄기 */
+/* 맑은 낮: 오른쪽 위 모서리 밖의 해에서 번지는 햇살과 천천히 도는 빛줄기.
+   빛줄기는 모서리 근처에서 사라지게 해서 제목·로고 글자 뒤를 줄무늬가 지나가지 않게 합니다 (글자가 뭉개져 보임). */
 .fx-sun {
   position: absolute;
-  top: -22vh;
-  right: -22vh;
-  width: 75vh;
-  height: 75vh;
+  top: -34vh;
+  right: -34vh;
+  width: 76vh;
+  height: 76vh;
   border-radius: 50%;
   background: radial-gradient(circle, var(--fx-sun) 0%, transparent 62%);
   animation: fx-glow 7s ease-in-out infinite alternate;
@@ -508,9 +509,9 @@ dialog.sheet[open] { animation: sheet-up .25s ease-out; }
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: repeating-conic-gradient(from 0deg, var(--fx-sun-ray) 0deg 5deg, transparent 5deg 20deg);
-  -webkit-mask: radial-gradient(circle, #000 12%, transparent 62%);
-  mask: radial-gradient(circle, #000 12%, transparent 62%);
+  background: repeating-conic-gradient(from 0deg, var(--fx-sun-ray) 0deg 4deg, transparent 4deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 8%, transparent 27%);
+  mask: radial-gradient(circle, #000 8%, transparent 27%);
   animation: spin 90s linear infinite;
 }
 @keyframes fx-glow { from { opacity: .75; transform: scale(.96); } to { opacity: 1; transform: scale(1.04); } }
