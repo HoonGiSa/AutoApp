@@ -42,6 +42,9 @@ public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css
 api/                    Vercel 함수 진입점. API 경로 하나당 파일 하나 (server.mjs를 다시 내보냄)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
+scripts/update-minipc.mjs  노트북에서 미니PC 서버 갱신 (ssh로 아래 파일 실행)
+scripts/update-server.ps1  미니PC에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
+                        (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
 docs/개발기록.md         작업 기록 (작업 후 갱신)
 ```
 
@@ -98,6 +101,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - `npm test` : 전체 테스트 (`**/*.test.mjs`)
 - `npm run check` : 문법 검사
 - `npm start` : 로컬 실행 → http://127.0.0.1:4317
+- `npm run update:minipc` : 미니PC 서버를 GitHub 최신 코드로 갱신 (커밋·푸시한 것만 반영, 테스트 실패 시 재시작 안 함)
 - 환경변수 `HOST`, `PORT`, `ALLOWED_HOSTS`(쉼표 구분 `호스트:포트`)로 미니PC 등에서 접속 주소를 정합니다.
 
 ## 작업 방식
