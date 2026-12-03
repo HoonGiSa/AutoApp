@@ -29,6 +29,8 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
   settings.js           설정 저장 (테마·분위기·고정 톤·효과·계절 기간·알림)
   index.html            홈 화면 HTML (주소 / 라서 여기 있음)
+  manifest.webmanifest  PWA 앱 정보 (홈 화면에 추가 → 전체 화면 앱처럼 열림)
+  icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512)
   fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css
@@ -83,7 +85,8 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 1. `modules/<id>/index.mjs`에 `create<Name>Module({env, fetchJson})` 작성 → `{id, name, description, page, hue, icon, widgets, routes}` 반환
    (`hue`: 파스텔 6색 중 하나, `icon`: 24×24 SVG 안쪽 그림 문자열)
 2. `modules/index.mjs` 목록에 추가
-3. `public/<id>/index.html`과 스크립트 작성. `<head>`에 `/theme.js`, `/style.css`, `/<id>/<id>.css`를 불러오고, 스크립트는 절대 경로로 불러옵니다.
+3. `public/<id>/index.html`과 스크립트 작성. `<head>`는 다른 화면(예: `public/weather/index.html`)의 머리말을 그대로 복사합니다
+   (viewport-fit=cover, theme-color, PWA 태그 7줄 — `tests/pwa.test.mjs`가 검사). 그 뒤 `/theme.js`, `/style.css`, `/<id>/<id>.css`를 불러오고, 스크립트는 절대 경로로 불러옵니다.
    화면에 `<main class="page">`, `<p id="toast" class="toast">`, `<nav id="tabbar" class="tabbar">`를 두고 `shell.js`를 import하면 탭·로고가 붙습니다.
 4. 홈 위젯이 있으면 `public/<id>/widgets.js` 작성 (맨 위에서 `loadStyle('/<id>/<id>.css')`)
 5. `api/<id>/<경로>.js` 추가
