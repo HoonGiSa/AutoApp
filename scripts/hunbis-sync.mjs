@@ -23,7 +23,8 @@ const HARU_URL = `http://127.0.0.1:${process.env.PORT || 4317}${MCP_PATH}`;
 const TOKEN_NAME = '훈비스(오픈클로)';
 // 미니PC 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
 // (문서 편집 단계에서 작업 폴더 안의 파일만 따로 열 예정)
-const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui', 'group:openclaw'];
+// group:openclaw은 웹 검색·웹 읽기·PDF 등 기본 도구 전체라 막지 않음 (PC를 다루는 것은 위 묶음들이 이미 막음)
+const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui'];
 
 // 계정 ID(대소문자 섞인 무작위 문자열)를 오픈클로 이름에 쓸 수 있는 짧은 표시로
 export const slugFor = userId => createHash('sha256').update(userId).digest('hex').slice(0, 10);
