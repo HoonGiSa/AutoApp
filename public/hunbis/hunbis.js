@@ -76,7 +76,8 @@ function fillBubble(bubble, message) {
   else bubble.textContent = message.text;
   if (message.status === 'error') {
     const note = el('div', 'bubble-error');
-    note.textContent = message.text ? '답이 중간에 끊겼어요.' : '답을 받지 못했어요. 다시 보내 주세요.';
+    // 이번에 받은 실패 이유(사용 한도 등)가 있으면 그것을, 없으면(다시 연 화면) 일반 문구
+    note.textContent = message.note || (message.text ? '답이 중간에 끊겼어요.' : '답을 받지 못했어요. 다시 보내 주세요.');
     bubble.append(note);
   }
 }
@@ -424,7 +425,7 @@ async function readReply(response) {
           if (bubble) fillBubble(bubble, reply);
           keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
-          replace(event.reply);
+          replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           if (event.type === 'error') toast(event.error);
           render();
           keepBottomIfNear();

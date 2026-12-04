@@ -14,6 +14,11 @@ const REPLY_TIMEOUT_MS = 5 * 60 * 1000;
 
 export class GatewayError extends Error {}
 
+// ChatGPT 구독의 사용 한도(5시간·주간)에 걸리면 오픈클로가 cooldown·rate_limit으로 실패를 보냅니다.
+// 연결이 끊긴 것처럼 보이지 않게 따로 알려 줍니다. (남은 시간은 미니PC에서 `openclaw models status`로 확인)
+const LIMIT_ERROR = /cooldown|rate.?limit|slow down|usage limit|quota/i;
+export const LIMIT_MESSAGE = 'ChatGPT 사용 한도에 걸려 훈비스가 잠시 쉬고 있어요. 한도는 시간이 지나면 풀려요(길면 1시간쯤). 그때 다시 물어봐 주세요.';
+
 export function gatewaySettings(env = process.env) {
   const url = (env.OPENCLAW_GATEWAY_URL || 'http://127.0.0.1:18789').replace(/\/$/, '');
   return {
@@ -75,6 +80,7 @@ export async function askHunbis({settings, agentId, content, onDelta = () => {},
     throw new GatewayError('훈비스에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
   }
   if (!response.ok || !response.body) {
+    if (response.status === 429) throw new GatewayError(LIMIT_MESSAGE);
     throw new GatewayError(response.status === 401 || response.status === 403
       ? '훈비스 연결 설정을 확인해야 해요. 관리자에게 알려주세요.'
       : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
@@ -96,6 +102,8 @@ export async function askHunbis({settings, agentId, content, onDelta = () => {},
           text = full;
         }
       } else if (type === 'response.failed' || type === 'error') {
+        const reason = payload.response?.error || payload.error || {};
+        if (LIMIT_ERROR.test(`${reason.code || ''} ${reason.message || ''}`)) throw new GatewayError(LIMIT_MESSAGE);
         throw new GatewayError(text ? '답하는 중에 멈췄어요. 다시 물어봐 주세요.' : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
       }
     }

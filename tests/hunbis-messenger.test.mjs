@@ -149,6 +149,12 @@ test('a failed or busy gateway leaves a clear error and allows a retry', async (
   assert.equal(cut.lines.at(-1).type, 'error');
   assert.equal(cut.lines.at(-1).reply.text, '네', '받은 만큼은 남김');
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: ''}})).status, 400);
+  // ChatGPT 사용 한도: 연결 끊김이 아니라 한도라고 알려 줌
+  reply = () => sse([{type: 'response.failed', response: {status: 'failed', error: {code: 'MODEL_FALLBACK_SKIPPED', message: 'All models failed (1): openai/gpt-6-astra: Provider openai is in cooldown (rate_limit)'}}}, '[DONE]']);
+  const limited = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '날씨'}});
+  assert.match(limited.lines.at(-1).error, /사용 한도/);
+  reply = () => new Response('{}', {status: 429});
+  assert.match((await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '날씨'}})).lines.at(-1).error, /사용 한도/);
   t.done();
 });
 
