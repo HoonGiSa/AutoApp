@@ -241,3 +241,28 @@ test('when an admin unlinks someone\'s Google account, that Google account canno
   const own = (await owner.get(`/api/admin/account?id=${ownerId}`)).body.loginMethods[0];
   assert.equal((await owner.post('/api/admin/login-methods/delete', {userId: ownerId, id: own.id})).status, 400, '자기 마지막 방법은 못 끊음');
 });
+
+test('each account keeps its own settings and widgets on the server', async () => {
+  const env = setup();
+  const owner = await signedIn(env, OWNER);
+  await owner.post('/api/admin/invites', {email: PARTNER.email, role: 'member'});
+  const partner = await signedIn(env, PARTNER);
+  const widgets = JSON.stringify([{id: 'w1', module: 'transit', type: 'commute', settings: {tripId: 't1'}}]);
+
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-home-widgets-v1', value: widgets})).status, 200);
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-settings-v1', value: '{"theme":"dark"}'})).status, 200);
+  assert.deepEqual((await owner.get('/api/account/data')).body.values, {'haru-home-widgets-v1': widgets, 'haru-settings-v1': '{"theme":"dark"}'});
+  assert.deepEqual((await partner.get('/api/account/data')).body.values, {}, '다른 계정 값은 안 보임');
+
+  // 정해진 이름·JSON 객체·크기만 받음
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-secret', value: '{}'})).status, 400);
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-settings-v1', value: 'not json'})).status, 400);
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-settings-v1', value: '3'})).status, 400);
+  assert.equal((await owner.post('/api/account/data', {key: 'haru-settings-v1', value: `{"a":"${'x'.repeat(70000)}"}`})).status, 400);
+
+  // null이면 지움
+  await owner.post('/api/account/data', {key: 'haru-settings-v1', value: null});
+  assert.deepEqual(Object.keys((await owner.get('/api/account/data')).body.values), ['haru-home-widgets-v1']);
+
+  assert.equal((await browser(env.app).get('/api/account/data')).status, 401, '로그인 전엔 거절');
+});

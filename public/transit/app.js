@@ -1,4 +1,5 @@
 import {createTripRepository} from '/transit/storage.js';
+import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {lineColor, shortLine} from '/transit/line-colors.js';
@@ -15,11 +16,7 @@ const SIDES = ['origin', 'destination'];
 const LIVE_REFRESH_MS = 30000;
 const SEARCH_DELAY_MS = 350;
 
-const repository = createTripRepository({
-  getItem: k => localStorage.getItem(k),
-  setItem: (k, v) => localStorage.setItem(k, v),
-  removeItem: k => localStorage.removeItem(k),
-});
+const repository = createTripRepository(syncedStorage);
 
 const $ = id => document.getElementById(id);
 const state = {origin: null, destination: null};

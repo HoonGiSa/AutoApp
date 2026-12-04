@@ -1,5 +1,4 @@
-// 내가 추가한 날씨 지역 목록. 지금은 이 기기의 localStorage에 저장하고,
-// 로그인이 생기면 같은 함수 모양(list/add/remove)으로 계정별 서버 저장으로 바꿉니다.
+// 내가 추가한 날씨 지역 목록. 기기에 두고, 로그인했으면 계정별 서버에도 저장합니다 (화면이 /sync.js의 syncedStorage를 넘김).
 // 지역 하나: {id, name, address, lat, lon}
 
 const KEY = 'haru-weather-places-v1';

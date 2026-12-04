@@ -1,6 +1,7 @@
 // 설정 › 계정 정보: 이름 바꾸기, 로그인 방법(연결 끊기), 로그인된 기기(기기별·다른 기기 모두 로그아웃), 이 기기 로그아웃.
 import {getJson, postJson} from '/api.js';
 import {loadMe, toast} from '/shell.js';
+import {clearSyncedData} from '/sync.js';
 import {agoText, deviceName} from '/settings/account/devices.js';
 
 const $ = id => document.getElementById(id);
@@ -95,6 +96,7 @@ $('logout-others').onclick = async () => {
 $('logout').onclick = async () => {
   if (!confirm('이 기기에서 로그아웃할까요?')) return;
   try {
+    await clearSyncedData(); // 못 보낸 값을 보내고, 이 기기에 남은 내 설정·위젯·저장한 길을 지움
     await postJson('/api/auth/logout');
     sessionStorage.clear();
     location.replace('/login/');

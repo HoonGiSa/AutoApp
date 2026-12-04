@@ -2,6 +2,7 @@
 // 현재 위치는 소수 둘째 자리(약 1km)까지만 서버로 보내고, 서버는 기상청에 격자 번호(약 5km)만 보냅니다.
 
 import {createPlaceStore} from '/weather/my-places.js';
+import {syncedStorage} from '/sync.js';
 
 const API = '/api/weather';
 // 날씨 화면에서 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
@@ -62,7 +63,7 @@ async function lastPlace() {
     const permission = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
     if (permission?.state === 'granted') return {current: true};
   }
-  const places = await createPlaceStore(localStorage).list().catch(() => []);
+  const places = await createPlaceStore(syncedStorage).list().catch(() => []);
   const found = places.find(p => p.id === saved?.id) || places[0];
   return found ? {name: found.name, lat: found.lat, lon: found.lon} : {region: 'seoul-jung'};
 }

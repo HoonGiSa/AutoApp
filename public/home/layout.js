@@ -1,6 +1,5 @@
 // 홈 화면에 올린 위젯 목록(순서·설정)을 보관합니다.
-// 지금은 이 기기의 localStorage에 저장합니다. 로그인과 서버 DB가 생기면
-// 같은 함수 모양(list/add/update/remove/move)으로 사용자별 서버 저장으로 바꿉니다.
+// 이 기기에 저장하고, 로그인했으면 계정별 서버에도 저장합니다 (home.js가 /sync.js의 syncedStorage를 넘김).
 
 const KEY = 'haru-home-widgets-v1';
 const ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;

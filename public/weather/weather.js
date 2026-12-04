@@ -3,11 +3,12 @@
 import {toast} from '/shell.js';
 import {LAST_PLACE_KEY, loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
+import {syncedStorage} from '/sync.js';
 import {currentBlock, el, factsLine} from '/weather/weather-view.js';
 import {dailyList, hourlyChart, infoTiles} from '/weather/weather-charts.js';
 
 const $ = id => document.getElementById(id);
-const store = createPlaceStore(localStorage);
+const store = createPlaceStore(syncedStorage);
 const SELECTED_KEY = LAST_PLACE_KEY; // 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
 
 let places = [];

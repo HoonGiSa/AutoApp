@@ -1,5 +1,6 @@
-// 앱 설정(테마·분위기·날씨 효과·알림)을 보관합니다. 지금은 기기별 localStorage에 저장합니다.
-// 로그인이 생기면 계정별 서버 저장으로 바꿉니다. 테마·분위기·효과 적용은 /theme.js가 맡습니다.
+// 앱 설정(테마·분위기·날씨 효과·알림)을 보관합니다. 기기(localStorage)에 두고, 로그인했으면 계정별 서버에도 저장합니다 (/sync.js).
+// 테마·분위기·효과 적용은 /theme.js가 맡습니다.
+import {syncedStorage} from './sync.js'; // 상대 경로: 테스트(Node)에서도 불러오도록
 
 const KEY = 'haru-settings-v1';
 export const THEMES = ['light', 'dark', 'system'];
@@ -28,7 +29,7 @@ function readSeasons(saved) {
     [name, validRange(saved?.[name]) ? {from: saved[name].from, to: saved[name].to} : {...range}]));
 }
 
-export function readSettings(storage = localStorage) {
+export function readSettings(storage = syncedStorage) {
   try {
     const saved = JSON.parse(storage.getItem(KEY) || '{}');
     const seasons = readSeasons(saved.seasons);
@@ -48,7 +49,7 @@ export function readSettings(storage = localStorage) {
   }
 }
 
-export function saveSettings(changes, storage = localStorage) {
+export function saveSettings(changes, storage = syncedStorage) {
   const current = readSettings(storage);
   const next = {...current, ...changes, seasons: {...current.seasons, ...changes.seasons}};
   if (next.seasonsDefault === true) next.seasons = readSeasons(); // 기본값을 쓰는 동안은 기간을 바꿀 수 없음

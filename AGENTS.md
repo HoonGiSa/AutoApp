@@ -23,6 +23,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
                         쿠키·주소 이동 응답(reply)
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
+  user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
 data/                   (git 제외) 미니PC의 DB 파일 haru.db와 backups/ (14일치)
@@ -36,6 +37,7 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
   effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
   settings.js           설정 저장 (테마·분위기·고정 톤·효과·계절 기간·알림)
+  sync.js               계정별 서버 저장: syncedStorage(기기에 쓰고 서버로 보냄), 화면 열 때 서버 값 받기, 로그아웃 때 기기 값 지우기
   index.html            홈 화면 HTML (주소 / 라서 여기 있음)
   manifest.webmanifest  PWA 앱 정보 (홈 화면에 추가 → 전체 화면 앱처럼 열림)
   icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512)
@@ -100,6 +102,13 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 세션: 쿠키 `haru_session`(HttpOnly·SameSite=Lax·HTTPS면 Secure), DB에는 SHA-256 해시만, 마지막 사용 후 90일.
 - 로컬에서 실제 구글 로그인은 `http://localhost:4317`로 접속해야 합니다 (구글 콘솔에 등록된 주소. 127.0.0.1은 안 됨).
 
+## 계정별 저장 (설정·위젯·저장한 길·날씨 지역)
+- 화면은 기기의 localStorage에서 바로 읽고, 바꿀 때는 `/sync.js`의 `syncedStorage`로 씁니다 → 기기에 저장 + 서버(`/api/account/data`)로 보냄.
+- 화면을 열 때·앱으로 돌아올 때 서버 값을 받아, 다른 기기에서 바뀐 값이 있으면 기기에 넣고 화면을 한 번 새로 엽니다. 아직 못 보낸 이 기기 변경은 덮지 않습니다.
+- 이 기기에 다른 계정 값이 남아 있으면 지우고 받습니다. 로그인 전에 쓰던 값은 처음 로그인한 계정으로 옮깁니다. 로그아웃하면 기기 값을 지웁니다.
+- 새 항목을 계정별로 저장하려면 이름을 `public/sync.js`의 `SYNCED_KEYS`와 `core/user-data.mjs`의 `USER_DATA_KEYS`에 함께 넣습니다 (`tests/sync.test.mjs`가 검사).
+  값은 JSON 객체·배열, 60KB까지. 세부 형식은 그 화면의 저장 코드가 검사합니다. 기기마다 달라야 하는 값(마지막으로 본 지역, 날씨 캐시)은 넣지 않습니다.
+
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`(로그인했으면 쓸 수 있는 기능만)
 - 모듈: `/api/<모듈 id>/<경로>`. 모듈의 `routes` 배열에 `{method, path, handle}`로 등록합니다.
@@ -113,7 +122,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 화면: `public/<id>/widgets.js`가 `export const widgets = {<type>: {options?, render}}`를 내보냅니다.
   - `options()`(선택): 추가할 때 고를 설정 `{choices: [{label, detail, settings}], empty}`
   - `render(frame, settings)`: `frame.body`에 그리고 정리 함수를 돌려줍니다. `frame.setTitle/setLink/onRefresh`를 쓸 수 있습니다.
-- 배치(순서·설정)는 지금은 기기별 localStorage(`haru-home-widgets-v1`)에 저장합니다. 로그인이 생기면 사용자별 서버 저장으로 바꿉니다.
+- 배치(순서·설정)는 `haru-home-widgets-v1`에 저장합니다. 기기(localStorage)에 두고 로그인했으면 계정별 서버에도 저장합니다 (아래 '계정별 저장').
 - 위젯은 자주 그려지므로 외부 API 호출을 아낍니다 (경로 검색은 열 때·새로고침 때만, 실시간 정보만 30초 갱신).
 
 ## 새 모듈 추가 순서

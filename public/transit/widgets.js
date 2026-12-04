@@ -4,6 +4,7 @@
 //   render(frame, settings) : frame.body에 내용을 그리고, 멈출 때 부를 정리 함수를 돌려줍니다.
 //     frame = {body, setTitle(text), setLink(href), onRefresh(fn)}
 import {createTripRepository} from '/transit/storage.js';
+import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {shortLine} from '/transit/line-colors.js';
@@ -16,11 +17,7 @@ loadStyle('/transit/transit.css');
 const API = '/api/transit';
 const LIVE_REFRESH_MS = 30000;
 
-const trips = () => createTripRepository({
-  getItem: k => localStorage.getItem(k),
-  setItem: (k, v) => localStorage.setItem(k, v),
-  removeItem: k => localStorage.removeItem(k),
-});
+const trips = () => createTripRepository(syncedStorage);
 
 async function get(path) {
   const response = await fetch(path);

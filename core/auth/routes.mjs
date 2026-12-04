@@ -1,5 +1,6 @@
 import {createAccountStore, cleanEmail, NAME_MAX, ROLES, STATUSES} from '../account-store.mjs';
 import {ApiError} from '../errors.mjs';
+import {userDataRoutes} from '../user-data.mjs';
 import {redirect, withCookies} from '../reply.mjs';
 import {defaultFeatures, HUNBIS} from './access.mjs';
 import {exchangeCode, LoginError, loginUrl, newLoginAttempt} from './google.mjs';
@@ -203,6 +204,9 @@ export function createAuth({db, env = process.env, moduleIds = [], post}) {
       store.audit({userId: account.id, action: 'admin.invite.remove', detail: {email: cleanEmail(body.email)}});
       return {invites: store.listInvites()};
     }},
+
+    // 계정별 저장 (설정·홈 위젯·저장한 길·날씨 지역): core/user-data.mjs
+    ...userDataRoutes(db),
   ];
 
   // core: 로그인 기능의 경로 표시. 로그인이 꺼져 있으면 public이 아닌 경로는 '설정 필요'로 거절합니다 (app.mjs).

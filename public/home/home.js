@@ -3,9 +3,10 @@
 // 그리는 코드는 각 모듈의 /<모듈 id>/widgets.js에 있습니다.
 import {loadModules, ICONS, moduleIcon, hueFor, toast} from '/shell.js';
 import {createLayoutRepository} from '/home/layout.js';
+import {syncedStorage} from '/sync.js';
 
 const $ = id => document.getElementById(id);
-const layout = createLayoutRepository(localStorage);
+const layout = createLayoutRepository(syncedStorage);
 const SAFE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 let editing = false;

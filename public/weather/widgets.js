@@ -2,6 +2,7 @@
 import {loadStyle} from '/shell.js';
 import {loadWeather, shareMood} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
+import {syncedStorage} from '/sync.js';
 import {currentBlock, el, factsLine, hourlyStrip} from '/weather/weather-view.js';
 
 // 홈 화면에서도 날씨 위젯 모양이 나오도록 이 기능의 CSS를 불러옵니다.
@@ -13,7 +14,7 @@ const today = {
   // 고를 지역: 현재 위치 + 날씨 화면에서 추가한 '내 지역'. 지역 좌표를 위젯 설정에 복사해 두므로,
   // 나중에 내 지역에서 지워도 위젯은 계속 그 지역 날씨를 보여줍니다.
   async options() {
-    const places = await createPlaceStore(localStorage).list();
+    const places = await createPlaceStore(syncedStorage).list();
     return {
       choices: [
         {label: '현재 위치', detail: '휴대폰 위치를 써요 (처음에 권한을 물어봐요)', settings: {current: true}},
