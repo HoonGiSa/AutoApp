@@ -12,12 +12,12 @@ AI 비서 "훈비스"(오픈클로 + 텔레그램, 별도 프로젝트)는 AutoA
   `modules/index.mjs` 목록에 한 줄을 추가하거나 빼서 기능을 켜고 끕니다. 메인 화면은 `/api/modules`로 목록을 자동으로 받습니다.
 - **정확한 계산은 코드가, 대화는 AI가**: 경로 정렬·합계·파일 생성 같은 일은 AutoApp 코드가 맡습니다.
 - **권한은 AutoApp이 검사**: 훈비스가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다. (로그인·권한은 아직 미구현)
-- **비밀값 보호**: API 키는 환경변수(`.env`, Vercel 환경변수)에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
+- **비밀값 보호**: API 키는 미니PC의 `.env`에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
 - **외부 패키지 없음**: Node.js 24 내장 기능만 씁니다. 추가가 꼭 필요하면 사용자와 먼저 상의합니다.
 
 ## 구조
 ```
-server.mjs              진입점 (로컬: npm start / Vercel: 기본 내보내기)
+server.mjs              진입점 (npm start, 운영은 미니PC)
 core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
@@ -39,7 +39,6 @@ public/settings/        설정 화면 + settings.css (도움말 버튼, 분위�
 public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
                         로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
-api/                    Vercel 함수 진입점. API 경로 하나당 파일 하나 (server.mjs를 다시 내보냄)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
 scripts/update-minipc.mjs  노트북에서 미니PC 서버 갱신 (ssh로 아래 파일 실행)
@@ -73,7 +72,6 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`
 - 모듈: `/api/<모듈 id>/<경로>`. 모듈의 `routes` 배열에 `{method, path, handle}`로 등록합니다.
-- 새 경로를 만들면 Vercel용 `api/<모듈 id>/<경로>.js`도 추가합니다 (Vercel을 쓰는 동안).
 - `handle({url, body})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
 
 ## 홈 위젯 규칙
@@ -93,9 +91,8 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
    (viewport-fit=cover, theme-color, PWA 태그 7줄 — `tests/pwa.test.mjs`가 검사). 그 뒤 `/theme.js`, `/style.css`, `/<id>/<id>.css`를 불러오고, 스크립트는 절대 경로로 불러옵니다.
    화면에 `<main class="page">`, `<p id="toast" class="toast">`, `<nav id="tabbar" class="tabbar">`를 두고 `shell.js`를 import하면 탭·로고가 붙습니다.
 4. 홈 위젯이 있으면 `public/<id>/widgets.js` 작성 (맨 위에서 `loadStyle('/<id>/<id>.css')`)
-5. `api/<id>/<경로>.js` 추가
-6. `modules/<id>/*.test.mjs` 테스트 작성, `npm test`와 `npm run check` 통과 확인
-7. `docs/개발기록.md`에 기록
+5. `modules/<id>/*.test.mjs` 테스트 작성, `npm test`와 `npm run check` 통과 확인
+6. `docs/개발기록.md`에 기록
 
 ## 확인 명령
 - `npm test` : 전체 테스트 (`**/*.test.mjs`)

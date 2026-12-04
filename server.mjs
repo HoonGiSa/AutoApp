@@ -4,8 +4,8 @@ import {createApp} from './core/app.mjs';
 import {createModules} from './modules/index.mjs';
 
 // 하루(AutoApp) 진입점입니다.
-// - 로컬·미니PC: `npm start`로 실행하면 HOST:PORT(기본 127.0.0.1:4317)에서 서버를 엽니다.
-// - Vercel: api/ 폴더의 파일들이 이 파일의 기본 내보내기(요청 처리 함수)를 사용합니다.
+// `npm start`로 실행하면 HOST:PORT(기본 127.0.0.1:4317)에서 서버를 엽니다 (운영: 미니PC).
+// 기본 내보내기(요청 처리 함수)와 api는 테스트·진단 도구가 서버를 띄우지 않고 씁니다.
 
 const app = createApp({modules: createModules()});
 
@@ -20,6 +20,6 @@ export function startServer() {
   });
 }
 
-if (!process.env.VERCEL && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer();
 }

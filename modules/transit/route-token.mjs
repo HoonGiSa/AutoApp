@@ -2,7 +2,7 @@ import {createHmac, timingSafeEqual} from 'node:crypto';
 import {deflateRawSync, inflateRawSync} from 'node:zlib';
 
 // 경로의 교통 구간 정보를 서명된 토큰으로 만듭니다.
-// 서버 인스턴스가 여러 개여도(Vercel) DB 없이 실시간 조회를 이어갈 수 있습니다.
+// 서버를 재시작해도 DB 없이 실시간 조회를 이어갈 수 있습니다.
 // 토큰에는 역·정류장·노선 정보만 담고 API 키나 검색한 상세주소는 담지 않습니다.
 
 const VERSION = 1;

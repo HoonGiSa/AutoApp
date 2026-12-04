@@ -3,7 +3,6 @@ import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
 import {searchPlaces} from '../../core/places.mjs';
 import {arrivalTargets, createArrivalService} from './arrivals.mjs';
-import {validateBrowserPaths} from './browser-paths.mjs';
 import {odsayError} from './odsay-errors.mjs';
 import {createRouteTokens} from './route-token.mjs';
 import {summarizeRoutes} from './routes.mjs';
@@ -42,12 +41,11 @@ export function createTransitModule({env = process.env, fetchJson}) {
   async function status() {
     return {
       kakao: Boolean(env.KAKAO_REST_API_KEY),
-      odsay: Boolean(env.ODSAY_WEB_API_KEY || env.ODSAY_API_KEY),
+      odsay: Boolean(env.ODSAY_API_KEY),
     };
   }
 
   async function preset() {
-    if (env.VERCEL) return EMPTY_PRESET;
     try {
       return JSON.parse(await readFile(LOCAL_SETTINGS, 'utf8'));
     } catch {
@@ -61,16 +59,7 @@ export function createTransitModule({env = process.env, fetchJson}) {
     return {places: await searchPlaces({query: url.searchParams.get('q'), kind, env, fetchJson})};
   }
 
-  // 브라우저가 경로를 직접 검색할 때 쓸 설정입니다. 서버 키는 절대 내보내지 않습니다.
-  async function routeConfig() {
-    const webKey = env.ODSAY_WEB_API_KEY?.trim();
-    if (webKey && webKey === env.ODSAY_API_KEY?.trim()) {
-      throw new ApiError(503, '웹 키와 서버 키가 같게 설정돼 있습니다. 별도로 발급된 URI용 키를 설정하세요.');
-    }
-    return webKey ? {mode: 'web', webKey} : {mode: 'server'};
-  }
-
-  // 서버가 ODsay를 직접 호출하는 방식입니다 (웹 키가 없을 때).
+  // 서버가 ODsay 서버 키(IP 인증)로 경로를 검색합니다.
   async function searchRoutes({url}) {
     const params = {
       SX: coordinate(url.searchParams.get('sx'), -180, 180),
@@ -88,18 +77,6 @@ export function createTransitModule({env = process.env, fetchJson}) {
       throw new ApiError(502, failure.message);
     }
     return routeResult(data.result?.path || []);
-  }
-
-  // 브라우저가 ODsay에서 받은 경로를 검증·정리한 뒤 토큰을 발급합니다 (웹 키 방식).
-  async function registerBrowserRoutes({body}) {
-    if (!env.ODSAY_WEB_API_KEY?.trim()) throw new ApiError(503, '웹 경로 검색 설정이 필요합니다.');
-    let paths;
-    try {
-      paths = validateBrowserPaths(body);
-    } catch {
-      throw new ApiError(400, '경로 응답이 올바르지 않거나 허용 크기를 초과했습니다.');
-    }
-    return routeResult(paths);
   }
 
   async function liveArrivals({url}) {
@@ -128,9 +105,7 @@ export function createTransitModule({env = process.env, fetchJson}) {
       {method: 'GET', path: 'status', handle: status},
       {method: 'GET', path: 'preset', handle: preset},
       {method: 'GET', path: 'places', handle: places},
-      {method: 'GET', path: 'route-config', handle: routeConfig},
       {method: 'GET', path: 'routes', handle: searchRoutes},
-      {method: 'POST', path: 'routes', handle: registerBrowserRoutes},
       {method: 'GET', path: 'arrivals', handle: liveArrivals},
     ],
   };

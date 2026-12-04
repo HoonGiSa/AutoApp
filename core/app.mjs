@@ -29,8 +29,7 @@ const BASE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-// vercel.json의 Content-Security-Policy와 같은 값을 유지합니다.
-const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.odsay.com; frame-ancestors 'none'";
+const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 
 export function createApp({modules, env = process.env}) {
   const routes = new Map();
@@ -73,7 +72,6 @@ export function createApp({modules, env = process.env}) {
   }
 
   function isAllowedHost(host) {
-    if (env.VERCEL) return true;
     const port = Number(env.PORT || DEFAULT_PORT);
     const allowed = env.ALLOWED_HOSTS
       ? env.ALLOWED_HOSTS.split(',').map(h => h.trim()).filter(Boolean)
@@ -116,21 +114,14 @@ async function readJsonBody(req) {
   const tooLarge = new ApiError(413, '요청 데이터가 너무 큽니다.');
   if (Number(req.headers['content-length']) > BODY_LIMIT) throw tooLarge;
 
-  let raw;
-  if (req.body !== undefined) {
-    // Vercel은 본문을 미리 읽어 req.body에 넣어 줍니다.
-    raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-    if (Buffer.byteLength(raw) > BODY_LIMIT) throw tooLarge;
-  } else {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += Buffer.byteLength(chunk);
-      if (size > BODY_LIMIT) throw tooLarge;
-      chunks.push(Buffer.from(chunk));
-    }
-    raw = Buffer.concat(chunks).toString();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += Buffer.byteLength(chunk);
+    if (size > BODY_LIMIT) throw tooLarge;
+    chunks.push(Buffer.from(chunk));
   }
+  const raw = Buffer.concat(chunks).toString();
   try {
     return JSON.parse(raw);
   } catch {

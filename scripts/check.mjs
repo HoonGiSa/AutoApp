@@ -1,4 +1,4 @@
-// 모든 JavaScript 파일의 문법을 검사합니다 (npm run check, Vercel 빌드 단계).
+// 모든 JavaScript 파일의 문법을 검사합니다 (npm run check).
 import {spawnSync} from 'node:child_process';
 import {readdirSync} from 'node:fs';
 import {join} from 'node:path';

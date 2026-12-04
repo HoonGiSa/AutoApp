@@ -32,16 +32,13 @@ function withEnv(values, fn) {
   };
 }
 
-test('Vercel entry points return JSON without listening or depending on local Host', withEnv({VERCEL: '1'}, async () => {
-  const entries = ['status', 'modules', 'transit/status', 'transit/preset', 'transit/places', 'transit/route-config', 'transit/routes', 'transit/arrivals',
-    'weather/status', 'weather/regions', 'weather/now', 'weather/places'];
-  for (const name of entries) {
-    assert.equal(typeof (await import(`../api/${name}.js`)).default, 'function', name);
-  }
+test('allowed Host gets JSON APIs and screens, unknown paths stay hidden', withEnv({ALLOWED_HOSTS: 'autoapp.example'}, async () => {
   const status = await request('/api/transit/status');
   assert.equal(status.status, 200);
   assert.equal(typeof JSON.parse(status.body).kakao, 'boolean');
-  assert.deepEqual(JSON.parse((await request('/api/transit/preset')).body), {name: '출근', origin: '', destination: ''});
+  // 브라우저가 ODsay를 직접 부르던 경로(옛 Vercel 우회)는 없앴습니다.
+  assert.equal((await request('/api/transit/route-config')).status, 404);
+  assert.equal((await request('/api/transit/routes', {method: 'POST'})).status, 405);
   assert.equal((await request('/api/status', {method: 'POST'})).status, 405);
   assert.equal((await request('/api/transit/places', {method: 'POST'})).status, 405);
   assert.equal((await request('/api/transit/places?q=')).status, 400);
@@ -62,7 +59,7 @@ test('Vercel entry points return JSON without listening or depending on local Ho
   assert.equal(font.headers['Content-Type'], 'font/woff2');
 }));
 
-test('module registry drives the home screen list', withEnv({VERCEL: '1'}, async () => {
+test('module registry drives the home screen list', withEnv({ALLOWED_HOSTS: 'autoapp.example'}, async () => {
   const {modules} = JSON.parse((await request('/api/modules')).body);
   assert.deepEqual(modules.map(m => m.id), ['transit', 'weather']);
   assert.equal(modules[1].hue, 'butter');
@@ -75,7 +72,7 @@ test('module registry drives the home screen list', withEnv({VERCEL: '1'}, async
   assert.deepEqual(modules[0].widgets.map(w => w.type), ['commute', 'shortcuts']);
 }));
 
-test('local execution rejects other Hosts unless allowed', withEnv({VERCEL: undefined, PORT: undefined, ALLOWED_HOSTS: undefined}, async () => {
+test('local execution rejects other Hosts unless allowed', withEnv({PORT: undefined, ALLOWED_HOSTS: undefined}, async () => {
   assert.equal((await request('/api/status')).status, 403);
   assert.equal((await request('/', {host: '127.0.0.1:4317'})).status, 200);
   process.env.ALLOWED_HOSTS = 'minipc.example:4317, 127.0.0.1:4317';
