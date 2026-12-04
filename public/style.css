@@ -447,10 +447,14 @@ button.row-plain:active { background: var(--fill); }
 
 /* 여러 개 중 하나 고르기 (예: 라이트 | 다크 | 기기 설정) */
 .segmented { display: flex; flex: 1; padding: 2px; border-radius: 9px; background: var(--fill); }
-.segmented label { flex: 1; }
+.segmented label { flex: 1; display: flex; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented span {
-  display: block;
+  /* 칸이 옆 버튼 높이만큼 늘어나도 글자와 선택 표시가 가운데에 오도록 */
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 7px 0;
   border-radius: 7px;
   font-size: 14px;

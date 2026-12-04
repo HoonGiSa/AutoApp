@@ -87,7 +87,7 @@ const commute = {
       const trip = await trips().get(settings.tripId).catch(() => null);
       if (stopped) return;
       if (!trip) {
-        frame.setTitle('경로');
+        frame.setTitle('저장경로');
         frame.body.replaceChildren(el('p', 'widget-empty', '저장한 길이 삭제됐어요. 편집에서 이 위젯을 지워 주세요.'));
         return;
       }
