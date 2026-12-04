@@ -5,7 +5,8 @@ AI 코딩 도구(Codex, Claude Code 등)가 이 저장소에서 작업할 때 �
 
 ## 프로젝트 한 줄 요약
 **하루**는 일상 기능을 모은 개인 생활 자동화 서비스입니다 (저장소·배포 이름은 아직 AutoApp). 사용자는 웹 화면(아이폰)으로 쓰고,
-AI 비서 "훈비스"(오픈클로 + GPT, 미니PC에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다. 하루 메신저·시리 연결은 준비 중.
+AI 비서 "훈비스"(오픈클로 + GPT, 미니PC에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다.
+사용자는 하단 '훈비스' 탭(하루 메신저, 훈비스 권한 계정만)에서 대화합니다. 시리 연결은 준비 중.
 
 ## 설계 원칙
 - **기능은 모듈 단위**: `modules/<id>/index.mjs`가 API를 정의하고, `public/<id>/`가 화면입니다.
@@ -24,15 +25,18 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
   hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
+  hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
+  hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
+  messenger-store.mjs   대화 글·첨부 정보 SQL (chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
-data/                   (git 제외) 미니PC의 DB 파일 haru.db와 backups/ (14일치)
+data/                   (git 제외) 미니PC의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
   style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
-  shell.js              앱 틀: 하단 탭(홈·기능·설정·관리자), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
+  shell.js              앱 틀: 하단 탭(홈·기능·훈비스·설정·관리자 — 훈비스는 훈비스 권한 계정, 관리자는 관리자만), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
                         시트 끌어내려 닫기, 좌우로 밀어 탭 넘기기,
                         맨 위 바탕색 고정 띠(.top-edge — 없으면 아이폰 홈 화면 앱에서 상태 표시줄 경계가 뿌옇게 번짐, 지우지 말 것)
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
@@ -54,6 +58,8 @@ public/admin/           관리자 화면 + admin.css (계정 목록·검색·역
 public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
 public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
 public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 로그인 화면으로)
+public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 1:1 대화방, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
+                        오른쪽 위: 돋보기(대화 검색, 이전 대화까지 불러와 칠해 보여줌), 서랍(주고받은 사진·파일·링크), 톱니바퀴(글자 크기, 이 기기에만 저장)
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
@@ -114,6 +120,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`(로그인했으면 쓸 수 있는 기능만)
 - 모듈: `/api/<모듈 id>/<경로>`. 모듈의 `routes` 배열에 `{method, path, handle}`로 등록합니다.
+- 공통 경로는 `rawBody`(본문을 직접 읽음, 파일 올리기)·`ownResponse`(res에 직접 씀, 파일 보내기·흘려보내기)를 쓸 수 있습니다.
 - `handle({url, body, account})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
   `account`는 로그인한 계정(로그인이 꺼져 있으면 null).
 - 권한: 경로에 `access`를 적습니다. 기본은 `'feature:<모듈 id>'`(그 기능 권한이 있는 사람, 관리자는 전부). 그 밖에 `'public'`·`'user'`·`'admin'`.
@@ -126,8 +133,13 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 인증은 계정별 기기 토큰(`haru_...`, scopes `hunbis`, DB엔 해시만). 관리자가 훈비스를 끄면 즉시 막힙니다.
 - 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 계정이나 권한이 바뀌면 미니PC에서 `npm run hunbis:sync`.
 - 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니PC를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
+- 하루 메신저(훈비스 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user `haru-messenger`로 대화 이어짐)에 묻고
+  답을 한 줄씩(NDJSON) 화면에 흘려보내며 DB에 저장합니다. 오픈클로는 요청 연결이 끊기면 답을 멈추므로 하루 서버가 끝까지 받습니다(화면을 닫아도 저장).
+  게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
+  첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
+  도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.

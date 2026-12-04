@@ -1,0 +1,679 @@
+// 훈비스 탭: AI 비서 훈비스와 1:1 대화 (카카오톡식). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
+// - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 대화를 더 불러옵니다.
+// - 보내면 답이 오는 대로 조금씩 그립니다. 화면을 닫아도 답은 서버가 받아 저장하고, 다시 열면 보입니다.
+// - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
+import {toast} from '/shell.js';
+import {renderMarkdown} from '/hunbis/markdown.js';
+
+const log = document.getElementById('log');
+const statusLine = document.getElementById('status');
+const form = document.getElementById('composer');
+const input = document.getElementById('input');
+const sendButton = document.getElementById('send');
+const tray = document.getElementById('tray');
+const sheet = document.getElementById('attach-sheet');
+const photoInput = document.getElementById('photo-input');
+const fileInput = document.getElementById('file-input');
+
+const MAX_FILES = 8;
+const PHOTO_EDGE = 2048; // 사진 긴 변 최대 px (보내기 전에 줄임)
+const FILE_TYPES = {pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json'};
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
+const GROUP_MS = 60 * 1000; // 같은 사람이 1분 안에 이어 보낸 글은 한 무리 (프로필·이름은 처음만, 시간은 마지막만)
+const POLL_MS = 3000;
+
+const state = {
+  messages: [], // 시간순 [{id, role, text, status, createdAt, files}]
+  hasMore: false,
+  loadingOlder: false,
+  streaming: false, // 이 화면에서 보내고 답을 받는 중
+  attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
+};
+
+const goLogin = () => location.replace(`/login/?${new URLSearchParams({next: location.pathname})}`);
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (response.status === 401) goLogin();
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const error = new Error(data.error || '요청을 처리하지 못했어요.');
+    error.status = response.status;
+    throw error;
+  }
+  return response;
+}
+
+// ── 그리기 ─────────────────────────
+const timeText = ms => new Intl.DateTimeFormat('ko-KR', {hour: 'numeric', minute: '2-digit'}).format(ms);
+const dayText = ms => new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'}).format(ms);
+const dayKey = ms => new Date(ms).toDateString();
+const sizeText = bytes => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))}KB` : `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+const isImage = mime => IMAGE_TYPES.includes(mime);
+const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+
+function el(tag, className, html) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (html !== undefined) node.innerHTML = html;
+  return node;
+}
+
+function avatar() {
+  const node = el('span', 'chat-avatar');
+  node.textContent = '훈';
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+// 말풍선 안 내용: 훈비스는 글 꾸미기(굵게·링크·목록), 내 글은 그대로
+function fillBubble(bubble, message) {
+  if (message.role === 'assistant' && message.status === 'pending' && !message.text) {
+    bubble.innerHTML = '<span class="typing-dots" aria-label="답을 쓰는 중"><i></i><i></i><i></i></span>';
+    return;
+  }
+  if (message.role === 'assistant') bubble.innerHTML = renderMarkdown(message.text);
+  else bubble.textContent = message.text;
+  if (message.status === 'error') {
+    const note = el('div', 'bubble-error');
+    note.textContent = message.text ? '답이 중간에 끊겼어요.' : '답을 받지 못했어요. 다시 보내 주세요.';
+    bubble.append(note);
+  }
+}
+
+function attachmentItems(message) {
+  const items = [];
+  const photos = message.files.filter(f => isImage(f.mime));
+  if (photos.length) {
+    const grid = el('div', `msg-photos${photos.length === 1 ? ' single' : ''}`);
+    grid.style.setProperty('--cols', String(Math.min(3, photos.length)));
+    for (const photo of photos) {
+      const link = el('a');
+      link.href = photo.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const img = el('img');
+      img.src = photo.url;
+      img.alt = photo.name;
+      img.loading = 'lazy';
+      img.addEventListener('load', () => keepBottomIfNear());
+      link.append(img);
+      grid.append(link);
+    }
+    items.push(grid);
+  }
+  for (const file of message.files.filter(f => !isImage(f.mime))) {
+    const card = el('a', 'msg-file', `${FILE_ICON}<span><strong></strong><small></small></span>`);
+    card.href = file.url;
+    card.querySelector('strong').textContent = file.name;
+    card.querySelector('small').textContent = sizeText(file.size);
+    items.push(card);
+  }
+  return items;
+}
+
+const bubbles = new Map(); // 글 id → 말풍선 (답이 오는 동안 그 말풍선만 고침)
+
+function renderMessage(message, {first, last}) {
+  const row = el('div', `msg ${message.role === 'user' ? 'me' : 'them'}${first ? ' first' : ''}`);
+  const main = el('div', 'msg-main');
+  if (message.role === 'assistant') {
+    row.append(first ? avatar() : el('span', 'msg-spacer'));
+    if (first) {
+      const name = el('div', 'msg-name');
+      name.textContent = '훈비스';
+      main.append(name);
+    }
+  }
+  const items = attachmentItems(message);
+  if (message.text || message.role === 'assistant' || !items.length) {
+    const bubble = el('div', 'bubble');
+    fillBubble(bubble, message);
+    bubbles.set(message.id, bubble);
+    items.push(bubble);
+  }
+  if (first) items[0].classList.add('tail');
+  items.forEach((item, index) => {
+    const line = el('div', 'msg-row');
+    line.append(item);
+    if (last && index === items.length - 1 && message.status !== 'pending') {
+      const time = el('time');
+      time.dateTime = new Date(message.createdAt).toISOString();
+      time.textContent = timeText(message.createdAt);
+      line.append(time);
+    }
+    main.append(line);
+  });
+  row.append(main);
+  return row;
+}
+
+function render() {
+  bubbles.clear();
+  const nodes = [];
+  if (state.hasMore) {
+    const more = el('button', 'pill-button chat-more');
+    more.type = 'button';
+    more.textContent = state.loadingOlder ? '불러오는 중…' : '이전 대화 더 보기';
+    more.addEventListener('click', loadOlder);
+    nodes.push(more);
+  }
+  const list = state.messages.length ? state.messages : [{
+    id: 'hello', role: 'assistant', status: 'done', createdAt: Date.now(), files: [],
+    text: '안녕하세요, **훈비스**예요. 대중교통·날씨처럼 하루에 있는 기능은 하루에서 바로 찾아 드리고, 그 밖의 궁금한 건 웹에서 찾아 알려 드려요. 사진이나 파일을 보내도 돼요.',
+  }];
+  list.forEach((message, index) => {
+    const before = list[index - 1];
+    const after = list[index + 1];
+    if (!before || dayKey(before.createdAt) !== dayKey(message.createdAt)) {
+      const sep = el('div', 'day-sep');
+      const label = el('span');
+      label.textContent = dayText(message.createdAt);
+      sep.append(label);
+      nodes.push(sep);
+    }
+    const sameGroup = (a, b) => a && b && a.role === b.role && dayKey(a.createdAt) === dayKey(b.createdAt)
+      && Math.floor(a.createdAt / GROUP_MS) === Math.floor(b.createdAt / GROUP_MS);
+    nodes.push(renderMessage(message, {first: !sameGroup(before, message), last: !sameGroup(message, after)}));
+  });
+  log.replaceChildren(...nodes);
+  highlightSearch();
+}
+
+const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+const toBottom = () => { log.scrollTop = log.scrollHeight; };
+let stickToBottom = true;
+log.addEventListener('scroll', () => {
+  stickToBottom = nearBottom();
+  if (log.scrollTop < 60) loadOlder();
+}, {passive: true});
+function keepBottomIfNear() { if (stickToBottom) toBottom(); }
+
+// ── 대화 불러오기 ─────────────────────────
+async function loadLatest() {
+  const data = await (await api('/api/hunbis/messages')).json();
+  // 이미 더 이전 대화를 불러왔으면 그 부분은 둡니다.
+  const first = data.messages[0]?.createdAt;
+  const older = first ? state.messages.filter(m => m.createdAt < first) : [];
+  state.messages = [...older, ...data.messages];
+  if (!older.length) state.hasMore = data.hasMore;
+}
+
+async function loadOlder() {
+  if (!state.hasMore || state.loadingOlder || !state.messages.length) return;
+  state.loadingOlder = true;
+  try {
+    const data = await (await api(`/api/hunbis/messages?before=${state.messages[0].createdAt}`)).json();
+    const height = log.scrollHeight;
+    state.messages = [...data.messages, ...state.messages];
+    state.hasMore = data.hasMore;
+    state.loadingOlder = false;
+    render();
+    log.scrollTop += log.scrollHeight - height; // 보던 자리 유지
+  } catch (error) {
+    state.loadingOlder = false;
+    toast(error.message);
+  }
+}
+
+// 다른 기기에서 보냈거나 화면을 닫았다 연 경우 '답하는 중'인 글이 있으면 답이 올 때까지 가끔 확인합니다.
+let pollTimer;
+function pollWhilePending() {
+  clearTimeout(pollTimer);
+  if (state.streaming || !state.messages.some(m => m.status === 'pending')) return;
+  pollTimer = setTimeout(async () => {
+    if (document.visibilityState === 'visible' && !state.streaming) {
+      try {
+        const wasNear = nearBottom();
+        await loadLatest();
+        render();
+        if (wasNear) toBottom();
+      } catch { /* 다음에 다시 */ }
+    }
+    pollWhilePending();
+  }, POLL_MS);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || state.streaming) return;
+  loadLatest().then(() => { const wasNear = nearBottom(); render(); if (wasNear) toBottom(); pollWhilePending(); }).catch(() => {});
+});
+
+// ── 첨부 ─────────────────────────
+function mimeOf(file) {
+  const type = (file.type || '').toLowerCase();
+  if (type === 'text/x-markdown') return 'text/markdown';
+  if (type && type !== 'application/octet-stream') return type;
+  return FILE_TYPES[file.name.split('.').pop().toLowerCase()] || type;
+}
+
+// 큰 사진은 긴 변 2048px JPEG로 줄여서 보냅니다 (GIF는 움직임이 있어 그대로). 읽지 못하면 원본 그대로.
+async function shrinkPhoto(file, mime) {
+  if (mime === 'image/gif') return {blob: file, mime, name: file.name};
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, PHOTO_EDGE / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size < 1.5 * 1024 * 1024 && ['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      bitmap.close();
+      return {blob: file, mime, name: file.name};
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) throw new Error('줄이기 실패');
+    return {blob, mime: 'image/jpeg', name: file.name.replace(/\.[^.]+$/, '') + '.jpg'};
+  } catch {
+    return {blob: file, mime, name: file.name};
+  }
+}
+
+function renderTray() {
+  tray.hidden = !state.attachments.length;
+  tray.replaceChildren(...state.attachments.map(item => {
+    const box = el('div', `attach-item${isImage(item.mime) ? '' : ' file'}${item.uploaded ? '' : ' uploading'}`);
+    if (isImage(item.mime)) {
+      const img = el('img');
+      img.src = item.preview;
+      img.alt = item.name;
+      box.append(img);
+    } else {
+      box.innerHTML = '<strong></strong><small></small>';
+      box.querySelector('strong').textContent = item.name;
+      box.querySelector('small').textContent = sizeText(item.size);
+    }
+    const remove = el('button', 'attach-remove', '×');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `${item.name} 빼기`);
+    remove.addEventListener('click', () => {
+      state.attachments = state.attachments.filter(a => a !== item);
+      if (item.preview) URL.revokeObjectURL(item.preview);
+      renderTray();
+      updateSend();
+    });
+    box.append(remove);
+    return box;
+  }));
+}
+
+async function addFiles(files) {
+  const room = MAX_FILES - state.attachments.length;
+  if (files.length > room) toast(`첨부는 한 번에 ${MAX_FILES}개까지예요.`);
+  for (const file of [...files].slice(0, Math.max(0, room))) {
+    let mime = mimeOf(file);
+    if (!isImage(mime) && !Object.values(FILE_TYPES).includes(mime)) {
+      toast(`${file.name}: 사진이나 PDF·텍스트 파일만 보낼 수 있어요.`);
+      continue;
+    }
+    let blob = file;
+    let name = file.name || '파일';
+    if (isImage(mime)) ({blob, mime, name} = await shrinkPhoto(file, mime));
+    const item = {name, mime, size: blob.size, preview: isImage(mime) ? URL.createObjectURL(blob) : '', uploaded: null};
+    state.attachments.push(item);
+    renderTray();
+    updateSend();
+    upload(item, blob);
+  }
+}
+
+async function upload(item, blob) {
+  try {
+    const response = await api(`/api/hunbis/upload?${new URLSearchParams({name: item.name})}`, {method: 'POST', headers: {'Content-Type': item.mime}, body: blob});
+    item.uploaded = (await response.json()).file;
+  } catch (error) {
+    toast(`${item.name}: ${error.message}`);
+    state.attachments = state.attachments.filter(a => a !== item);
+  }
+  renderTray();
+  updateSend();
+}
+
+document.getElementById('attach').addEventListener('click', () => sheet.showModal());
+document.getElementById('pick-photo').addEventListener('click', () => { sheet.close(); photoInput.click(); });
+document.getElementById('pick-file').addEventListener('click', () => { sheet.close(); fileInput.click(); });
+for (const picker of [photoInput, fileInput]) {
+  picker.addEventListener('change', () => {
+    addFiles(picker.files);
+    picker.value = '';
+  });
+}
+
+// ── 보내기 ─────────────────────────
+const uploading = () => state.attachments.some(a => !a.uploaded);
+function updateSend() {
+  const hasContent = input.value.trim() || state.attachments.length;
+  sendButton.disabled = !hasContent || uploading() || state.streaming;
+}
+
+function autosize() {
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+}
+input.addEventListener('input', () => { autosize(); updateSend(); });
+// 보내기 버튼을 눌러도 입력칸 초점(키보드)을 유지합니다. 초점이 빠지면 탭 바가 다시 나타나 버튼이 밀려 누름이 빗나갑니다.
+sendButton.addEventListener('mousedown', event => event.preventDefault());
+// 컴퓨터에서는 Enter로 보내고 Shift+Enter로 줄바꿈, 아이폰에서는 카카오톡처럼 Enter가 줄바꿈
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+input.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !touchDevice && !event.isComposing) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (sendButton.disabled) return;
+  const text = input.value.trim();
+  const files = state.attachments.map(a => a.uploaded.id);
+  state.streaming = true;
+  updateSend();
+  let response;
+  try {
+    response = await api('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text, files})});
+  } catch (error) {
+    state.streaming = false;
+    updateSend();
+    toast(error.message);
+    return;
+  }
+  // 서버가 받았으니 입력칸을 비웁니다.
+  input.value = '';
+  autosize();
+  for (const a of state.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
+  state.attachments = [];
+  renderTray();
+  await readReply(response);
+  state.streaming = false;
+  updateSend();
+  pollWhilePending();
+});
+
+// 서버가 보내는 줄(NDJSON)을 읽으며 답을 그립니다.
+async function readReply(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let reply = null;
+  const replace = message => {
+    const index = state.messages.findIndex(m => m.id === message.id);
+    if (index >= 0) state.messages[index] = message;
+  };
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let cut;
+      while ((cut = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, cut).trim();
+        buffer = buffer.slice(cut + 1);
+        if (!line) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'start') {
+          reply = event.reply;
+          state.messages.push(event.user, reply);
+          render();
+          toBottom();
+          stickToBottom = true;
+        } else if (event.type === 'delta' && reply) {
+          reply.text += event.text;
+          const bubble = bubbles.get(reply.id);
+          if (bubble) fillBubble(bubble, reply);
+          keepBottomIfNear();
+        } else if (event.type === 'done' || event.type === 'error') {
+          replace(event.reply);
+          if (event.type === 'error') toast(event.error);
+          render();
+          keepBottomIfNear();
+        }
+      }
+    }
+  } catch {
+    // 연결이 끊겨도 서버는 답을 받아 저장합니다. 다시 불러와 확인합니다.
+    try { await loadLatest(); render(); keepBottomIfNear(); } catch { /* 다음에 */ }
+  }
+}
+
+// ── 화면 높이: 아이폰 키보드가 올라오면 대화방을 키보드 위까지로 줄입니다 ─────
+const root = document.documentElement;
+function fitViewport() {
+  const view = window.visualViewport;
+  root.style.setProperty('--vv-height', `${view ? view.height : innerHeight}px`);
+  root.style.setProperty('--vv-top', `${view ? view.offsetTop : 0}px`);
+  keepBottomIfNear();
+}
+window.visualViewport?.addEventListener('resize', fitViewport);
+window.visualViewport?.addEventListener('scroll', fitViewport);
+fitViewport();
+input.addEventListener('focus', () => { document.body.classList.add('typing'); setTimeout(keepBottomIfNear, 300); });
+input.addEventListener('blur', () => document.body.classList.remove('typing'));
+const tabbar = document.getElementById('tabbar');
+new ResizeObserver(() => root.style.setProperty('--tabbar-space', `${tabbar.offsetHeight}px`)).observe(tabbar);
+
+// ── 대화 검색 (돋보기) ─────────────────────────
+// 서버에서 글자가 들어 있는 글을 찾아(최근 것부터) ↑로 더 이전, ↓로 더 최근 결과로 옮겨 다닙니다.
+// 아직 안 불러온 이전 대화에 있으면 그곳까지 불러옵니다. 말풍선 안의 찾은 글자는 칠해 보여줍니다.
+const head = document.querySelector('.chat-head');
+const searchBar = document.getElementById('search-bar');
+const searchInput = document.getElementById('search-input');
+const searchCount = document.getElementById('search-count');
+const searchOlder = document.getElementById('search-older');
+const searchNewer = document.getElementById('search-newer');
+const search = {query: '', results: [], index: -1};
+
+function highlightSearch() {
+  if (!search.query) return;
+  const needle = search.query.toLowerCase();
+  const currentId = search.results[search.index]?.id;
+  for (const [id, bubble] of bubbles) {
+    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.toLowerCase().includes(needle)) texts.push(walker.currentNode);
+    for (const node of texts) {
+      const value = node.nodeValue;
+      const lower = value.toLowerCase();
+      const parts = document.createDocumentFragment();
+      let from = 0;
+      for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, from)) {
+        parts.append(value.slice(from, at));
+        const mark = el('mark', id === currentId ? 'current' : '');
+        mark.textContent = value.slice(at, at + needle.length);
+        parts.append(mark);
+        from = at + needle.length;
+      }
+      parts.append(value.slice(from));
+      node.replaceWith(parts);
+    }
+  }
+}
+
+function updateSearchBar() {
+  const total = search.results.length;
+  searchCount.textContent = !search.query ? '' : total ? `${search.index + 1}/${total}` : '0';
+  searchOlder.disabled = search.index >= total - 1;
+  searchNewer.disabled = search.index <= 0;
+}
+
+async function showResult(index) {
+  const result = search.results[index];
+  if (!result) return;
+  search.index = index;
+  updateSearchBar();
+  // 그 글이 나올 때까지 이전 대화를 불러옵니다.
+  for (let pages = 0; !state.messages.some(m => m.id === result.id) && state.hasMore && pages < 100; pages++) {
+    const before = state.messages.length;
+    await loadOlder();
+    if (state.messages.length === before) break;
+  }
+  render();
+  const target = log.querySelector('mark.current') || bubbles.get(result.id);
+  target?.scrollIntoView({block: 'center'});
+}
+
+let searchTimer;
+let searchSeq = 0;
+async function runSearch() {
+  const query = searchInput.value.trim();
+  const seq = ++searchSeq;
+  search.query = query;
+  if (!query) {
+    search.results = [];
+    search.index = -1;
+    updateSearchBar();
+    render();
+    return;
+  }
+  try {
+    const data = await (await api(`/api/hunbis/search?${new URLSearchParams({q: query})}`)).json();
+    if (seq !== searchSeq) return; // 그 사이 검색어가 바뀜
+    search.results = data.results;
+    search.index = -1;
+    if (search.results.length) await showResult(0);
+    else { updateSearchBar(); render(); }
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function openSearch() {
+  head.hidden = true;
+  searchBar.hidden = false;
+  searchInput.focus();
+}
+function closeSearch() {
+  searchBar.hidden = true;
+  head.hidden = false;
+  searchInput.value = '';
+  search.query = '';
+  search.results = [];
+  search.index = -1;
+  updateSearchBar();
+  render();
+}
+document.getElementById('open-search').addEventListener('click', openSearch);
+document.getElementById('search-close').addEventListener('click', closeSearch);
+searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 300); });
+searchBar.addEventListener('submit', event => { event.preventDefault(); clearTimeout(searchTimer); runSearch(); searchInput.blur(); });
+searchInput.addEventListener('keydown', event => { if (event.key === 'Escape') closeSearch(); });
+searchOlder.addEventListener('click', () => showResult(search.index + 1));
+searchNewer.addEventListener('click', () => showResult(search.index - 1));
+
+// ── 서랍 (작은 막대 3개): 주고받은 사진·파일·링크 ─────────────────────────
+const drawerSheet = document.getElementById('drawer-sheet');
+const drawerBody = document.getElementById('drawer-body');
+const LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+let drawer = null;
+const shortDay = ms => new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long', day: 'numeric'}).format(ms);
+
+function drawerRow({href, icon, hue, title, detail, download}) {
+  const row = el('a', `drawer-row ${hue}`, `${icon}<span><strong></strong><small></small></span>`);
+  row.href = href;
+  if (download) row.download = '';
+  else { row.target = '_blank'; row.rel = 'noopener noreferrer'; }
+  row.querySelector('strong').textContent = title;
+  row.querySelector('small').textContent = detail;
+  return row;
+}
+
+function renderDrawer() {
+  const kind = drawerSheet.querySelector('input[name="drawer"]:checked').value;
+  if (!drawer) {
+    drawerBody.innerHTML = '<p class="drawer-empty">불러오는 중…</p>';
+    return;
+  }
+  const items = drawer[kind];
+  if (!items.length) {
+    drawerBody.innerHTML = `<p class="drawer-empty">아직 주고받은 ${{photos: '사진이', files: '파일이', links: '링크가'}[kind]} 없어요.</p>`;
+    return;
+  }
+  const nodes = [];
+  if (kind === 'photos') {
+    // 날짜별로 묶어 3칸 격자
+    let grid;
+    let day;
+    for (const photo of items) {
+      if (shortDay(photo.createdAt) !== day) {
+        day = shortDay(photo.createdAt);
+        const label = el('p', 'drawer-day');
+        label.textContent = day;
+        grid = el('div', 'drawer-photos');
+        nodes.push(label, grid);
+      }
+      const link = el('a');
+      link.href = photo.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const img = el('img');
+      img.src = photo.url;
+      img.alt = photo.name;
+      img.loading = 'lazy';
+      link.append(img);
+      grid.append(link);
+    }
+  } else {
+    const list = el('div', 'drawer-list card');
+    for (const item of items) {
+      list.append(kind === 'files'
+        ? drawerRow({href: item.url, icon: FILE_ICON, hue: 'hue-sky', title: item.name, detail: `${sizeText(item.size)} · ${shortDay(item.createdAt)}`, download: true})
+        : drawerRow({href: item.url, icon: LINK_ICON, hue: 'hue-mint', title: item.title || item.url, detail: `${item.host} · ${shortDay(item.createdAt)}`}));
+    }
+    nodes.push(list);
+  }
+  drawerBody.replaceChildren(...nodes);
+}
+
+document.getElementById('open-drawer').addEventListener('click', async () => {
+  drawer = null;
+  renderDrawer();
+  drawerSheet.showModal();
+  try {
+    drawer = await (await api('/api/hunbis/drawer')).json();
+  } catch (error) {
+    drawer = {photos: [], files: [], links: []};
+    toast(error.message);
+  }
+  renderDrawer();
+});
+drawerSheet.addEventListener('change', renderDrawer);
+
+// ── 대화방 설정 (톱니바퀴): 글자 크기 ─────────────────────────
+// 기기마다 화면 크기가 달라 이 기기(localStorage)에만 저장합니다.
+const FONT_KEY = 'haru-hunbis-font-v1';
+const FONT_SIZES = [13, 14, 15, 17, 19]; // px
+const FONT_NAMES = ['아주 작게', '작게', '보통', '크게', '아주 크게'];
+const settingsSheet = document.getElementById('settings-sheet');
+const fontRange = document.getElementById('font-range');
+const fontLabel = document.getElementById('font-label');
+
+function readFontLevel() {
+  const level = Number(localStorage.getItem(FONT_KEY));
+  return Number.isInteger(level) && level >= 0 && level < FONT_SIZES.length && localStorage.getItem(FONT_KEY) !== null ? level : 2;
+}
+function applyFont(level) {
+  root.style.setProperty('--chat-font', `${FONT_SIZES[level]}px`);
+  fontRange.value = String(level);
+  fontLabel.textContent = FONT_NAMES[level];
+}
+applyFont(readFontLevel());
+fontRange.addEventListener('input', () => {
+  const level = Number(fontRange.value);
+  applyFont(level);
+  try { localStorage.setItem(FONT_KEY, String(level)); } catch { /* 저장 못 해도 지금 화면엔 적용 */ }
+  keepBottomIfNear();
+});
+document.getElementById('open-settings').addEventListener('click', () => settingsSheet.showModal());
+document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
+
+// ── 시작 ─────────────────────────
+try {
+  await loadLatest();
+  render();
+  toBottom();
+  pollWhilePending();
+} catch (error) {
+  statusLine.textContent = error.status === 403 ? '훈비스를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
+  form.hidden = true;
+}

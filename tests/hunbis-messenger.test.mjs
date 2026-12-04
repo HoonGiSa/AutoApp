@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, rmSync, existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Writable} from 'node:stream';
+import {createApp} from '../core/app.mjs';
+import {createAccountStore} from '../core/account-store.mjs';
+import {createAuth} from '../core/auth/routes.mjs';
+import {openDb} from '../core/db.mjs';
+import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
+import {readSse} from '../core/hunbis/gateway.mjs';
+import {agentIdFor} from '../core/hunbis/names.mjs';
+
+// 하루 메신저(훈비스 탭): 권한, 첨부 올리기·보기, 보내기와 답 흘려보내기·저장, 오픈클로 실패 처리
+
+const HOST = 'haru.example';
+const ENV = {GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'secret', HARU_ADMIN_EMAIL: 'owner@example.com', ALLOWED_HOSTS: HOST, OPENCLAW_GATEWAY_TOKEN: 'gw-test'};
+
+const sse = events => new Response(new ReadableStream({
+  start(controller) {
+    for (const e of events) controller.enqueue(new TextEncoder().encode(e === '[DONE]' ? 'data: [DONE]\n\n' : `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+    controller.close();
+  },
+}), {status: 200, headers: {'Content-Type': 'text/event-stream'}});
+
+function setup(gateway) {
+  const db = openDb(':memory:');
+  const dir = mkdtempSync(join(tmpdir(), 'haru-uploads-'));
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push({url, options, body: JSON.parse(options.body)}); return gateway(); };
+  const auth = createAuth({db, env: ENV, moduleIds: ['transit']});
+  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl});
+  const app = createApp({modules: [], env: ENV, auth, routes: messenger.routes});
+  const store = createAccountStore(db);
+  const owner = store.createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
+  const kid = store.createAccount({email: 'kid@example.com', name: '아이', role: 'member', features: ['transit'], provider: 'google', subject: 'g1'});
+  for (const a of [owner, kid]) db.prepare('UPDATE users SET welcomed_at = 1 WHERE id = ?').run(a.id);
+  const cookie = account => `haru_session=${store.createSession(account.id)}`;
+  return {db, app, store, owner, kid, cookie, calls, messenger, dir, done: () => rmSync(dir, {recursive: true, force: true})};
+}
+
+// 앱에 요청을 보내고 응답(상태·헤더·본문)을 모읍니다.
+async function request(app, {method = 'GET', path, cookie, body, type = 'application/json'}) {
+  const raw = body === undefined ? [] : [Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body))];
+  const req = {
+    url: path, method,
+    headers: {host: HOST, 'content-type': type, ...(cookie ? {cookie} : {})},
+    async *[Symbol.asyncIterator]() { yield* raw; },
+  };
+  const chunks = [];
+  const result = {};
+  const res = new Writable({write(chunk, _enc, next) { chunks.push(Buffer.from(chunk)); next(); }});
+  res.writeHead = (status, headers) => { result.status = status; result.headers = headers; res.headersSent = true; };
+  const finished = new Promise(resolve => res.on('finish', resolve));
+  await app.handler(req, res);
+  if (!res.writableEnded) res.end();
+  await finished;
+  result.raw = Buffer.concat(chunks);
+  const text = result.raw.toString();
+  const kind = String(result.headers?.['Content-Type'] || '');
+  if (kind.includes('ndjson')) result.lines = text.split('\n').filter(Boolean).map(line => JSON.parse(line));
+  else if (kind.includes('json')) result.body = JSON.parse(text);
+  return result;
+}
+
+test('only accounts with hunbis permission can use the messenger', async () => {
+  const t = setup(() => sse([]));
+  assert.equal((await request(t.app, {path: '/api/hunbis/messages'})).status, 401);
+  assert.equal((await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.kid)})).status, 403, '훈비스 꺼진 계정');
+  t.store.updateAccount(t.kid.id, {features: ['transit', 'hunbis']}, {by: t.owner.id});
+  const ok = await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.kid)});
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, {messages: [], hasMore: false});
+  assert.equal((await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.owner)})).status, 200, '관리자는 항상');
+  t.done();
+});
+
+test('a message streams the reply, saves both sides and attaches uploaded files', async () => {
+  const t = setup(() => sse([
+    {type: 'response.created'},
+    {type: 'response.output_text.delta', delta: '안녕하세요, '},
+    {type: 'response.output_text.delta', delta: '훈비스예요.'},
+    {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text: '안녕하세요, 훈비스예요.'}]}]}},
+    '[DONE]',
+  ]));
+  const cookie = t.cookie(t.owner);
+
+  const bad = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.exe', cookie, body: Buffer.from('MZ'), type: 'application/x-msdownload'});
+  assert.equal(bad.status, 415);
+  const photo = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=' + encodeURIComponent('사진.jpg'), cookie, body: Buffer.from([0xff, 0xd8, 0xff, 1, 2]), type: 'image/jpeg'});
+  assert.equal(photo.status, 200);
+  const doc = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=../메모.txt', cookie, body: Buffer.from('장보기'), type: 'text/plain'});
+  assert.equal(doc.body.file.name, '.._메모.txt', '경로 문자는 바꿈');
+
+  const sent = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '이 사진 봐줘', files: [photo.body.file.id, doc.body.file.id]}});
+  assert.equal(sent.status, 200);
+  assert.deepEqual(sent.lines.map(l => l.type), ['start', 'delta', 'delta', 'done']);
+  assert.equal(sent.lines[0].user.files.length, 2);
+  assert.equal(sent.lines.at(-1).reply.text, '안녕하세요, 훈비스예요.');
+
+  // 오픈클로에 보낸 요청: 그 계정의 비서, 고정 대화, 사진·파일
+  const call = t.calls[0];
+  assert.equal(call.url, 'http://127.0.0.1:18789/v1/responses');
+  assert.equal(call.options.headers.Authorization, 'Bearer gw-test');
+  assert.equal(call.body.model, `openclaw/${agentIdFor(t.owner.id)}`);
+  assert.equal(call.body.stream, true);
+  const parts = call.body.input[0].content;
+  assert.deepEqual(parts.map(p => p.type), ['input_text', 'input_image', 'input_file']);
+  assert.equal(parts[1].source.media_type, 'image/jpeg');
+  assert.equal(Buffer.from(parts[2].source.data, 'base64').toString(), '장보기');
+
+  const history = await request(t.app, {path: '/api/hunbis/messages', cookie});
+  assert.deepEqual(history.body.messages.map(m => [m.role, m.status]), [['user', 'done'], ['assistant', 'done']]);
+  assert.equal(history.body.messages[0].files[0].name, '사진.jpg');
+
+  // 이미 보낸 파일은 다시 붙일 수 없고, 남의 파일도 볼 수 없음
+  const again = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {files: [photo.body.file.id]}});
+  assert.equal(again.status, 400);
+  const view = await request(t.app, {path: photo.body.file.url, cookie});
+  assert.equal(view.status, 200);
+  assert.equal(view.headers['Content-Type'], 'image/jpeg');
+  assert.deepEqual([...view.raw], [0xff, 0xd8, 0xff, 1, 2]);
+  t.store.updateAccount(t.kid.id, {features: ['hunbis']}, {by: t.owner.id});
+  assert.equal((await request(t.app, {path: photo.body.file.url, cookie: t.cookie(t.kid)})).status, 404);
+  const textView = await request(t.app, {path: doc.body.file.url, cookie});
+  assert.match(textView.headers['Content-Disposition'], /^attachment;/, '사진 말고는 내려받기');
+  t.done();
+});
+
+test('a failed or busy gateway leaves a clear error and allows a retry', async () => {
+  let reply = () => new Response('{"error":{}}', {status: 500});
+  const t = setup(() => reply());
+  const cookie = t.cookie(t.owner);
+  const failed = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '안녕'}});
+  assert.equal(failed.lines.at(-1).type, 'error');
+  assert.match(failed.lines.at(-1).error, /답하지 못했어요/);
+  assert.ok(!JSON.stringify(failed.lines).includes('gw-test'), '토큰이 새지 않음');
+  const saved = (await request(t.app, {path: '/api/hunbis/messages', cookie})).body.messages;
+  assert.equal(saved.at(-1).status, 'error');
+
+  // 답하는 중이면 새로 보낼 수 없음
+  t.messenger.store.addMessage({userId: t.owner.id, role: 'assistant', status: 'pending'});
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '또'}})).status, 409);
+  // 서버가 중간에 꺼져 오래 남은 '답하는 중'은 실패로 바뀜
+  assert.equal(t.messenger.store.failStale(Date.now() + 11 * 60 * 1000), 1);
+  reply = () => sse([{type: 'response.output_text.delta', delta: '네'}, {type: 'response.failed'}, '[DONE]']);
+  const cut = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '또'}});
+  assert.equal(cut.lines.at(-1).type, 'error');
+  assert.equal(cut.lines.at(-1).reply.text, '네', '받은 만큼은 남김');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: ''}})).status, 400);
+  t.done();
+});
+
+test('unsent uploads are cleaned up after a day', async () => {
+  const t = setup(() => sse([]));
+  const cookie = t.cookie(t.owner);
+  const up = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.png', cookie, body: Buffer.from('png'), type: 'image/png'});
+  const file = join(t.dir, (await import('../core/hunbis/names.mjs')).slugFor(t.owner.id), up.body.file.id);
+  assert.ok(existsSync(file));
+  t.db.prepare('UPDATE chat_files SET created_at = 0').run();
+  await t.messenger.cleanup();
+  assert.ok(!existsSync(file));
+  assert.equal(t.messenger.store.getFile(t.owner.id, up.body.file.id), null);
+  t.done();
+});
+
+test('SSE reader joins multi-line data and handles split chunks', async () => {
+  const parts = ['event: a\ndata: {"x"', ':1}\n\nda', 'ta: [DONE]\n\n'];
+  const body = (async function* () { for (const p of parts) yield new TextEncoder().encode(p); })();
+  const events = [];
+  for await (const e of readSse(body)) events.push(e);
+  assert.deepEqual(events, [{event: 'a', data: '{"x":1}'}, {event: 'message', data: '[DONE]'}]);
+});
+
+test('search finds my messages only and the drawer lists sent photos, files and links', async () => {
+  const t = setup(() => sse([]));
+  const cookie = t.cookie(t.owner);
+  const s = t.messenger.store;
+  s.addMessage({userId: t.owner.id, role: 'user', text: '광명 날씨 100% 맞아?', now: 1000});
+  s.addMessage({userId: t.owner.id, role: 'assistant', text: '광명은 맑아요. [기상청](https://www.weather.go.kr/w/index.do) 참고, https://example.com/a.', now: 2000});
+  s.addMessage({userId: t.kid.id, role: 'user', text: '광명 가는 길', now: 3000});
+  const found = await request(t.app, {path: '/api/hunbis/search?q=' + encodeURIComponent('광명'), cookie});
+  assert.deepEqual(found.body.results.map(r => r.createdAt), [2000, 1000], '최근 것부터, 남의 글 제외');
+  assert.equal((await request(t.app, {path: '/api/hunbis/search?q=' + encodeURIComponent('0%'), cookie})).body.results.length, 1, '%는 글자 그대로');
+  assert.equal((await request(t.app, {path: '/api/hunbis/search?q=_', cookie})).body.results.length, 0);
+  assert.deepEqual((await request(t.app, {path: '/api/hunbis/search?q=', cookie})).body.results, []);
+
+  const photo = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.png', cookie, body: Buffer.from('png'), type: 'image/png'});
+  const doc = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=b.pdf', cookie, body: Buffer.from('%PDF'), type: 'application/pdf'});
+  await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=unsent.png', cookie, body: Buffer.from('png'), type: 'image/png'});
+  const message = s.addMessage({userId: t.owner.id, role: 'user', text: '', now: 4000});
+  s.attachFiles(message.id, [photo.body.file.id, doc.body.file.id]);
+  const drawer = (await request(t.app, {path: '/api/hunbis/drawer', cookie})).body;
+  assert.deepEqual(drawer.photos.map(p => p.name), ['a.png'], '보내지 않은 첨부는 빠짐');
+  assert.deepEqual(drawer.files.map(f => [f.name, f.createdAt]), [['b.pdf', 4000]]);
+  assert.match(drawer.photos[0].url, /^\/api\/hunbis\/file\?id=/);
+  assert.deepEqual(drawer.links.map(l => [l.title, l.host]), [['기상청', 'www.weather.go.kr'], ['', 'example.com']]);
+  assert.equal((await request(t.app, {path: '/api/hunbis/drawer', cookie: t.cookie(t.kid)})).status, 403);
+  t.done();
+});

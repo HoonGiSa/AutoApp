@@ -6,7 +6,6 @@
 // 여러 번 실행해도 결과가 같습니다. 미니PC에서: npm run hunbis:sync
 // 토큰 원문은 오픈클로 설정 파일에만 쓰고 화면·로그에 내지 않습니다.
 
-import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -15,6 +14,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {canUse, HUNBIS} from '../core/auth/access.mjs';
 import {DEFAULT_DB_PATH, openDb} from '../core/db.mjs';
 import {MCP_PATH} from '../core/hunbis/mcp.mjs';
+import {agentIdFor, serverFor, slugFor} from '../core/hunbis/names.mjs';
 
 const OPENCLAW = process.env.OPENCLAW_ENTRY || join(process.env.APPDATA || '', 'npm', 'node_modules', 'openclaw', 'openclaw.mjs');
 const STATE_DIR = join(homedir(), '.openclaw');
@@ -26,10 +26,7 @@ const TOKEN_NAME = '훈비스(오픈클로)';
 // group:openclaw은 웹 검색·웹 읽기·PDF 등 기본 도구 전체라 막지 않음 (PC를 다루는 것은 위 묶음들이 이미 막음)
 const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui'];
 
-// 계정 ID(대소문자 섞인 무작위 문자열)를 오픈클로 이름에 쓸 수 있는 짧은 표시로
-export const slugFor = userId => createHash('sha256').update(userId).digest('hex').slice(0, 10);
-export const agentIdFor = userId => `hunbis-${slugFor(userId)}`;
-export const serverFor = userId => `haru-${slugFor(userId)}`;
+export {slugFor, agentIdFor, serverFor};
 
 export function agentInstructions(account) {
   return `# 훈비스

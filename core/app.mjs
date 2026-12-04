@@ -33,16 +33,19 @@ const BASE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'";
+// img-src blob: 메신저에서 보내기 전 사진 미리보기
+const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'";
 
-// routes: 그 밖의 공통 경로 (훈비스 MCP 서버 등, {method, path, handle, access, core})
+// routes: 그 밖의 공통 경로 (훈비스 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
+//   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)
+//   ownResponse: 처리 함수가 res에 직접 응답을 씀 (파일 보내기, 답을 조금씩 흘려보내기)
 export function createApp({modules, env = process.env, auth = null, routes: extraRoutes = []}) {
   const routes = new Map();
   const knownPaths = new Set();
   const loginOn = Boolean(auth?.enabled);
 
-  function register(method, path, handle, {access = 'public', core = false} = {}) {
-    routes.set(`${method} ${path}`, {handle, access, core});
+  function register(method, path, handle, {access = 'public', core = false, rawBody = false, ownResponse = false} = {}) {
+    routes.set(`${method} ${path}`, {handle, access, core, rawBody, ownResponse});
     knownPaths.add(path);
   }
 
@@ -105,8 +108,9 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
       if (url.pathname.startsWith('/api/')) {
         const route = findRoute(req.method, url.pathname);
         allow(route, who.account);
-        const body = req.method === 'POST' ? await readJsonBody(req) : undefined;
-        const result = await route.handle({url, body, req, ...who});
+        const body = req.method === 'POST' && !route.rawBody ? await readJsonBody(req) : undefined;
+        const result = await route.handle({url, body, req, res, ...who});
+        if (route.ownResponse) return;
         return result instanceof Reply ? sendReply(res, result) : sendJson(res, 200, result);
       }
       if (req.method !== 'GET') throw new ApiError(405, '지원하지 않는 요청입니다.');
@@ -116,6 +120,7 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
       if (goTo) return sendReply(res, new Reply({status: 302, location: goTo}));
       return await sendStatic(res, url.pathname);
     } catch (error) {
+      if (res.headersSent) return res.end(); // 이미 응답을 쓰기 시작한 경우
       const message = error.status ? error.message : '처리 중 오류가 발생했습니다. 설정과 외부 서비스 상태를 확인하세요.';
       return sendJson(res, error.status || 500, {error: message});
     }

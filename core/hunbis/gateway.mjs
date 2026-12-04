@@ -1,0 +1,108 @@
+import {readFileSync} from 'node:fs';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+
+// 미니PC 오픈클로 게이트웨이(/v1/responses, OpenResponses 방식)에 훈비스 답을 요청하고 SSE로 받습니다.
+// - 주소: OPENCLAW_GATEWAY_URL (기본 http://127.0.0.1:18789)
+// - 토큰: OPENCLAW_GATEWAY_TOKEN, 없으면 오픈클로 설정 파일(~/.openclaw/openclaw.json)의 gateway.auth.token.
+//   토큰은 로그·오류 문구에 담지 않습니다.
+// - 같은 user 값이면 오픈클로가 같은 대화(세션)로 이어 줍니다. 비서는 계정마다 따로라서 값은 고정('haru-messenger').
+// - 오픈클로는 요청 연결이 끊기면 답 만들기를 멈추므로, 브라우저가 아니라 하루 서버가 이 연결을 끝까지 붙잡습니다.
+
+export const SESSION_USER = 'haru-messenger';
+const REPLY_TIMEOUT_MS = 5 * 60 * 1000;
+
+export class GatewayError extends Error {}
+
+export function gatewaySettings(env = process.env) {
+  const url = (env.OPENCLAW_GATEWAY_URL || 'http://127.0.0.1:18789').replace(/\/$/, '');
+  return {
+    url,
+    token() {
+      if (env.OPENCLAW_GATEWAY_TOKEN) return env.OPENCLAW_GATEWAY_TOKEN;
+      try {
+        const file = env.OPENCLAW_CONFIG || join(homedir(), '.openclaw', 'openclaw.json');
+        return JSON.parse(readFileSync(file, 'utf8')).gateway?.auth?.token || '';
+      } catch {
+        return '';
+      }
+    },
+  };
+}
+
+// SSE 본문을 이벤트 단위({event, data})로 나눕니다.
+export async function* readSse(body) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, {stream: true}).replace(/\r\n/g, '\n');
+    let cut;
+    while ((cut = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      let event = 'message';
+      const data = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+      }
+      if (data.length) yield {event, data: data.join('\n')};
+    }
+  }
+}
+
+const finalText = response => (response?.output || [])
+  .filter(item => item.type === 'message')
+  .map(item => (item.content || []).map(part => part.text || '').join(''))
+  .join('\n\n');
+
+// 훈비스에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
+export async function askHunbis({settings, agentId, content, onDelta = () => {}, fetchImpl = fetch}) {
+  let response;
+  try {
+    response = await fetchImpl(`${settings.url}/v1/responses`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${settings.token()}`},
+      body: JSON.stringify({
+        model: `openclaw/${agentId}`,
+        user: SESSION_USER,
+        stream: true,
+        input: [{type: 'message', role: 'user', content}],
+      }),
+      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+    });
+  } catch {
+    throw new GatewayError('훈비스에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
+  }
+  if (!response.ok || !response.body) {
+    throw new GatewayError(response.status === 401 || response.status === 403
+      ? '훈비스 연결 설정을 확인해야 해요. 관리자에게 알려주세요.'
+      : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
+  }
+  let text = '';
+  try {
+    for await (const {event, data} of readSse(response.body)) {
+      if (data === '[DONE]') break;
+      let payload;
+      try { payload = JSON.parse(data); } catch { continue; }
+      const type = payload.type || event;
+      if (type === 'response.output_text.delta' && typeof payload.delta === 'string') {
+        text += payload.delta;
+        onDelta(payload.delta);
+      } else if (type === 'response.completed') {
+        const full = finalText(payload.response);
+        if (full && full.length >= text.length && full.startsWith(text)) {
+          if (full.length > text.length) onDelta(full.slice(text.length));
+          text = full;
+        }
+      } else if (type === 'response.failed' || type === 'error') {
+        throw new GatewayError(text ? '답하는 중에 멈췄어요. 다시 물어봐 주세요.' : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
+      }
+    }
+  } catch (error) {
+    if (error instanceof GatewayError) throw error;
+    throw new GatewayError('답을 받는 중에 연결이 끊겼어요. 다시 물어봐 주세요.');
+  }
+  if (!text.trim()) throw new GatewayError('훈비스가 빈 답을 보냈어요. 다시 물어봐 주세요.');
+  return text;
+}

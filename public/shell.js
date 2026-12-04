@@ -12,6 +12,7 @@ export const ICONS = {
   swap: svg('<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>'),
   star: svg('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  chat: svg('<path d="M12 4c-4.7 0-8.5 3-8.5 6.8 0 2.4 1.5 4.5 3.8 5.7l-.8 3.2 3.7-2.2c.6.1 1.2.1 1.8.1 4.7 0 8.5-3 8.5-6.8S16.7 4 12 4z"/>'),
   admin: svg('<path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   grip: svg('<path d="M4 8h16M4 12h16M4 16h16"/>'),
   module: svg('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'),
@@ -111,32 +112,50 @@ export function loadMe() {
   return mePromise;
 }
 
-// 관리자 탭은 관리자 계정에게만 보입니다 (로그인이 꺼져 있으면 로컬 개발 화면에서만). 실제 권한 검사는 항상 서버가 합니다.
+// 탭: '홈 · 기능 · 훈비스 · 설정 · 관리자'. 각 기능은 '기능' 화면에서 고릅니다.
+//  - 훈비스(AI 비서와 대화, public/hunbis/)는 훈비스 권한이 있는 계정(관리자는 항상)에게만 보입니다.
+//  - 관리자는 관리자 계정에게만 보입니다.
+//  (로그인이 꺼져 있으면 둘 다 로컬 개발 화면에서만.) 실제 권한 검사는 항상 서버가 합니다.
 // 탭이 늦게 나타나 깜빡이지 않도록 지난번 결과를 이 탭(sessionStorage)에 기억해 먼저 그립니다.
-const ADMIN_TAB_KEY = 'haru-admin-tab';
+const TABS_KEY = 'haru-extra-tabs';
 const isLocal = () => ['127.0.0.1', 'localhost'].includes(location.hostname);
-let showAdminTab = sessionStorage.getItem(ADMIN_TAB_KEY) === '1';
+let extraTabs = (() => {
+  try { return {hunbis: false, admin: false, ...JSON.parse(sessionStorage.getItem(TABS_KEY))}; } catch { return {hunbis: false, admin: false}; }
+})();
 
-// 탭은 '홈 · 기능 · 설정'과, 관리자에게만 보이는 '관리자'입니다. 각 기능은 '기능' 화면에서 고릅니다.
+const isHomePath = path => path === '/' || path === '/index.html';
+function visibleTabs() {
+  return [
+    {href: '/', label: '홈', icon: ICONS.home, here: isHomePath},
+    {href: '/apps/', label: '기능', icon: ICONS.module, here: null}, // 기능 안의 화면(대중교통·날씨 등)도 이 탭
+    ...(extraTabs.hunbis ? [{href: '/hunbis/', label: '훈비스', icon: ICONS.chat, here: path => path.startsWith('/hunbis')}] : []),
+    {href: '/settings/', label: '설정', icon: ICONS.settings, here: path => path.startsWith('/settings')},
+    ...(extraTabs.admin ? [{href: '/admin/', label: '관리자', icon: ICONS.admin, here: path => path.startsWith('/admin')}] : []),
+  ];
+}
+// 지금 화면이 몇 번째 탭인지 (어느 탭에도 안 맞으면 '기능')
+function currentTab() {
+  const tabs = visibleTabs();
+  const found = tabs.findIndex(t => t.here?.(location.pathname));
+  return found >= 0 ? found : tabs.findIndex(t => t.href === '/apps/');
+}
+
 function renderTabbar() {
   const bar = document.getElementById('tabbar');
   if (!bar) return;
-  const path = location.pathname;
-  const isHome = path === '/' || path === '/index.html';
-  const isSettings = path.startsWith('/settings');
-  const isAdmin = path.startsWith('/admin');
-  const draw = () => bar.replaceChildren(
-    tab('/', '홈', ICONS.home, isHome),
-    tab('/apps/', '기능', ICONS.module, !isHome && !isSettings && !isAdmin),
-    tab('/settings/', '설정', ICONS.settings, isSettings),
-    ...(showAdminTab ? [tab('/admin/', '관리자', ICONS.admin, isAdmin)] : []),
-  );
+  const draw = () => {
+    const now = currentTab();
+    bar.replaceChildren(...visibleTabs().map((t, index) => tab(t.href, t.label, t.icon, index === now)));
+  };
   draw();
   loadMe().then(me => {
-    const admin = me.account?.role === 'admin' || (me.enabled === false && isLocal());
-    sessionStorage.setItem(ADMIN_TAB_KEY, admin ? '1' : '0');
-    if (admin !== showAdminTab) {
-      showAdminTab = admin;
+    const local = me.enabled === false && isLocal();
+    const admin = me.account?.role === 'admin' || local;
+    const hunbis = admin || Boolean(me.account?.features?.includes('hunbis'));
+    const next = {hunbis, admin};
+    sessionStorage.setItem(TABS_KEY, JSON.stringify(next));
+    if (next.hunbis !== extraTabs.hunbis || next.admin !== extraTabs.admin) {
+      extraTabs = next;
       draw();
     }
   });
@@ -235,21 +254,12 @@ document.addEventListener('click', event => {
 });
 
 // ── 탭 넘기기 제스처 ─────────────────────────
-// 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 ↔ 설정 (↔ 관리자).
+// 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 (↔ 훈비스) ↔ 설정 (↔ 관리자).
 // 기능 안의 화면(대중교통·날씨 등)은 '기능' 탭 자리로 봅니다.
 // 화면 어디서 시작해도(가장자리 근처 포함) 됩니다. 맨 왼쪽 탭(홈)에서는 오른쪽으로, 맨 오른쪽 탭에서는 왼쪽으로
 // 더 넘어가지 않고 살짝 튕기기만 합니다. (Safari가 가장자리 밀기를 가져가면 touchcancel이 와서 아무 일도 하지 않습니다.)
 const SWIPE_MIN_PX = 60;
-function tabOrder() {
-  return ['/', '/apps/', '/settings/', ...(showAdminTab ? ['/admin/'] : [])];
-}
-function currentTab() {
-  const path = location.pathname;
-  if (path === '/' || path === '/index.html') return 0;
-  if (path.startsWith('/settings')) return 2;
-  if (path.startsWith('/admin')) return 3;
-  return 1;
-}
+const tabOrder = () => visibleTabs().map(t => t.href);
 
 // 손가락 아래에 옆으로 넘길 수 있는 영역이 있는지 (새로 만드는 가로 스크롤도 자동으로 포함)
 function inSideScroller(node) {

@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
 import {createMcpRoutes} from './core/hunbis/mcp.mjs';
+import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
 
@@ -42,12 +43,17 @@ export function createServerApp(db, env = process.env) {
   const modules = createModules({env});
   const auth = createAuth({db, env, moduleIds: modules.map(m => m.id)});
   console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
-  const cleanup = () => auth.store.deleteExpiredSessions();
+  // 하루 메신저(훈비스 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
+  const messenger = createMessengerRoutes({db, env});
+  const cleanup = () => {
+    auth.store.deleteExpiredSessions();
+    messenger.cleanup().catch(error => console.error(`메신저 정리 실패: ${error.message}`));
+  };
   cleanup();
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
   // 훈비스(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
-  return createApp({modules, env, auth, routes: mcp});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes]});
 }
 
 export function startServer() {
