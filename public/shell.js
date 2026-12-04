@@ -67,9 +67,39 @@ function tab(href, label, icon, active) {
   link.addEventListener('click', event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button > 0) return; // 새 탭으로 열기 등은 그대로
     event.preventDefault();
-    if (!active) goTab(href);
+    if (!active || location.pathname !== href) goTab(href); // 탭 안쪽 화면(설정 › 화면 등)에서 누르면 그 탭 첫 화면으로
   });
   return link;
+}
+
+// ── 하위 화면 ─────────────────────────
+// 설정 › 화면처럼 목록에서 들어간 화면은 제목 위에 '‹ 설정' 링크(a.back-link)를 둡니다.
+// 목록에서 들어왔으면 뒤로 가기(기록이 쌓이지 않게), 주소로 바로 열었으면 목록 화면으로 바꿔 엽니다.
+// 화면을 오른쪽으로 밀어도 같은 동작입니다 (탭 넘기기 대신).
+const backHref = () => document.querySelector('a.back-link')?.getAttribute('href') || '';
+function cameFrom(href) {
+  try {
+    const from = new URL(document.referrer);
+    return from.origin === location.origin && from.pathname === href;
+  } catch {
+    return false;
+  }
+}
+export function goBack() {
+  const href = backHref();
+  if (!href) return;
+  if (cameFrom(href) && history.length > 1) history.back();
+  else location.replace(href);
+}
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a.back-link');
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button > 0) return;
+  event.preventDefault();
+  goBack();
+});
+function markPushed() {
+  const page = document.querySelector('main.page');
+  if (page && backHref() && cameFrom(backHref())) page.classList.add('pushed');
 }
 
 // 관리자 탭을 보여줄지: 지금은 로그인이 없으므로 로컬 개발 화면(127.0.0.1, localhost)에서만 보여줍니다.
@@ -231,6 +261,7 @@ document.addEventListener('touchend', event => {
   const quick = performance.now() - swipe.time < 700;
   swipe = null;
   if (!quick || Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+  if (backHref()) return dx > 0 ? goBack() : bounce('left'); // 하위 화면: 오른쪽으로 밀면 뒤로
   const order = tabOrder();
   const next = currentTab() + (dx < 0 ? 1 : -1); // 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 이전 탭
   if (next >= 0 && next < order.length) goTab(order[next]);
@@ -251,3 +282,4 @@ function bounce(direction) {
 renderBrand();
 renderTopEdge();
 renderTabbar();
+markPushed();

@@ -1,4 +1,4 @@
-/* 설정 화면 전용: 도움말(?) 버튼, 분위기 설명 시트의 색 견본. 색은 공통 변수만 씁니다. */
+/* 설정 화면들(첫 화면·화면·알림·하루 정보) 전용: 도움말(?) 버튼, 분위기 색 견본, 톤 고르기, 계절 기간, 효과 목록. 색은 공통 변수만 씁니다. */
 
 /* 항목 이름 옆 작은 물음표 버튼 */
 .help-button {
@@ -28,9 +28,10 @@
 }
 .row-text .tone-hours { display: inline; font-size: 13px; font-weight: 500; color: var(--text-3); }
 
-/* 지금 적용 중인 시간대·날씨 표시 */
-.sheet-group .row.current { background: var(--accent-soft); }
-.sheet-group .row.current .row-text strong::after {
+/* 지금 적용 중인 시간대·날씨(설명 시트)와 지금 나오는 효과(화면 설정의 효과 종류) 표시 */
+.sheet-group .row.current, .effect-list .row.current { background: var(--accent-soft); }
+.sheet-group .row.current .row-text strong::after,
+.effect-list .row.current .row-text strong::after {
   content: '지금';
   margin-left: 6px;
   padding: 1px 6px;
@@ -55,8 +56,12 @@
 .tone-option input:checked ~ .tone-name { color: var(--accent); }
 .tone-option input:focus-visible + .tone-swatch { outline: 3px solid var(--accent); outline-offset: 3px; }
 
-/* 계절 효과 기간 */
-.group .row.season-row { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 4px; }
+/* 계절 효과 기간: '기본값 사용' 체크 줄 + 날짜 (체크하면 날짜 칸이 흐려지고 막힘) */
+.check { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.season-default { cursor: pointer; }
+.season-row.disabled .season-line { opacity: .45; }
+.season-line input:disabled { cursor: not-allowed; }
+.group .row.season-row { flex-direction: column; align-items: stretch; gap: 8px; }
 .season-line { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; font-size: 14px; color: var(--text-2); }
 .season-name { font-weight: 600; color: var(--text); white-space: nowrap; }
 .season-line input {
@@ -70,5 +75,5 @@
   color: var(--text);
 }
 
-/* 설명 시트의 효과 아이콘 */
+/* 효과 목록의 아이콘 */
 .fx-chip { display: grid; place-items: center; flex: 0 0 56px; height: 34px; border-radius: 10px; background: var(--fill); font-size: 18px; }

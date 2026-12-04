@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>알림 · 설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings/settings.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/settings/">설정</a>
+      <h1 class="large-title">알림</h1>
+    </header>
+
+    <section class="card group">
+      <label class="row">
+        <span class="row-icon hue-peach" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></span>
+        <span class="row-text"><strong>알림 받기</strong><small id="notify-state">이 기기에서 하루 알림을 받아요</small></span>
+        <input id="notifications" class="switch" type="checkbox">
+      </label>
+      <button id="notify-test" class="row row-button" type="button" hidden>테스트 알림 보내기</button>
+    </section>
+    <p class="group-note">하차 알림 같은 알림 기능은 앞으로 추가돼요. 아이폰은 Safari에서 ‘홈 화면에 추가’한 뒤에만 웹 알림을 받을 수 있어요.</p>
+  </main>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/notifications/notifications.js"></script>
+</body>
+</html>

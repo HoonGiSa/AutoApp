@@ -58,8 +58,12 @@ async function renderList() {
     const row = el('button', 'row account-row');
     row.type = 'button';
     const text = el('span', 'row-text');
-    const roleText = account.role === 'admin' ? '관리자' : '일반';
-    text.append(el('strong', '', account.name), el('small', '', `@${account.login} · ${roleText} · ${seenText(account.lastSeenAt)}`));
+    // 역할: 관리자는 눈에 띄게 강조색·굵은 글씨로 (admin.css .role-admin)
+    const isAdmin = account.role === 'admin';
+    const role = el('span', isAdmin ? 'role-admin' : '', isAdmin ? '관리자' : '일반');
+    const meta = el('small', '');
+    meta.append(`@${account.login} · `, role, ` · ${seenText(account.lastSeenAt)}`);
+    text.append(el('strong', '', account.name), meta);
     const badge = el('span', 'status-badge ' + account.status, account.status === 'active' ? '사용' : '정지');
     row.append(avatar(account), text, badge, el('span', 'chevron', '›'));
     row.onclick = () => openAccount(account.id);

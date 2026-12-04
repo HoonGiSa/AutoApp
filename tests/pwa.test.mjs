@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
-import {existsSync} from 'node:fs';
 import handler from '../server.mjs';
 
 const PUBLIC = new URL('../public/', import.meta.url);
@@ -13,9 +12,10 @@ async function pngSize(path) {
   return `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`;
 }
 
+// 모든 화면의 index.html (설정 › 화면처럼 한 단계 더 들어간 하위 화면 포함)
 async function screens() {
-  const dirs = (await readdir(PUBLIC, {withFileTypes: true})).filter(d => d.isDirectory()).map(d => d.name);
-  return ['index.html', ...dirs.filter(d => existsSync(new URL(`${d}/index.html`, PUBLIC))).map(d => `${d}/index.html`)];
+  const entries = await readdir(PUBLIC, {recursive: true});
+  return entries.map(p => p.replaceAll('\\', '/')).filter(p => p.endsWith('index.html')).sort();
 }
 
 test('manifest describes the installable app and its icons match their sizes', async () => {

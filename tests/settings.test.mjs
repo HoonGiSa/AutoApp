@@ -7,7 +7,7 @@ function memory(initial = {}) {
   return {data, getItem: k => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = v; }};
 }
 
-const DEFAULT = {theme: 'light', mood: true, tone: 'base', effects: true, seasons: SEASON_DEFAULTS, notifications: false};
+const DEFAULT = {theme: 'light', mood: true, tone: 'base', effects: true, seasonsDefault: true, seasons: SEASON_DEFAULTS, notifications: false};
 
 test('settings default to light theme, mood and effects on, notifications off', () => {
   assert.deepEqual(readSettings(memory()), DEFAULT);
@@ -32,9 +32,55 @@ test('settings are saved and validated', () => {
 
 test('season ranges can be changed one at a time and must be month-day', () => {
   const storage = memory();
+  saveSettings({seasonsDefault: false}, storage);
   const next = saveSettings({seasons: {blossom: {from: '03-30', to: '04-20'}}}, storage);
   assert.deepEqual(next.seasons, {blossom: {from: '03-30', to: '04-20'}, leaves: SEASON_DEFAULTS.leaves});
   assert.throws(() => saveSettings({seasons: {leaves: {from: '10-32', to: '11-15'}}}, storage));
   assert.throws(() => saveSettings({seasons: {spring: {from: '03-01', to: '03-10'}}}, storage));
   assert.deepEqual(readSettings(storage).seasons.blossom, {from: '03-30', to: '04-20'});
+});
+
+test('the settings list shows each section\'s current value', async () => {
+  const {displaySummary, notificationsSummary} = await import('../public/settings/summary.js');
+  assert.equal(displaySummary(DEFAULT), '라이트 · 분위기 자동');
+  assert.equal(displaySummary({...DEFAULT, theme: 'system', mood: false, tone: 'evening'}), '기기 설정 · 저녁 톤');
+  assert.equal(displaySummary({...DEFAULT, effects: false}), '라이트 · 분위기 자동 · 효과 꺼짐');
+  assert.equal(displaySummary({...DEFAULT, mood: false, effects: false}), '라이트 · 기본 톤', '분위기를 끄면 효과는 따로 안 적음');
+  assert.equal(notificationsSummary({...DEFAULT, notifications: true}, 'granted'), '켜짐');
+  assert.equal(notificationsSummary({...DEFAULT, notifications: true}, 'default'), '꺼짐', '권한 없으면 켜도 꺼짐');
+  assert.equal(notificationsSummary(DEFAULT, 'denied'), '차단됨');
+  assert.equal(notificationsSummary(DEFAULT, 'unsupported'), '지원 안 됨');
+});
+
+test('every settings section is its own screen linked from the list, with a back link', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const read = path => readFile(new URL(`../public/settings/${path}`, import.meta.url), 'utf8');
+  const list = await read('index.html');
+  const sections = [...list.matchAll(/<a class="row row-link" href="\/settings\/([a-z-]+)\/">/g)].map(m => m[1]);
+  assert.deepEqual(sections, ['display', 'notifications', 'about']);
+  for (const section of sections) {
+    const html = await read(`${section}/index.html`);
+    assert.ok(html.includes('<a class="back-link" href="/settings/">설정</a>'), `${section}: 뒤로 링크`);
+    assert.ok(html.includes('id="tabbar"'), `${section}: 하단 탭`);
+    for (const [, src] of html.matchAll(/<script type="module" src="([^"]+)"/g)) {
+      await readFile(new URL(`../public${src}`, import.meta.url)); // 불러오는 스크립트가 실제로 있어야 함
+    }
+  }
+});
+
+test('the season default checkbox resets the ranges and locks them until unchecked', () => {
+  const storage = memory();
+  assert.equal(readSettings(storage).seasonsDefault, true, '처음엔 기본값 사용');
+  assert.deepEqual(saveSettings({seasons: {blossom: {from: '03-30', to: '04-20'}}}, storage).seasons, SEASON_DEFAULTS, '체크된 동안은 날짜를 바꿔도 기본값');
+  saveSettings({seasonsDefault: false}, storage);
+  saveSettings({seasons: {blossom: {from: '03-30', to: '04-20'}}}, storage);
+  assert.deepEqual(readSettings(storage).seasons.blossom, {from: '03-30', to: '04-20'});
+  const reset = saveSettings({seasonsDefault: true}, storage);
+  assert.deepEqual(reset.seasons, SEASON_DEFAULTS, '다시 체크하면 기본 기간으로');
+  assert.deepEqual(JSON.parse(storage.data['haru-settings-v1']).seasons, SEASON_DEFAULTS, 'theme.js가 읽는 저장값도 기본값');
+  assert.throws(() => saveSettings({seasonsDefault: 'yes'}, storage));
+  // 체크 기능이 생기기 전에 저장된 설정: 바꾼 기간이 있으면 체크 해제 상태로 이어짐
+  const old = memory({'haru-settings-v1': JSON.stringify({seasons: {blossom: {from: '03-30', to: '04-20'}, leaves: SEASON_DEFAULTS.leaves}})});
+  assert.equal(readSettings(old).seasonsDefault, false);
+  assert.equal(readSettings(old).seasons.blossom.from, '03-30');
 });

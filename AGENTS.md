@@ -38,8 +38,10 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css
-public/settings/        설정 화면 + settings.css (도움말 버튼, 분위기 설명 시트의 색 견본)
-public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
+public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
+  display/ effects/ notifications/ about/   항목별 하위 화면 (화면·효과·알림·하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+                        제목 위에 <a class="back-link" href="/settings/">‹ 설정</a>를 둡니다 (뒤로·오른쪽 밀기는 shell.js가 처리)
+public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
                         로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
@@ -56,7 +58,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
    - 색은 **`light-dark(라이트, 다크)`로 한 줄에 짝지어** 적습니다. 다크 블록(`:root[data-theme='dark']`)에는 그림자처럼 색이 아닌 값만 둡니다.
    - 파스텔 6색(peach·mint·sky·lavender·butter·rose)은 `-soft`(바탕)와 `-ink`(글자·아이콘) 짝입니다. 요소에 `hue-<색>` 클래스를 붙이면 `--hue-soft/--hue-ink`로 씁니다.
    - 시간대·날씨에 따라 바뀔 바탕 빛은 `--glow-1~3`입니다.
-2. **공통 부품** (`public/style.css` 아래쪽): 카드, 버튼, 아이콘 버튼, 탭 바, 토스트, 시트, 묶음 목록 행, 스위치, 여러 개 중 하나 고르기.
+2. **공통 부품** (`public/style.css` 아래쪽): 카드, 버튼, 아이콘 버튼, 탭 바, 토스트, 시트, 묶음 목록 행, 들어가는 목록 행(`a.row.row-link`, 오른쪽 ›), 하위 화면 뒤로 링크(`.back-link`), 스위치, 여러 개 중 하나 고르기.
    **두 화면 이상에서 쓰면 공통 부품**으로 올립니다.
 3. **화면별 배치** (`public/<화면>/<화면>.css`): 그 화면에만 있는 모양. **색·그림자 값을 직접 적지 않고 변수만** 씁니다 (`tests/style-rules.test.mjs`가 검사).
 - 기능 모듈의 CSS(`public/<id>/<id>.css`)는 그 기능 화면이 불러오고, 홈 위젯용으로는 `widgets.js`가 `loadStyle()`로 불러옵니다.

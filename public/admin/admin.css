@@ -26,6 +26,7 @@
 .account-row { width: 100%; border: 0; background: none; text-align: left; }
 .account-row:active { background: var(--card-pressed); }
 .account-row .chevron { margin-left: 0; }
+.role-admin { color: var(--accent); font-weight: 700; } /* 계정 줄의 '관리자' 표기 */
 .avatar {
   display: grid;
   place-items: center;

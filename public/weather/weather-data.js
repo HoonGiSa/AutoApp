@@ -1,7 +1,11 @@
 // 날씨 화면과 홈 위젯이 같이 쓰는 날씨 불러오기.
 // 현재 위치는 소수 둘째 자리(약 1km)까지만 서버로 보내고, 서버는 기상청에 격자 번호(약 5km)만 보냅니다.
 
+import {createPlaceStore} from '/weather/my-places.js';
+
 const API = '/api/weather';
+// 날씨 화면에서 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
+export const LAST_PLACE_KEY = 'haru-weather-place-v1';
 
 async function get(path) {
   const response = await fetch(path);
@@ -48,3 +52,24 @@ export function shareMood(weather) {
 }
 
 export const degrees = value => (typeof value === 'number' ? `${Math.round(value)}°` : '–');
+
+// 날씨 화면에서 마지막으로 본 지역. 현재 위치였다면 위치 권한이 이미 허용된 경우에만 현재 위치를 쓰고
+// (설정 화면에서 갑자기 권한을 묻지 않도록), 아니면 내가 추가한 첫 지역을 씁니다.
+async function lastPlace() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(LAST_PLACE_KEY)); } catch {}
+  if (saved?.current) {
+    const permission = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
+    if (permission?.state === 'granted') return {current: true};
+  }
+  const places = await createPlaceStore(localStorage).list().catch(() => []);
+  const found = places.find(p => p.id === saved?.id) || places[0];
+  return found ? {name: found.name, lat: found.lat, lon: found.lon} : {region: 'seoul-jung'};
+}
+
+// 바탕 분위기용 날씨가 없거나 오래됐을 때(예: 설정 › 화면의 분위기 설명) 마지막으로 본 지역의 날씨를 받아 둡니다.
+export async function refreshMoodWeather() {
+  const weather = await loadWeather(await lastPlace());
+  shareMood(weather);
+  return weather;
+}

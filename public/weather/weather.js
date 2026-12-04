@@ -1,14 +1,14 @@
 // 날씨 화면: 현재 위치 또는 내가 추가한 지역을 고르면 지금 날씨, 오늘 최저·최고, 6시간 예보를 보여줍니다.
 // 지역은 검색해서 추가하고, 편집에서 지웁니다.
 import {toast} from '/shell.js';
-import {loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
+import {LAST_PLACE_KEY, loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
 import {currentBlock, el, factsLine} from '/weather/weather-view.js';
 import {dailyList, hourlyChart, infoTiles} from '/weather/weather-charts.js';
 
 const $ = id => document.getElementById(id);
 const store = createPlaceStore(localStorage);
-const SELECTED_KEY = 'haru-weather-place-v1'; // 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
+const SELECTED_KEY = LAST_PLACE_KEY; // 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
 
 let places = [];
 let editing = false;
