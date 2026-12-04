@@ -19,6 +19,9 @@ AI 비서 "훈비스"(오픈클로 + 텔레그램, 별도 프로젝트)는 AutoA
 ```
 server.mjs              진입점 (npm start, 운영은 미니PC)
 core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places)
+  db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
+  migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
+data/                   (git 제외) 미니PC의 DB 파일 haru.db와 backups/ (14일치)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
@@ -68,6 +71,14 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 시트 안에서 제목 위에 다른 요소를 두지 않습니다 (끌기 영역은 시트 위쪽 76px).
 - 시트 바닥 버튼은 `.sheet-actions` (두 개: 취소·확인, 하나: `.sheet-actions.single`).
 - 새 시트를 만들면 손잡이를 끌어 닫히는지 화면에서 확인합니다.
+
+## 데이터(DB) 규칙
+- DB는 SQLite 파일 하나(`data/haru.db`, 위치는 `HARU_DB_PATH`로 바꿀 수 있음). 서버를 켤 때(`startDatabase`) 열고 구조를 최신으로 맞춥니다.
+- **표 구조는 `core/migrations/NNN-이름.sql`로만 바꿉니다.** 이미 적용된 파일은 고치지 않고 다음 번호 파일을 추가합니다 (`tests/db.test.mjs`가 번호·적용을 검사).
+- **SQL은 `core/db.mjs`와 저장소 코드(`core/*-store.mjs`, `modules/<id>/store.mjs`)에만** 둡니다. API·화면 코드는 저장소 함수만 부릅니다.
+- 나중에 바꾸기 어려운 약속: ID는 `newId()` 무작위 문자열(순번은 밖으로 안 드러나는 사용 기록만), 시간은 UTC 밀리초 정수, 계정은 지우지 않고 `status`로 정지,
+  표는 `STRICT`, 늘어날 수 있는 값(역할·로그인 방법)은 CHECK 대신 코드에서 검사, 사진·동영상 같은 큰 파일은 DB에 넣지 않음.
+- 테스트는 `openDb(':memory:')`를 씁니다. 실제 DB 파일을 만들지 않습니다.
 
 ## API 규칙
 - 공통: `GET /api/status`, `GET /api/modules`

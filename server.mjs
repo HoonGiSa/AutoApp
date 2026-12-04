@@ -1,18 +1,41 @@
 import http from 'node:http';
+import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
+import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
 
 // 하루(AutoApp) 진입점입니다.
 // `npm start`로 실행하면 HOST:PORT(기본 127.0.0.1:4317)에서 서버를 엽니다 (운영: 미니PC).
 // 기본 내보내기(요청 처리 함수)와 api는 테스트·진단 도구가 서버를 띄우지 않고 씁니다.
+// DB는 서버를 실제로 켤 때만 엽니다 (테스트가 data/haru.db를 만들지 않도록).
 
 const app = createApp({modules: createModules()});
+const BACKUP_CHECK_MS = 6 * 60 * 60 * 1000; // 6시간마다 확인, 하루 한 번만 실제 복사
 
 export const api = app.api;
 export default app.handler;
 
+// DB를 열어 구조를 최신으로 맞추고, 하루 한 번 data/backups/에 복사본을 만듭니다.
+export function startDatabase(path = process.env.HARU_DB_PATH || DEFAULT_DB_PATH) {
+  const db = openDb(path);
+  console.log(`DB 준비: ${path} (구조 버전 ${schemaVersion(db)})`);
+  const backupDir = join(dirname(path), 'backups');
+  const backup = () => {
+    try {
+      const result = backupDb(db, backupDir);
+      if (result.created) console.log(`DB 백업: ${result.file}`);
+    } catch (error) {
+      console.error(`DB 백업 실패: ${error.message}`);
+    }
+  };
+  backup();
+  setInterval(backup, BACKUP_CHECK_MS).unref();
+  return db;
+}
+
 export function startServer() {
+  startDatabase();
   const host = process.env.HOST || '127.0.0.1';
   const port = Number(process.env.PORT || 4317);
   return http.createServer(app.handler).listen(port, host, () => {
