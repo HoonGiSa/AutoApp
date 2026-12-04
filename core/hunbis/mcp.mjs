@@ -1,0 +1,107 @@
+import {canUse, HUNBIS} from '../auth/access.mjs';
+import {Reply} from '../reply.mjs';
+import {createSettingsStore} from '../settings-store.mjs';
+
+// 훈비스(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버입니다. 주소: POST /api/mcp (Streamable HTTP, JSON 응답)
+// - 인증: 계정별 기기 토큰 (Authorization: Bearer haru_..., scopes에 'hunbis'). 오픈클로에는 사람마다 다른 토큰으로 등록합니다.
+// - 도구는 각 기능 모듈의 tools에서 모읍니다 (modules/<id>/tools.mjs). 이름은 '<모듈 id>_<도구 이름>'.
+//   그 계정이 쓸 수 있는 기능의 도구만 보여주고, 부를 때도 다시 검사합니다. 새 모듈에 tools를 적으면 자동으로 늘어납니다.
+// - 오픈클로는 먼저 server/discover(2026-07-28 방식)를 보내고, 모른다고 답하면 initialize 방식으로 다시 연결합니다.
+
+export const MCP_PATH = '/api/mcp';
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const RESULT_MAX = 12000; // 도구 결과 최대 글자 수 (AI에게 넘기는 양)
+
+// 훈비스에게 주는 사용 안내 (오픈클로가 도구 목록과 함께 전달, 2000자 이내)
+export const MCP_INSTRUCTIONS = [
+  '하루(Haru)는 이 사용자의 가족용 생활 앱입니다. 이 서버의 도구는 하루에 있는 기능과 사용자의 저장 정보(저장한 길, 날씨 지역 등)를 씁니다.',
+  '대중교통·날씨처럼 하루 도구가 다루는 일은 반드시 하루 도구를 먼저 쓰세요.',
+  '하루 도구가 없거나, 실패하거나, 답이 부족할 때만 다른 도구(웹 검색 등)를 쓰세요. 그때는 하루가 아닌 다른 출처라고 밝히세요.',
+].join('\n');
+
+const rpcError = (id, code, message) => ({jsonrpc: '2.0', id: id ?? null, error: {code, message}});
+const rpcResult = (id, result) => ({jsonrpc: '2.0', id, result});
+
+export function collectTools(modules) {
+  return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
+}
+
+export function createMcpRoutes({db, store, modules}) {
+  const settings = createSettingsStore(db);
+  const tools = collectTools(modules);
+
+  function who(req) {
+    const header = req?.headers?.authorization || '';
+    const found = header.startsWith('Bearer ') ? store.findDeviceToken(header.slice(7).trim()) : null;
+    if (!found || !found.scopes.includes(HUNBIS) || !canUse(found.account, HUNBIS)) return null;
+    return found;
+  }
+
+  const visible = account => tools.filter(tool => canUse(account, tool.module));
+
+  function userData(userId) {
+    const values = settings.list(userId);
+    return key => {
+      try { return values[key] ? JSON.parse(values[key]) : null; } catch { return null; }
+    };
+  }
+
+  async function callTool(found, params) {
+    const tool = visible(found.account).find(t => t.fullName === params?.name);
+    if (!tool) return {content: [{type: 'text', text: '쓸 수 없는 도구예요.'}], isError: true};
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    store.audit({userId: found.account.id, via: 'hunbis', action: 'tool', detail: {tool: tool.fullName}});
+    try {
+      const result = await tool.run({args, account: found.account, userData: userData(found.account.id)});
+      const text = JSON.stringify(result);
+      return {content: [{type: 'text', text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(생략)` : text}]};
+    } catch (error) {
+      // 사용자에게 보여줄 오류(ApiError)만 그대로, 나머지는 일반 문구 (키·주소가 섞이지 않게)
+      const message = error.status ? error.message : '하루에서 처리하지 못했어요. 잠시 후 다시 시도하세요.';
+      return {content: [{type: 'text', text: message}], isError: true};
+    }
+  }
+
+  async function answer(found, message) {
+    const {id, method, params} = message || {};
+    const isNotification = id === undefined || id === null;
+    if (message?.jsonrpc !== '2.0' || typeof method !== 'string') return rpcError(id, -32600, 'Invalid Request');
+    if (isNotification) return null; // notifications/initialized 등은 답하지 않음
+    switch (method) {
+      case 'initialize': {
+        const asked = params?.protocolVersion;
+        return rpcResult(id, {
+          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+          capabilities: {tools: {listChanged: false}},
+          serverInfo: {name: 'haru', title: '하루', version: '1'},
+          instructions: MCP_INSTRUCTIONS,
+        });
+      }
+      case 'ping':
+        return rpcResult(id, {});
+      case 'tools/list':
+        return rpcResult(id, {
+          tools: visible(found.account).map(t => ({name: t.fullName, description: t.description, inputSchema: t.input})),
+        });
+      case 'tools/call':
+        return rpcResult(id, await callTool(found, params));
+      default:
+        return rpcError(id, -32601, `Method not found: ${method}`); // server/discover도 여기로 → 오픈클로가 initialize로 다시 연결
+    }
+  }
+
+  async function handle({body, req}) {
+    const found = who(req);
+    if (!found) return new Reply({status: 401, body: rpcError(null, -32001, '훈비스 토큰이 없거나 권한이 없어요.')});
+    const batch = Array.isArray(body);
+    const answers = (await Promise.all((batch ? body : [body]).map(message => answer(found, message)))).filter(Boolean);
+    if (!answers.length) return new Reply({status: 202, body: {}});
+    return batch ? answers : answers[0];
+  }
+
+  // access 'public': 로그인 쿠키가 아니라 위의 기기 토큰으로 직접 검사합니다.
+  return [
+    {method: 'POST', path: MCP_PATH, access: 'public', core: true, handle},
+    {method: 'GET', path: MCP_PATH, access: 'public', core: true, handle: () => new Reply({status: 405, body: {error: 'POST만 받아요.'}})},
+  ];
+}

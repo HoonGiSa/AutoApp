@@ -9,6 +9,7 @@
     "start": "node --env-file-if-exists=.env server.mjs",
     "check": "node scripts/check.mjs",
     "test": "node --test \"**/*.test.mjs\"",
-    "update:minipc": "node scripts/update-minipc.mjs"
+    "update:minipc": "node scripts/update-minipc.mjs",
+    "hunbis:sync": "node scripts/hunbis-sync.mjs"
   }
 }

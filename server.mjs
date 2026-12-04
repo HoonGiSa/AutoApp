@@ -3,6 +3,7 @@ import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
+import {createMcpRoutes} from './core/hunbis/mcp.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
 
@@ -44,7 +45,9 @@ export function createServerApp(db, env = process.env) {
   const cleanup = () => auth.store.deleteExpiredSessions();
   cleanup();
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
-  return createApp({modules, env, auth});
+  // 훈비스(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
+  const mcp = createMcpRoutes({db, store: auth.store, modules});
+  return createApp({modules, env, auth, routes: mcp});
 }
 
 export function startServer() {

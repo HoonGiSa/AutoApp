@@ -16,3 +16,13 @@ export async function searchPlaces({query, kind = 'keyword', size = 10, env = pr
     y: d.y,
   }));
 }
+
+// 장소 이름이나 주소 하나를 좌표로 바꿉니다 (훈비스 도구용). 키워드로 먼저, 없으면 주소로 찾습니다. 못 찾으면 null.
+export async function findPlace(query, {env = process.env, fetchJson} = {}) {
+  if (!query) return null;
+  for (const kind of ['keyword', 'address']) {
+    const [first] = await searchPlaces({query, kind, size: 1, env, fetchJson}).catch(() => []);
+    if (first?.x && first?.y) return first;
+  }
+  return null;
+}

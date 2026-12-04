@@ -1,6 +1,6 @@
 import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
-import {searchPlaces} from '../../core/places.mjs';
+import {findPlace, searchPlaces} from '../../core/places.mjs';
 import {createAirService} from './air.mjs';
 import {ForecastError, itemsOf, minMaxBase, ncstBase, nextHourKey, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
 import {inKorea, toGrid} from './grid.mjs';
@@ -8,6 +8,7 @@ import {LAND_CAPITAL, midBase, nearestCity, parseMid, previousRelease} from './m
 import {REGIONS} from './regions.mjs';
 import {sunTimes} from './sun.mjs';
 import {createUvService} from './uv.mjs';
+import {weatherTools} from './tools.mjs';
 
 // 날씨 모듈: 지금 날씨, 오늘 최저/최고, 약 하루치 시간별 예보, 10일 주간예보, 일출·일몰, 미세먼지, 자외선.
 // API 주소는 /api/weather/<path> 입니다. 인증키는 KMA_API_KEY 하나(공공데이터포털 인증키)를 함께 씁니다.
@@ -230,6 +231,8 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     widgets: [
       {type: 'today', name: '오늘 날씨', description: '지역 또는 현재 위치의 지금 날씨와 최저·최고'},
     ],
+    // 훈비스(AI 비서) 도구: modules/weather/tools.mjs
+    tools: weatherTools({findPlace: query => findPlace(query, {env, fetchJson}), current}),
     routes: [
       {method: 'GET', path: 'status', handle: status},
       {method: 'GET', path: 'regions', handle: regions},

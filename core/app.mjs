@@ -35,7 +35,8 @@ const BASE_HEADERS = {
 
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 
-export function createApp({modules, env = process.env, auth = null}) {
+// routes: 그 밖의 공통 경로 (훈비스 MCP 서버 등, {method, path, handle, access, core})
+export function createApp({modules, env = process.env, auth = null, routes: extraRoutes = []}) {
   const routes = new Map();
   const knownPaths = new Set();
   const loginOn = Boolean(auth?.enabled);
@@ -64,7 +65,7 @@ export function createApp({modules, env = process.env, auth = null}) {
       register(route.method, `/api/${module.id}/${route.path}`, route.handle, {access: route.access || `feature:${module.id}`});
     }
   }
-  for (const route of auth?.routes || []) register(route.method, route.path, route.handle, route);
+  for (const route of [...(auth?.routes || []), ...extraRoutes]) register(route.method, route.path, route.handle, route);
 
   function findRoute(method, pathname) {
     const route = routes.get(`${method} ${pathname}`);

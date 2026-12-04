@@ -212,5 +212,32 @@ export function createAccountStore(db) {
     deleteUserSession: (userId, id) => run('DELETE FROM sessions WHERE id = ? AND user_id = ?', id, userId).changes > 0,
     deleteOtherSessions: (userId, keepId) => run('DELETE FROM sessions WHERE user_id = ? AND id != ?', userId, keepId).changes,
     deleteExpiredSessions: (now = Date.now()) => run('DELETE FROM sessions WHERE expires_at <= ?', now).changes,
+
+    // ── 기기 토큰 (훈비스·시리 단축어처럼 쿠키 없이 부르는 곳) ──
+    // 원문은 만들 때 한 번만 돌려주고, DB에는 해시와 구분용 앞자리만 둡니다. scopes: 할 수 있는 일 목록 (예: ['hunbis'])
+    createDeviceToken(userId, {name, scopes = []}, now = Date.now()) {
+      const token = `haru_${randomBytes(32).toString('base64url')}`;
+      const id = newId();
+      run('INSERT INTO device_tokens (id, user_id, name, prefix, token_hash, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, userId, String(name).slice(0, 40), token.slice(0, 10), hashToken(token), JSON.stringify(scopes), now);
+      return {id, token};
+    },
+
+    // 원문으로 토큰과 계정을 찾습니다. 끊긴 토큰·정지 계정이면 null. 마지막 사용은 10분에 한 번 기록.
+    findDeviceToken(token, now = Date.now()) {
+      if (typeof token !== 'string' || !token.startsWith('haru_') || token.length > 100) return null;
+      const row = one(`SELECT t.id AS token_id, t.scopes, t.revoked_at, t.last_used_at AS token_used, u.*
+        FROM device_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?`, hashToken(token));
+      if (!row || row.revoked_at !== null || row.status !== 'active') return null;
+      if (!row.token_used || now - row.token_used > TOUCH_EVERY) run('UPDATE device_tokens SET last_used_at = ? WHERE id = ?', now, row.token_id);
+      return {tokenId: row.token_id, scopes: JSON.parse(row.scopes), account: account(row)};
+    },
+
+    listDeviceTokens: userId => all(`SELECT id, name, prefix, scopes, created_at, last_used_at FROM device_tokens
+      WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at`, userId)
+      .map(r => ({id: r.id, name: r.name, prefix: r.prefix, scopes: JSON.parse(r.scopes), createdAt: r.created_at, lastUsedAt: r.last_used_at})),
+
+    revokeDeviceToken: (userId, id, now = Date.now()) =>
+      run('UPDATE device_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL', now, id, userId).changes > 0,
   };
 }

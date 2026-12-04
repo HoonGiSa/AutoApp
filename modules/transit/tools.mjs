@@ -1,0 +1,95 @@
+import {ApiError} from '../../core/errors.mjs';
+
+// 훈비스(AI 비서)가 쓰는 대중교통 도구. 하루의 MCP 서버(core/hunbis/mcp.mjs)가 모아서 훈비스에게 보여줍니다.
+// 도구 약속(모든 모듈 공통, AGENTS.md 참고): {name, description, input(JSON Schema), run({args, account, userData})}
+// 결과는 사람이 아니라 AI가 읽으므로 필요한 값만 짧게 돌려줍니다.
+
+const KIND = {1: '지하철', 2: '버스', 3: '도보'};
+const TRIPS_KEY = 'commute-pilot-trips-v2';
+
+function savedTrips(userData) {
+  const trips = userData(TRIPS_KEY);
+  return Array.isArray(trips) ? trips : [];
+}
+
+function routeText(route) {
+  return {
+    minutes: route.minutes,
+    fare: route.fare,
+    transfers: route.transfers,
+    walkMinutes: route.walkMinutes,
+    steps: route.segments.map(s => (s.type === 3
+      ? `도보 ${s.minutes ?? '?'}분`
+      : `${KIND[s.type] || '이동'} ${s.lines.slice(0, 3).join('/')}: ${s.start} → ${s.end} (${s.stops ?? '?'}정거장, ${s.minutes ?? '?'}분)`)),
+  };
+}
+
+function arrivalText(groups) {
+  return groups.map(group => ({
+    at: group.start,
+    lines: group.items.map(item => ({
+      line: item.line || item.label || item.station || '',
+      status: item.status,
+      next: (item.arrivals || []).slice(0, 2).map(a => [a.message, a.kind, a.destination && `${a.destination} 방면`].filter(Boolean).join(' · ')),
+      note: item.message || undefined,
+    })),
+  }));
+}
+
+export function transitTools({findPlace, searchRoutes, liveArrivals}) {
+  async function place(text, label) {
+    const found = await findPlace(String(text || '').trim());
+    if (!found) throw new ApiError(404, `${label} "${text}"을(를) 찾지 못했어요. 더 자세한 장소 이름이나 주소로 다시 물어봐 주세요.`);
+    return found;
+  }
+
+  return [
+    {
+      name: 'saved_trips',
+      description: '사용자가 하루 대중교통에 저장해 둔 길(예: 출근, 퇴근) 목록을 봅니다.',
+      input: {type: 'object', properties: {}, additionalProperties: false},
+      run: async ({userData}) => ({
+        trips: savedTrips(userData).map(t => ({name: t.name, from: t.origin.name, to: t.destination.name})),
+      }),
+    },
+    {
+      name: 'routes',
+      description: '대중교통 경로를 찾고, 가장 좋은 경로의 승차 지점 실시간 도착정보를 함께 알려줍니다. '
+        + '저장한 길 이름(trip)이나 출발지·도착지(from, to: 장소 이름이나 주소)를 주세요. 한국 대중교통만 됩니다.',
+      input: {
+        type: 'object',
+        properties: {
+          trip: {type: 'string', description: '저장한 길 이름 (예: 출근)'},
+          from: {type: 'string', description: '출발지 장소 이름이나 주소'},
+          to: {type: 'string', description: '도착지 장소 이름이나 주소'},
+        },
+        additionalProperties: false,
+      },
+      run: async ({args, userData}) => {
+        let origin;
+        let destination;
+        if (args.trip) {
+          const trip = savedTrips(userData).find(t => t.name === String(args.trip).trim());
+          if (!trip) throw new ApiError(404, `저장한 길 "${args.trip}"이(가) 없어요. saved_trips로 이름을 확인하세요.`);
+          ({origin, destination} = trip);
+        } else {
+          if (!args.from || !args.to) throw new ApiError(400, 'trip 또는 from·to가 필요해요.');
+          [origin, destination] = await Promise.all([place(args.from, '출발지'), place(args.to, '도착지')]);
+        }
+        const url = new URL('http://haru/');
+        url.search = new URLSearchParams({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y}).toString();
+        const {routes, fetchedAt} = await searchRoutes({url});
+        if (!routes.length) return {from: origin.name, to: destination.name, routes: [], note: '대중교통 경로가 없어요.'};
+        let live;
+        try {
+          const liveUrl = new URL('http://haru/');
+          liveUrl.searchParams.set('route', routes[0].arrivalToken);
+          live = arrivalText((await liveArrivals({url: liveUrl})).groups);
+        } catch {
+          live = '실시간 도착정보를 가져오지 못했어요.';
+        }
+        return {from: origin.name, to: destination.name, fetchedAt, best: routeText(routes[0]), bestLiveArrivals: live, others: routes.slice(1, 3).map(routeText)};
+      },
+    },
+  ];
+}
