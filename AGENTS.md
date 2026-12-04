@@ -5,7 +5,7 @@ AI 코딩 도구(Codex, Claude Code 등)가 이 저장소에서 작업할 때 �
 
 ## 프로젝트 한 줄 요약
 **하루**는 일상 기능을 모은 개인 생활 자동화 서비스입니다 (저장소·배포 이름은 아직 AutoApp). 사용자는 웹 화면(아이폰)으로 쓰고,
-AI 비서 "훈비스"(오픈클로 + GPT, 별도 프로젝트)는 하루 메신저·시리를 통해 AutoApp의 API를 도구로 호출합니다 (준비 중).
+AI 비서 "훈비스"(오픈클로 + GPT, 미니PC에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다. 하루 메신저·시리 연결은 준비 중.
 
 ## 설계 원칙
 - **기능은 모듈 단위**: `modules/<id>/index.mjs`가 API를 정의하고, `public/<id>/`가 화면입니다.
@@ -23,6 +23,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
                         쿠키·주소 이동 응답(reply)
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
+  hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
@@ -56,6 +57,7 @@ public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 �
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
+scripts/hunbis-sync.mjs 미니PC에서 계정별 훈비스 비서·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
 scripts/update-minipc.mjs  노트북에서 미니PC 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니PC에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
                         (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
@@ -115,6 +117,17 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - `handle({url, body, account})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
   `account`는 로그인한 계정(로그인이 꺼져 있으면 null).
 - 권한: 경로에 `access`를 적습니다. 기본은 `'feature:<모듈 id>'`(그 기능 권한이 있는 사람, 관리자는 전부). 그 밖에 `'public'`·`'user'`·`'admin'`.
+
+## 훈비스(AI 비서) 규칙
+- 훈비스 = 미니PC의 오픈클로(127.0.0.1:18789, 토큰은 ~/.openclaw/openclaw.json에만). 하루와는 MCP로 연결: 오픈클로가 `/api/mcp`를 부릅니다.
+- **기능 모듈이 자기 도구를 정의**합니다: 모듈 정의의 `tools: [{name, description, input, run({args, account, userData})}]` (보통 `modules/<id>/tools.mjs`).
+  MCP 서버가 모아 `<모듈 id>_<이름>`으로 보여주고, 그 계정의 기능 권한이 있는 도구만 노출·실행합니다. 새 모듈에 tools를 적으면 훈비스가 자동으로 씁니다.
+  `userData(key)`는 그 계정의 계정별 저장 값(저장한 길 등). 결과는 AI가 읽으므로 짧게, 사용자용 오류는 `ApiError`로.
+- 인증은 계정별 기기 토큰(`haru_...`, scopes `hunbis`, DB엔 해시만). 관리자가 훈비스를 끄면 즉시 막힙니다.
+- 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 계정이나 권한이 바뀌면 미니PC에서 `npm run hunbis:sync`.
+- 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니PC를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
+- 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
+  ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.
