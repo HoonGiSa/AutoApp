@@ -57,7 +57,7 @@ test('every settings section is its own screen linked from the list, with a back
   const read = path => readFile(new URL(`../public/settings/${path}`, import.meta.url), 'utf8');
   const list = await read('index.html');
   const sections = [...list.matchAll(/<a class="row row-link" href="\/settings\/([a-z-]+)\/">/g)].map(m => m[1]);
-  assert.deepEqual(sections, ['display', 'notifications', 'about']);
+  assert.deepEqual(sections, ['account', 'display', 'notifications', 'about']);
   for (const section of sections) {
     const html = await read(`${section}/index.html`);
     assert.ok(html.includes('<a class="back-link" href="/settings/">설정</a>'), `${section}: 뒤로 링크`);
@@ -83,4 +83,18 @@ test('the season default checkbox resets the ranges and locks them until uncheck
   const old = memory({'haru-settings-v1': JSON.stringify({seasons: {blossom: {from: '03-30', to: '04-20'}, leaves: SEASON_DEFAULTS.leaves}})});
   assert.equal(readSettings(old).seasonsDefault, false);
   assert.equal(readSettings(old).seasons.blossom.from, '03-30');
+});
+
+test('logged-in devices get a readable name and relative time', async () => {
+  const {deviceName, agoText} = await import('../public/settings/account/devices.js');
+  assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'), '아이폰 · Safari');
+  assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'), '아이폰 · 홈 화면 앱');
+  assert.equal(deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0'), '윈도우 PC · Edge');
+  assert.equal(deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36'), '윈도우 PC · Chrome');
+  assert.equal(deviceName(''), '알 수 없는 기기');
+  const now = Date.UTC(2026, 11, 4, 12);
+  assert.equal(agoText(now - 20000, now), '방금');
+  assert.equal(agoText(now - 5 * 60000, now), '5분 전');
+  assert.equal(agoText(now - 3 * 3600000, now), '3시간 전');
+  assert.equal(agoText(now - 2 * 86400000, now), '2일 전');
 });

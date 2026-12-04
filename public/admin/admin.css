@@ -1,14 +1,4 @@
-/* 관리자 화면 전용: 예시 안내, 현황 카드, 검색, 계정 목록, 계정 설정 시트. 색은 공통 변수만 씁니다. */
-
-.sample-banner {
-  margin: 0 0 12px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--butter-soft);
-  color: var(--butter-ink);
-  font-size: 13px;
-  font-weight: 600;
-}
+/* 관리자 화면 전용: 현황 카드, 검색, 계정 목록, 계정 설정 시트. 색은 공통 변수만 씁니다. */
 
 /* 현황 카드 (전체·사용 중·정지) */
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -26,7 +16,6 @@
 .account-row { width: 100%; border: 0; background: none; text-align: left; }
 .account-row:active { background: var(--card-pressed); }
 .account-row .chevron { margin-left: 0; }
-.role-admin { color: var(--accent); font-weight: 700; } /* 계정 줄의 '관리자' 표기 */
 .avatar {
   display: grid;
   place-items: center;
@@ -41,11 +30,18 @@
 .avatar.large { flex-basis: 56px; width: 56px; height: 56px; font-size: 22px; }
 .status-badge { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }
 .status-badge.active { background: var(--mint-soft); color: var(--mint-ink); }
-.status-badge.suspended { background: var(--rose-soft); color: var(--rose-ink); }
+.status-badge.disabled { background: var(--rose-soft); color: var(--rose-ink); }
 .list-empty { padding: 14px 16px; }
-.reset { display: block; margin: 16px auto 0; font-size: 14px; color: var(--text-2); }
 
 /* 계정 설정 시트 */
 .account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 .sheet-group { border-radius: 12px; background: var(--bg); }
 .sheet-group .row + .row { border-top: .5px solid var(--line); }
+
+/* 가입 허용 목록: 이메일 입력 + 역할 + 초대 버튼, 그 아래 초대한 이메일 목록 */
+.invite-form { padding: 12px; }
+.invite-form input[type='email'] { width: 100%; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 16px; }
+.invite-actions { display: flex; gap: 8px; margin-top: 8px; }
+.invite-actions .segmented { flex: 1; }
+.invite-list { margin-top: 10px; }
+.invite-list:empty { display: none; }

@@ -2,13 +2,15 @@ import http from 'node:http';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
+import {createAuth} from './core/auth/routes.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
 
 // 하루(AutoApp) 진입점입니다.
 // `npm start`로 실행하면 HOST:PORT(기본 127.0.0.1:4317)에서 서버를 엽니다 (운영: 미니PC).
 // 기본 내보내기(요청 처리 함수)와 api는 테스트·진단 도구가 서버를 띄우지 않고 씁니다.
-// DB는 서버를 실제로 켤 때만 엽니다 (테스트가 data/haru.db를 만들지 않도록).
+// DB와 로그인은 서버를 실제로 켤 때만 엽니다 (테스트가 data/haru.db를 만들지 않도록).
+// 그래서 기본 내보내기는 로그인 없는 앱이고, 실제 서버(startServer)는 DB·로그인을 붙인 앱을 씁니다.
 
 const app = createApp({modules: createModules()});
 const BACKUP_CHECK_MS = 6 * 60 * 60 * 1000; // 6시간마다 확인, 하루 한 번만 실제 복사
@@ -34,11 +36,22 @@ export function startDatabase(path = process.env.HARU_DB_PATH || DEFAULT_DB_PATH
   return db;
 }
 
+// DB를 붙인 실제 앱: 구글 로그인(.env의 GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET·HARU_ADMIN_EMAIL가 모두 있으면 켜짐)
+export function createServerApp(db, env = process.env) {
+  const modules = createModules({env});
+  const auth = createAuth({db, env, moduleIds: modules.map(m => m.id)});
+  console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
+  const cleanup = () => auth.store.deleteExpiredSessions();
+  cleanup();
+  setInterval(cleanup, BACKUP_CHECK_MS).unref();
+  return createApp({modules, env, auth});
+}
+
 export function startServer() {
-  startDatabase();
+  const serverApp = createServerApp(startDatabase());
   const host = process.env.HOST || '127.0.0.1';
   const port = Number(process.env.PORT || 4317);
-  return http.createServer(app.handler).listen(port, host, () => {
+  return http.createServer(serverApp.handler).listen(port, host, () => {
     console.log(`하루 실행 중: http://${host}:${port}`);
   });
 }

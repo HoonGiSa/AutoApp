@@ -102,11 +102,19 @@ function markPushed() {
   if (page && backHref() && cameFrom(backHref())) page.classList.add('pushed');
 }
 
-// 관리자 탭을 보여줄지: 지금은 로그인이 없으므로 로컬 개발 화면(127.0.0.1, localhost)에서만 보여줍니다.
-// 로그인이 생기면 서버가 알려주는 계정 역할(role === 'admin')로 바꿉니다. 실제 권한 검사는 항상 서버가 합니다.
-export function isAdminPreview() {
-  return ['127.0.0.1', 'localhost'].includes(location.hostname);
+// 로그인한 내 계정: {enabled: true, account: {id, name, email, role, features}} 또는 로그인이 꺼져 있으면 {enabled: false, missing}.
+// 한 화면에서 한 번만 받아옵니다.
+let mePromise;
+export function loadMe() {
+  mePromise ||= fetch('/api/auth/me').then(response => response.json()).catch(() => ({}));
+  return mePromise;
 }
+
+// 관리자 탭은 관리자 계정에게만 보입니다 (로그인이 꺼져 있으면 로컬 개발 화면에서만). 실제 권한 검사는 항상 서버가 합니다.
+// 탭이 늦게 나타나 깜빡이지 않도록 지난번 결과를 이 탭(sessionStorage)에 기억해 먼저 그립니다.
+const ADMIN_TAB_KEY = 'haru-admin-tab';
+const isLocal = () => ['127.0.0.1', 'localhost'].includes(location.hostname);
+let showAdminTab = sessionStorage.getItem(ADMIN_TAB_KEY) === '1';
 
 // 탭은 '홈 · 기능 · 설정'과, 관리자에게만 보이는 '관리자'입니다. 각 기능은 '기능' 화면에서 고릅니다.
 function renderTabbar() {
@@ -116,12 +124,21 @@ function renderTabbar() {
   const isHome = path === '/' || path === '/index.html';
   const isSettings = path.startsWith('/settings');
   const isAdmin = path.startsWith('/admin');
-  bar.replaceChildren(
+  const draw = () => bar.replaceChildren(
     tab('/', '홈', ICONS.home, isHome),
     tab('/apps/', '기능', ICONS.module, !isHome && !isSettings && !isAdmin),
     tab('/settings/', '설정', ICONS.settings, isSettings),
+    ...(showAdminTab ? [tab('/admin/', '관리자', ICONS.admin, isAdmin)] : []),
   );
-  if (isAdminPreview()) bar.append(tab('/admin/', '관리자', ICONS.admin, isAdmin));
+  draw();
+  loadMe().then(me => {
+    const admin = me.account?.role === 'admin' || (me.enabled === false && isLocal());
+    sessionStorage.setItem(ADMIN_TAB_KEY, admin ? '1' : '0');
+    if (admin !== showAdminTab) {
+      showAdminTab = admin;
+      draw();
+    }
+  });
 }
 
 // 모든 화면 오른쪽 위에 붓글씨 'Haru' 로고를 같은 자리에 둡니다. 누르면 홈으로 갑니다.
@@ -223,7 +240,7 @@ document.addEventListener('click', event => {
 // 더 넘어가지 않고 살짝 튕기기만 합니다. (Safari가 가장자리 밀기를 가져가면 touchcancel이 와서 아무 일도 하지 않습니다.)
 const SWIPE_MIN_PX = 60;
 function tabOrder() {
-  return ['/', '/apps/', '/settings/', ...(isAdminPreview() ? ['/admin/'] : [])];
+  return ['/', '/apps/', '/settings/', ...(showAdminTab ? ['/admin/'] : [])];
 }
 function currentTab() {
   const path = location.pathname;

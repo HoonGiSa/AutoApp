@@ -77,3 +77,6 @@
 
 /* 효과 목록의 아이콘 */
 .fx-chip { display: grid; place-items: center; flex: 0 0 56px; height: 34px; border-radius: 10px; background: var(--fill); font-size: 18px; }
+
+/* 계정 정보 */
+.logout-group { margin-top: 26px; }

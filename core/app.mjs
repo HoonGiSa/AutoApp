@@ -1,12 +1,16 @@
 import {readFile} from 'node:fs/promises';
 import {extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {canUse, check} from './auth/access.mjs';
 import {ApiError} from './errors.mjs';
+import {Reply} from './reply.mjs';
 
 // 하루(AutoApp)의 공통 서버 기반입니다.
 // - 기능 모듈(modules/)이 등록한 API를 /api/<모듈 id>/<경로>로 연결합니다.
 // - public/ 폴더의 화면 파일을 제공합니다.
 // - 접속 주소 확인, 요청 본문 검사, 오류 응답 형식을 한곳에서 처리합니다.
+// - 로그인(auth, core/auth/routes.mjs)이 켜져 있으면 요청마다 로그인한 계정을 찾아 경로의 access 값으로 권한을 검사하고,
+//   로그인 전인 사람이 화면을 열면 로그인 화면으로 보냅니다. 기능 모듈 API는 기본으로 'feature:<모듈 id>' 권한이 필요합니다.
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const BODY_LIMIT = 1024 * 1024;
@@ -31,18 +35,20 @@ const BASE_HEADERS = {
 
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 
-export function createApp({modules, env = process.env}) {
+export function createApp({modules, env = process.env, auth = null}) {
   const routes = new Map();
   const knownPaths = new Set();
+  const loginOn = Boolean(auth?.enabled);
 
-  function register(method, path, handle) {
-    routes.set(`${method} ${path}`, handle);
+  function register(method, path, handle, {access = 'public', core = false} = {}) {
+    routes.set(`${method} ${path}`, {handle, access, core});
     knownPaths.add(path);
   }
 
-  register('GET', '/api/status', async () => ({ok: true, modules: modules.map(m => m.id)}));
-  register('GET', '/api/modules', async () => ({
-    modules: modules.map(({id, name, description, page, hue, icon, widgets = []}) => ({
+  register('GET', '/api/status', async () => ({ok: true, modules: modules.map(m => m.id), login: loginOn}));
+  // 로그인이 켜져 있으면 그 사람이 쓸 수 있는 기능만 보여줍니다.
+  register('GET', '/api/modules', async ({account}) => ({
+    modules: modules.filter(m => !loginOn || canUse(account, m.id)).map(({id, name, description, page, hue, icon, widgets = []}) => ({
       id,
       name,
       description,
@@ -52,23 +58,32 @@ export function createApp({modules, env = process.env}) {
       // 홈 화면에 올릴 수 있는 위젯 목록. 그리는 코드는 public/<id>/widgets.js에 있습니다.
       widgets: widgets.map(({type, name: widgetName, description: about}) => ({type, name: widgetName, description: about})),
     })),
-  }));
+  }), {access: 'user'});
   for (const module of modules) {
     for (const route of module.routes) {
-      register(route.method, `/api/${module.id}/${route.path}`, route.handle);
+      register(route.method, `/api/${module.id}/${route.path}`, route.handle, {access: route.access || `feature:${module.id}`});
     }
   }
+  for (const route of auth?.routes || []) register(route.method, route.path, route.handle, route);
 
   function findRoute(method, pathname) {
-    const handle = routes.get(`${method} ${pathname}`);
-    if (handle) return handle;
+    const route = routes.get(`${method} ${pathname}`);
+    if (route) return route;
     if (knownPaths.has(pathname)) throw new ApiError(405, '지원하지 않는 요청입니다.');
     throw new ApiError(404, '요청한 기능을 찾지 못했습니다.');
   }
 
-  // 화면 없이 API만 호출합니다. 테스트와 진단 도구, 나중에 훈비스 연동에서 사용합니다.
+  // 화면 없이 API만 호출합니다 (권한 검사 없이). 테스트와 진단 도구가 사용합니다.
   async function api(url, {method = 'GET', body} = {}) {
-    return findRoute(method, url.pathname)({url, body});
+    return findRoute(method, url.pathname).handle({url, body, account: null});
+  }
+
+  // 권한 검사: 로그인이 꺼져 있으면 기능 API는 지금처럼 누구나, 로그인·계정·관리자 API는 '설정 필요'로 거절합니다.
+  function allow(route, account) {
+    if (loginOn) return check(route.access, account);
+    if (route.core && route.access !== 'public') {
+      throw new ApiError(503, `로그인 설정이 필요합니다: ${auth.missing.join(', ')}`);
+    }
   }
 
   function isAllowedHost(host) {
@@ -85,12 +100,19 @@ export function createApp({modules, env = process.env}) {
     }
     const url = new URL(req.url, 'http://localhost');
     try {
+      const who = auth ? auth.identify(req) : {account: null, sessionId: null};
       if (url.pathname.startsWith('/api/')) {
-        const handle = findRoute(req.method, url.pathname);
+        const route = findRoute(req.method, url.pathname);
+        allow(route, who.account);
         const body = req.method === 'POST' ? await readJsonBody(req) : undefined;
-        return sendJson(res, 200, await handle({url, body}));
+        const result = await route.handle({url, body, req, ...who});
+        return result instanceof Reply ? sendReply(res, result) : sendJson(res, 200, result);
       }
       if (req.method !== 'GET') throw new ApiError(405, '지원하지 않는 요청입니다.');
+      // 화면(HTML) 요청: 로그인 전이면 로그인 화면으로 (스크립트·스타일·그림 파일은 그대로 제공)
+      const isPage = url.pathname.endsWith('/') || url.pathname.endsWith('.html') || !extname(url.pathname);
+      const goTo = isPage && auth ? auth.gatePage(url, who) : null;
+      if (goTo) return sendReply(res, new Reply({status: 302, location: goTo}));
       return await sendStatic(res, url.pathname);
     } catch (error) {
       const message = error.status ? error.message : '처리 중 오류가 발생했습니다. 설정과 외부 서비스 상태를 확인하세요.';
@@ -99,6 +121,17 @@ export function createApp({modules, env = process.env}) {
   }
 
   return {api, handler};
+}
+
+function sendReply(res, reply) {
+  const headers = {...BASE_HEADERS};
+  if (reply.cookies.length) headers['Set-Cookie'] = reply.cookies;
+  if (reply.location) {
+    res.writeHead(reply.status, {...headers, Location: reply.location});
+    return res.end();
+  }
+  res.writeHead(reply.status, {...headers, 'Content-Type': 'application/json; charset=utf-8'});
+  res.end(JSON.stringify(reply.body));
 }
 
 function sendJson(res, status, data) {

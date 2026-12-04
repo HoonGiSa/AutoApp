@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>환영해요 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/login/login.css">
+</head>
+<body>
+  <!-- 처음 로그인한 사람에게 한 번만: 하루에서 쓸 이름 확인 + 저장하는 정보 안내. 마치기 전에는 서버가 다른 화면 대신 여기로 보냅니다. -->
+  <main class="page login-page">
+    <div class="login-hero">
+      <p class="login-logo" lang="en">Haru</p>
+      <h1>반가워요!</h1>
+      <p class="login-sub">하루에서 부를 이름을 확인해 주세요</p>
+    </div>
+
+    <form id="welcome-form" class="card login-card">
+      <label class="field-label" for="welcome-name">이름</label>
+      <input id="welcome-name" class="text-field" type="text" maxlength="20" autocomplete="nickname" required>
+      <p class="login-note left">구글 계정 이름을 가져왔어요. 가족끼리 부르는 이름(예: 여보, 엄마)으로 바꿔도 돼요. 나중에 설정 › 계정 정보에서 바꿀 수 있어요.</p>
+
+      <h2 class="welcome-title">하루가 저장하는 정보</h2>
+      <ul class="welcome-list">
+        <li><strong>구글 계정 이메일·고유번호</strong> 로그인할 때 본인인지 확인해요</li>
+        <li><strong>위에 적은 이름</strong> 화면과 관리자 목록에 보여요</li>
+        <li><strong>로그인한 기기</strong> 기기 목록과 원격 로그아웃에 써요</li>
+        <li><strong>사용 기록</strong> 누가 언제 무엇을 바꿨는지 남겨요</li>
+      </ul>
+      <p class="login-note left">비밀번호는 받지 않아요. 정보는 우리 집 미니PC에만 저장되고 밖으로 보내지 않아요.</p>
+
+      <p id="welcome-error" class="login-error" role="alert" hidden></p>
+      <button class="primary-button wide" type="submit">시작하기</button>
+    </form>
+  </main>
+  <script type="module" src="/welcome/welcome.js"></script>
+</body>
+</html>

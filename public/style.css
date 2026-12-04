@@ -376,6 +376,19 @@ a.row-link:active { background: var(--fill); }
 }
 .row-link .row-value { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 버튼으로 만든 목록 행 (눌러서 시트를 여는 줄 등): 버튼 기본 모양을 지우고 줄처럼 */
+button.row-plain { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.row-plain:active { background: var(--fill); }
+/* 줄 오른쪽의 작은 버튼 (로그아웃·연결 끊기 등), 위험한 동작은 .danger */
+.pill-button.small { flex: none; padding: 6px 12px; font-size: 13px; }
+.pill-button.danger { background: var(--rose-soft); color: var(--danger); }
+.row-button.danger { color: var(--danger); font-weight: 600; }
+.block-button { display: block; margin: 8px auto 0; font-size: 14px; }
+/* 제목 옆 작은 표시 (예: '이 기기') */
+.tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 800; vertical-align: 2px; }
+/* 역할 '관리자' 표기 (관리자 목록·계정 정보) */
+.role-admin { color: var(--accent); font-weight: 700; }
+
 /* 하위 화면 머리: 제목 위 '‹ 설정' 뒤로 (shell.js가 눌림·오른쪽으로 밀기를 처리)
    화살표는 글자가 아니라 선으로 그려 글자 높이 가운데에 맞춥니다. */
 .back-link {
@@ -471,7 +484,7 @@ dialog.sheet[open] { animation: sheet-up .25s ease-out; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 .sheet h2 { margin: 0 0 4px; font-size: 20px; }
 .sheet p { margin: 0 0 14px; font-size: 13px; color: var(--text-2); }
-.sheet input {
+.sheet input:not([type='checkbox']):not([type='radio']) { /* 글자 입력칸만 (보이지 않는 라디오·스위치가 시트 폭을 밀어내지 않게) */
   width: 100%;
   padding: 13px 14px;
   border: 0;

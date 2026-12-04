@@ -5,20 +5,24 @@ AI 코딩 도구(Codex, Claude Code 등)가 이 저장소에서 작업할 때 �
 
 ## 프로젝트 한 줄 요약
 **하루**는 일상 기능을 모은 개인 생활 자동화 서비스입니다 (저장소·배포 이름은 아직 AutoApp). 사용자는 웹 화면(아이폰)으로 쓰고,
-AI 비서 "훈비스"(오픈클로 + 텔레그램, 별도 프로젝트)는 AutoApp의 API를 도구로 호출합니다.
+AI 비서 "훈비스"(오픈클로 + GPT, 별도 프로젝트)는 하루 메신저·시리를 통해 AutoApp의 API를 도구로 호출합니다 (준비 중).
 
 ## 설계 원칙
 - **기능은 모듈 단위**: `modules/<id>/index.mjs`가 API를 정의하고, `public/<id>/`가 화면입니다.
   `modules/index.mjs` 목록에 한 줄을 추가하거나 빼서 기능을 켜고 끕니다. 메인 화면은 `/api/modules`로 목록을 자동으로 받습니다.
 - **정확한 계산은 코드가, 대화는 AI가**: 경로 정렬·합계·파일 생성 같은 일은 AutoApp 코드가 맡습니다.
-- **권한은 AutoApp이 검사**: 훈비스가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다. (로그인·권한은 아직 미구현)
+- **권한은 AutoApp이 검사**: 훈비스가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다.
+  구글 로그인 + 가입 허용 목록(초대) + 역할(admin·member) + 기능별 권한(모듈 id, 'hunbis')을 서버가 요청마다 검사합니다 (`core/auth/access.mjs`).
 - **비밀값 보호**: API 키는 미니PC의 `.env`에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
 - **외부 패키지 없음**: Node.js 24 내장 기능만 씁니다. 추가가 꼭 필요하면 사용자와 먼저 상의합니다.
 
 ## 구조
 ```
 server.mjs              진입점 (npm start, 운영은 미니PC)
-core/                   공통 기반: 라우팅·정적 파일·본문 검사(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places)
+core/                   공통 기반: 라우팅·정적 파일·본문 검사·권한 검사 연결(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places),
+                        쿠키·주소 이동 응답(reply)
+  auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
+  account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
 data/                   (git 제외) 미니PC의 DB 파일 haru.db와 backups/ (14일치)
@@ -39,10 +43,14 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  display/ effects/ notifications/ about/   항목별 하위 화면 (화면·효과·알림·하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
-                        제목 위에 <a class="back-link" href="/settings/">‹ 설정</a>를 둡니다 (뒤로·오른쪽 밀기는 shell.js가 처리)
-public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·이용 기능·훈비스 사용). 로그인 전이라 예시 데이터,
-                        로컬(127.0.0.1·localhost)에서만 탭 표시. 로그인 후 /api/admin/accounts + 서버 권한 검사로 교체
+  account/ display/ notifications/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+                        화면: 테마·분위기·효과·계절 기간 / 알림 / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+                        제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
+public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·훈비스·로그인 방법 끊기, 가입 허용 목록).
+                        accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
+public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
+public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
+public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 로그인 화면으로)
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
@@ -82,10 +90,22 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   표는 `STRICT`, 늘어날 수 있는 값(역할·로그인 방법)은 CHECK 대신 코드에서 검사, 사진·동영상 같은 큰 파일은 DB에 넣지 않음.
 - 테스트는 `openDb(':memory:')`를 씁니다. 실제 DB 파일을 만들지 않습니다.
 
+## 로그인·권한 규칙
+- 켜지는 조건: 서버 `.env`에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HARU_ADMIN_EMAIL`이 모두 있을 때. 하나라도 비면 로그인이 꺼진 채 지금처럼 누구나 쓰고,
+  로그인·계정·관리자 API는 503(설정 필요)으로 거절합니다.
+- 켜지면: 로그인 전 사람이 화면을 열면 서버가 `/login/?next=`로, 환영 화면을 안 마친 사람은 `/welcome/`으로 보냅니다 (스크립트·스타일 파일은 공개).
+- 가입: `HARU_ADMIN_EMAIL` 구글 계정은 처음 로그인하면 관리자. 그 밖에는 관리자가 가입 허용 목록에 넣은 이메일만. 새 계정은 모든 기능 모듈 권한을 받고 훈비스는 꺼짐.
+- 계정은 지우지 않고 정지(`status: disabled`) — 정지하면 모든 기기 로그아웃. 사용 중인 관리자는 최소 한 명.
+- 관리자가 로그인 방법을 끊으면 같은 이메일로 새 구글 계정이 자동 연결되지 않습니다 (`unlinked`).
+- 세션: 쿠키 `haru_session`(HttpOnly·SameSite=Lax·HTTPS면 Secure), DB에는 SHA-256 해시만, 마지막 사용 후 90일.
+- 로컬에서 실제 구글 로그인은 `http://localhost:4317`로 접속해야 합니다 (구글 콘솔에 등록된 주소. 127.0.0.1은 안 됨).
+
 ## API 규칙
-- 공통: `GET /api/status`, `GET /api/modules`
+- 공통: `GET /api/status`, `GET /api/modules`(로그인했으면 쓸 수 있는 기능만)
 - 모듈: `/api/<모듈 id>/<경로>`. 모듈의 `routes` 배열에 `{method, path, handle}`로 등록합니다.
-- `handle({url, body})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
+- `handle({url, body, account})`는 JSON으로 보낼 객체를 돌려주고, 사용자에게 보여줄 오류는 `ApiError(status, message)`로 던집니다.
+  `account`는 로그인한 계정(로그인이 꺼져 있으면 null).
+- 권한: 경로에 `access`를 적습니다. 기본은 `'feature:<모듈 id>'`(그 기능 권한이 있는 사람, 관리자는 전부). 그 밖에 `'public'`·`'user'`·`'admin'`.
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.

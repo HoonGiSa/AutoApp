@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>계정 정보 · 설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings/settings.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/settings/">설정</a>
+      <h1 class="large-title">계정 정보</h1>
+    </header>
+
+    <div id="account-off" class="card empty-card" hidden>
+      <strong>로그인 설정 전이에요</strong>
+      <p>구글 로그인을 켜면 이름·로그인 방법·로그인된 기기를 여기서 관리할 수 있어요.</p>
+    </div>
+
+    <div id="account" hidden>
+      <h2 class="group-label">프로필</h2>
+      <section class="card group">
+        <button id="edit-name" class="row row-link row-plain" type="button">
+          <span class="row-text"><strong>이름</strong><small>하루 화면과 관리자 목록에 보여요</small></span>
+          <span class="row-value" id="account-name"></span>
+        </button>
+        <div class="row">
+          <span class="row-text"><strong>이메일</strong></span>
+          <span class="row-value" id="account-email"></span>
+        </div>
+        <div class="row">
+          <span class="row-text"><strong>역할</strong></span>
+          <span class="row-value" id="account-role"></span>
+        </div>
+      </section>
+
+      <h2 class="group-label">로그인 방법</h2>
+      <section id="login-methods" class="card group"></section>
+      <p class="group-note">마지막 로그인 방법은 끊을 수 없어요. 다른 방법(애플·카카오·패스키)은 앞으로 추가돼요.</p>
+
+      <h2 class="group-label">로그인된 기기</h2>
+      <section id="sessions" class="card group"></section>
+      <button id="logout-others" class="text-button block-button" type="button" hidden>다른 기기 모두 로그아웃</button>
+
+      <section class="card group logout-group">
+        <button id="logout" class="row row-button danger" type="button">이 기기에서 로그아웃</button>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="name-sheet" class="sheet" aria-labelledby="name-sheet-title">
+    <form id="name-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="name-sheet-title" tabindex="-1" autofocus>이름 바꾸기</h2>
+      <p>가족끼리 부르는 이름으로 적어도 돼요 (1~20글자).</p>
+      <input id="name-input" type="text" maxlength="20" autocomplete="nickname" aria-label="이름">
+      <p id="name-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button class="secondary" type="button" id="name-cancel">취소</button>
+        <button class="primary-button" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/account/account.js"></script>
+</body>
+</html>
