@@ -10,6 +10,7 @@
     "check": "node scripts/check.mjs",
     "test": "node --test \"**/*.test.mjs\"",
     "update:minipc": "node scripts/update-minipc.mjs",
-    "hunbis:sync": "node scripts/hunbis-sync.mjs"
+    "hunbis:sync": "node scripts/hunbis-sync.mjs",
+    "hunbis:auth": "node scripts/hunbis-auth.mjs"
   }
 }

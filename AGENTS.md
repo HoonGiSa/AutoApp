@@ -65,6 +65,7 @@ public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
 scripts/hunbis-sync.mjs 미니서버에서 계정별 훈비스 비서·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
+scripts/hunbis-auth.mjs 미니서버에서 훈비스 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
                         (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
@@ -145,6 +146,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
   첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
+  ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
 
