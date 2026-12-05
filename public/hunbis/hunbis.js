@@ -496,19 +496,23 @@ document.getElementById('copy-all').addEventListener('click', async () => {
 });
 document.getElementById('copy-close').addEventListener('click', () => copySheet.close());
 
-// 시간이 차면 말풍선만 '눌림'으로 두고, 시트는 손을 뗄 때 엽니다.
-// (누른 채로 시트를 열면 아이폰이 그 길게 누르기를 이어받아 손가락 밑에 나타난 시트 제목을 선택해 버림)
+// 누르고 있는 동안 시트를 엽니다. 그런데 아이폰은 그 길게 누르기를 이어받아 손가락 밑에 새로 나타난 글(시트 제목 등)을
+// 선택해 버리므로, 손을 뗄 때까지(+잠깐) '잡는 중'으로 두고 시트 전체의 선택을 끄고 선택 시작·변경도 막습니다.
 let press = null; // {bubble, x, y, timer, fired}
+let holding = false;
+function setHolding(on) {
+  holding = on;
+  copySheet.classList.toggle('holding', on);
+  if (on) getSelection()?.removeAllRanges();
+}
+document.addEventListener('selectstart', event => { if (holding) event.preventDefault(); });
+document.addEventListener('selectionchange', () => { if (holding && String(getSelection())) getSelection().removeAllRanges(); });
 function endPress() {
   if (!press) return;
   clearTimeout(press.timer);
   press.bubble.classList.remove('pressed');
-  if (!press.fired) press = null;
-}
-function releasePress() {
-  const ready = press?.fired && !press.opened;
-  endPress();
-  if (ready) { press.opened = true; openCopy(press.bubble); }
+  if (press.fired) setTimeout(() => setHolding(false), 250); // 손을 뗀 직후 늦게 오는 선택까지 막음
+  else press = null;
 }
 log.addEventListener('touchstart', event => {
   const bubble = event.target.closest('.bubble');
@@ -517,17 +521,22 @@ log.addEventListener('touchstart', event => {
   press = {bubble, x: touch.clientX, y: touch.clientY, fired: false};
   bubble.classList.add('pressed');
   press.timer = setTimeout(() => {
-    press.fired = true; // '눌림' 표시는 손을 뗄 때까지 유지
+    press.fired = true;
+    press.bubble.classList.remove('pressed');
     navigator.vibrate?.(10);
+    setHolding(true);
+    openCopy(press.bubble);
   }, LONG_PRESS_MS);
 }, {passive: true});
 log.addEventListener('touchmove', event => {
   const touch = event.touches[0];
   if (press && !press.fired && Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > 10) endPress();
 }, {passive: true});
-log.addEventListener('touchend', releasePress, {passive: true});
-log.addEventListener('touchcancel', () => { if (press) press.fired = false; endPress(); }, {passive: true});
-log.addEventListener('scroll', endPress, {passive: true});
+// 시트가 열린 뒤에도 손가락의 touchend는 처음 누른 말풍선(log 안)으로 옵니다.
+log.addEventListener('touchend', endPress, {passive: true});
+log.addEventListener('touchcancel', endPress, {passive: true});
+log.addEventListener('scroll', () => { if (!press?.fired) endPress(); }, {passive: true});
+copySheet.addEventListener('close', () => setHolding(false));
 // 길게 누른 뒤 손을 떼면 생기는 클릭(링크 열기 등)은 막습니다.
 log.addEventListener('click', event => {
   if (press?.fired) { event.preventDefault(); event.stopPropagation(); press = null; }

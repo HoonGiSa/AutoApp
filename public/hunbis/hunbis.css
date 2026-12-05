@@ -123,6 +123,8 @@ body.chat-body { padding-bottom: 0; overflow: hidden; background: var(--sky-soft
 .bubble.pressed { filter: brightness(0.93); }
 /* 복사 시트: 제목·안내·버튼은 선택되지 않게, 복사할 글 상자만 선택 */
 .copy-sheet { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* 말풍선을 누른 채로 시트가 열린 동안(손을 뗄 때까지)은 글 상자도 선택 안 됨 */
+.copy-sheet.holding .copy-box { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .copy-box {
   max-height: 45vh;
   overflow-y: auto;
