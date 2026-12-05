@@ -4,6 +4,8 @@ import {createApp} from '../core/app.mjs';
 import {createAuth} from '../core/auth/routes.mjs';
 import {safeNext} from '../core/auth/session.mjs';
 import {openDb} from '../core/db.mjs';
+import {createMessengerStore} from '../core/messenger-store.mjs';
+import {createSettingsStore} from '../core/settings-store.mjs';
 
 // 가짜 구글과 가짜 브라우저(쿠키 보관)로 로그인 흐름 전체를 시험합니다. 실제 구글에는 연결하지 않습니다.
 
@@ -23,9 +25,13 @@ function setup(env = ENV) {
     return {id_token: idToken({iss: 'https://accounts.google.com', aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 3600, sub, email, name, email_verified: true, ...google.claims})};
   };
   const modules = ['transit', 'weather'].map(id => ({id, name: id, routes: [{method: 'GET', path: 'ping', handle: () => ({pong: id})}]}));
-  const auth = createAuth({db, env, moduleIds: ['transit', 'weather'], post});
+  const changed = []; // 관리자가 바꾼 계정 (훈비스 자동 동기화 신호)
+  const deleted = []; // 지운 계정 (첨부 폴더 삭제 신호)
+  const messenger = createMessengerStore(db);
+  const auth = createAuth({db, env, moduleIds: ['transit', 'weather'], post, onAccountChange: account => changed.push(account.id),
+    accountCleanup: [messenger.removeUser], onAccountDelete: account => deleted.push(account.id)});
   const app = createApp({modules, env, auth});
-  return {db, auth, app, google};
+  return {db, auth, app, google, changed, deleted, messenger};
 }
 
 // 쿠키를 보관하는 가짜 브라우저
@@ -173,6 +179,7 @@ test('the server checks admin role and per-feature permission', async () => {
   assert.equal((await partner.get('/api/admin/accounts')).status, 403);
   assert.equal((await partner.get('/api/transit/ping')).status, 200);
   assert.equal((await owner.post('/api/admin/account', {id: partnerId, features: ['weather', 'hunbis']})).status, 200);
+  assert.deepEqual(env.changed, [partnerId], '권한을 바꾸면 훈비스 자동 동기화를 부름');
   assert.equal((await partner.get('/api/transit/ping')).status, 403, '뺀 기능은 서버가 막음');
   assert.deepEqual((await partner.get('/api/modules')).body.modules.map(m => m.id), ['weather']);
   assert.deepEqual((await owner.get('/api/modules')).body.modules.map(m => m.id), ['transit', 'weather'], '관리자는 모든 기능');
@@ -265,4 +272,38 @@ test('each account keeps its own settings and widgets on the server', async () =
   assert.deepEqual(Object.keys((await owner.get('/api/account/data')).body.values), ['haru-home-widgets-v1']);
 
   assert.equal((await browser(env.app).get('/api/account/data')).status, 401, '로그인 전엔 거절');
+});
+
+test('an admin can delete a disabled account with its chats, saved data and login', async () => {
+  const env = setup();
+  const owner = await signedIn(env, OWNER);
+  const ownerId = (await owner.get('/api/auth/me')).body.account.id;
+  await owner.post('/api/admin/invites', {email: PARTNER.email});
+  const partner = await signedIn(env, PARTNER);
+  const partnerId = (await partner.get('/api/auth/me')).body.account.id;
+  createSettingsStore(env.db).set(partnerId, 'theme', '"dark"');
+  env.messenger.addMessage({userId: partnerId, role: 'user', text: '안녕'});
+  env.messenger.addFile({userId: partnerId, name: 'a.txt', mime: 'text/plain', size: 1});
+
+  assert.equal((await partner.post('/api/admin/account/delete', {id: ownerId})).status, 403, '관리자만');
+  assert.equal((await owner.post('/api/admin/account/delete', {id: ownerId})).status, 400, '자기 계정은 못 지움');
+  assert.equal((await owner.post('/api/admin/account/delete', {id: partnerId})).status, 400, '정지하지 않은 계정은 못 지움');
+  assert.equal(env.auth.store.getAccount(partnerId).name, PARTNER.name);
+
+  await owner.post('/api/admin/account', {id: partnerId, status: 'disabled'});
+  assert.equal((await owner.post('/api/admin/account/delete', {id: partnerId})).status, 200);
+  assert.equal(env.auth.store.getAccount(partnerId), null);
+  assert.deepEqual(env.deleted, [partnerId], '지운 뒤 첨부 폴더 정리를 부름');
+  assert.equal(env.changed.at(-1), partnerId, '지운 뒤 훈비스 동기화를 부름(오픈클로 비서 삭제)');
+  assert.deepEqual(env.auth.store.deletedAccounts(), [{id: partnerId, name: PARTNER.name}]);
+  const count = sql => env.db.prepare(sql).get(partnerId).n;
+  for (const table of ['chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {
+    assert.equal(count(`SELECT count(*) n FROM ${table} WHERE user_id = ?`), 0, table);
+  }
+  assert.equal(env.db.prepare('SELECT count(*) n FROM invites WHERE email = ?').get(PARTNER.email).n, 0, '초대도 지워서 다시 초대해야 들어옴');
+
+  const again = browser(env.app);
+  await googleLogin(env, again, PARTNER);
+  assert.equal((await again.get('/api/auth/me')).body.account ?? null, null, '지운 사람은 로그인 못 함');
+  assert.equal((await owner.post('/api/admin/account/delete', {id: partnerId})).status, 400, '없는 계정');
 });

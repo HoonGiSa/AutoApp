@@ -15,5 +15,9 @@ export function createSettingsStore(db) {
     remove(userId, key) {
       db.prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?').run(userId, key);
     },
+    // 계정을 지울 때 그 계정의 저장 값 전부
+    removeUser(userId) {
+      db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(userId);
+    },
   };
 }

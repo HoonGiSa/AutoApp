@@ -109,6 +109,12 @@ export function createMessengerStore(db) {
     },
 
     deleteFile: id => run('DELETE FROM chat_files WHERE id = ? AND message_id IS NULL', id).changes > 0,
+
+    // 계정을 지울 때 그 계정의 대화·첨부 정보 전부 (첨부 파일 내용은 messenger.mjs의 removeUploads가 지움)
+    removeUser(userId) {
+      run('DELETE FROM chat_files WHERE user_id = ?', userId);
+      run('DELETE FROM chat_messages WHERE user_id = ?', userId);
+    },
   };
   return store;
 }

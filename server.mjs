@@ -3,6 +3,7 @@ import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
+import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createMcpRoutes} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
@@ -41,10 +42,19 @@ export function startDatabase(path = process.env.HARU_DB_PATH || DEFAULT_DB_PATH
 // DB를 붙인 실제 앱: 구글 로그인(.env의 GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET·HARU_ADMIN_EMAIL가 모두 있으면 켜짐)
 export function createServerApp(db, env = process.env) {
   const modules = createModules({env});
-  const auth = createAuth({db, env, moduleIds: modules.map(m => m.id)});
-  console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
+  // 관리자가 권한을 바꾸면 훈비스 비서·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
+  const autoSync = createHunbisAutoSync({env});
   // 하루 메신저(훈비스 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
   const messenger = createMessengerRoutes({db, env});
+  // 계정을 지우면 대화·첨부도 같이 지우고, 훈비스 동기화가 오픈클로 비서까지 지움
+  const auth = createAuth({
+    db, env, moduleIds: modules.map(m => m.id),
+    onAccountChange: () => autoSync.schedule(),
+    accountCleanup: [messenger.store.removeUser],
+    onAccountDelete: removed => messenger.removeUploads(removed.id).catch(error => console.error(`첨부 폴더 삭제 실패: ${error.message}`)),
+  });
+  console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
+  if (autoSync.enabled) autoSync.schedule(); // 켤 때 한 번: 서버가 꺼져 있는 동안 바뀐 것까지 맞춤
   const cleanup = () => {
     auth.store.deleteExpiredSessions();
     messenger.cleanup().catch(error => console.error(`메신저 정리 실패: ${error.message}`));

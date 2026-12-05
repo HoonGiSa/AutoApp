@@ -5,7 +5,7 @@ AI 코딩 도구(Codex, Claude Code 등)가 이 저장소에서 작업할 때 �
 
 ## 프로젝트 한 줄 요약
 **하루**는 일상 기능을 모은 개인 생활 자동화 서비스입니다 (저장소·배포 이름은 아직 AutoApp). 사용자는 웹 화면(아이폰)으로 쓰고,
-AI 비서 "훈비스"(오픈클로 + GPT, 미니PC에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다.
+AI 비서 "훈비스"(오픈클로 + GPT, 미니서버에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다.
 사용자는 하단 '훈비스' 탭(하루 메신저, 훈비스 권한 계정만)에서 대화합니다. 시리 연결은 준비 중.
 
 ## 설계 원칙
@@ -14,24 +14,25 @@ AI 비서 "훈비스"(오픈클로 + GPT, 미니PC에서 실행)는 하루의 MC
 - **정확한 계산은 코드가, 대화는 AI가**: 경로 정렬·합계·파일 생성 같은 일은 AutoApp 코드가 맡습니다.
 - **권한은 AutoApp이 검사**: 훈비스가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다.
   구글 로그인 + 가입 허용 목록(초대) + 역할(admin·member) + 기능별 권한(모듈 id, 'hunbis')을 서버가 요청마다 검사합니다 (`core/auth/access.mjs`).
-- **비밀값 보호**: API 키는 미니PC의 `.env`에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
+- **비밀값 보호**: API 키는 미니서버의 `.env`에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
 - **외부 패키지 없음**: Node.js 24 내장 기능만 씁니다. 추가가 꼭 필요하면 사용자와 먼저 상의합니다.
 
 ## 구조
 ```
-server.mjs              진입점 (npm start, 운영은 미니PC)
+server.mjs              진입점 (npm start, 운영은 미니서버)
 core/                   공통 기반: 라우팅·정적 파일·본문 검사·권한 검사 연결(app), 환경변수(env), 외부 호출(upstream), 오류(errors), 카카오 장소 검색(places),
                         쿠키·주소 이동 응답(reply)
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
   hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
+  hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
   messenger-store.mjs   대화 글·첨부 정보 SQL (chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
-data/                   (git 제외) 미니PC의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더)
+data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
@@ -53,7 +54,7 @@ public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, sum
   account/ display/ notifications/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
                         화면: 테마·분위기·효과·계절 기간 / 알림 / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
-public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·훈비스·로그인 방법 끊기, 가입 허용 목록).
+public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·훈비스·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
                         accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
 public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
 public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
@@ -63,9 +64,9 @@ public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 1:1 대
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
-scripts/hunbis-sync.mjs 미니PC에서 계정별 훈비스 비서·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
-scripts/update-minipc.mjs  노트북에서 미니PC 서버 갱신 (ssh로 아래 파일 실행)
-scripts/update-server.ps1  미니PC에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
+scripts/hunbis-sync.mjs 미니서버에서 계정별 훈비스 비서·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
+scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
+scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
                         (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
 docs/개발기록.md         작업 기록 (작업 후 갱신)
 ```
@@ -96,7 +97,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - DB는 SQLite 파일 하나(`data/haru.db`, 위치는 `HARU_DB_PATH`로 바꿀 수 있음). 서버를 켤 때(`startDatabase`) 열고 구조를 최신으로 맞춥니다.
 - **표 구조는 `core/migrations/NNN-이름.sql`로만 바꿉니다.** 이미 적용된 파일은 고치지 않고 다음 번호 파일을 추가합니다 (`tests/db.test.mjs`가 번호·적용을 검사).
 - **SQL은 `core/db.mjs`와 저장소 코드(`core/*-store.mjs`, `modules/<id>/store.mjs`)에만** 둡니다. API·화면 코드는 저장소 함수만 부릅니다.
-- 나중에 바꾸기 어려운 약속: ID는 `newId()` 무작위 문자열(순번은 밖으로 안 드러나는 사용 기록만), 시간은 UTC 밀리초 정수, 계정은 지우지 않고 `status`로 정지,
+- 나중에 바꾸기 어려운 약속: ID는 `newId()` 무작위 문자열(순번은 밖으로 안 드러나는 사용 기록만), 시간은 UTC 밀리초 정수, 계정은 보통 `status`로 정지(완전 삭제는 관리자가 정지한 계정만),
   표는 `STRICT`, 늘어날 수 있는 값(역할·로그인 방법)은 CHECK 대신 코드에서 검사, 사진·동영상 같은 큰 파일은 DB에 넣지 않음.
 - 테스트는 `openDb(':memory:')`를 씁니다. 실제 DB 파일을 만들지 않습니다.
 
@@ -105,7 +106,12 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   로그인·계정·관리자 API는 503(설정 필요)으로 거절합니다.
 - 켜지면: 로그인 전 사람이 화면을 열면 서버가 `/login/?next=`로, 환영 화면을 안 마친 사람은 `/welcome/`으로 보냅니다 (스크립트·스타일 파일은 공개).
 - 가입: `HARU_ADMIN_EMAIL` 구글 계정은 처음 로그인하면 관리자. 그 밖에는 관리자가 가입 허용 목록에 넣은 이메일만. 새 계정은 모든 기능 모듈 권한을 받고 훈비스는 꺼짐.
-- 계정은 지우지 않고 정지(`status: disabled`) — 정지하면 모든 기기 로그아웃. 사용 중인 관리자는 최소 한 명.
+- 계정은 보통 정지(`status: disabled`) — 정지하면 모든 기기 로그아웃. 사용 중인 관리자는 최소 한 명.
+- 완전 삭제(`POST /api/admin/account/delete`): 정지된 다른 사람 계정만, 화면에서 이름을 입력해 확인. 계정·로그인 방법·세션·토큰·권한·저장 값·초대와
+  메신저 대화·첨부(파일 폴더째)를 지우고, 사용 기록은 남기되 누구였는지 비움(`admin.account.delete` 기록에 이름만). 다른 저장소의 지우기는
+  `createAuth({accountCleanup})`로 같은 트랜잭션에서. 그 뒤 훈비스 동기화가 오픈클로 비서·작업 폴더·대화 기억을 지움(기록된 계정만 대상).
+  오픈클로는 지운 파일을 `~/.Trash/.fs-safe-trash-*`로 옮기므로 훈비스 동기화가 지우기 전후 목록을 비교해 새로 생긴 것만 완전히 지움(휴지통이 6초 조용할 때까지 기다림).
+  하루 DB 백업(`data/backups/`, 14개)에는 지우기 전 사본이 새 백업 14개가 쌓일 때까지 남음.
 - 관리자가 로그인 방법을 끊으면 같은 이메일로 새 구글 계정이 자동 연결되지 않습니다 (`unlinked`).
 - 세션: 쿠키 `haru_session`(HttpOnly·SameSite=Lax·HTTPS면 Secure), DB에는 SHA-256 해시만, 마지막 사용 후 90일.
 - 로컬에서 실제 구글 로그인은 `http://localhost:4317`로 접속해야 합니다 (구글 콘솔에 등록된 주소. 127.0.0.1은 안 됨).
@@ -126,13 +132,14 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 권한: 경로에 `access`를 적습니다. 기본은 `'feature:<모듈 id>'`(그 기능 권한이 있는 사람, 관리자는 전부). 그 밖에 `'public'`·`'user'`·`'admin'`.
 
 ## 훈비스(AI 비서) 규칙
-- 훈비스 = 미니PC의 오픈클로(127.0.0.1:18789, 토큰은 ~/.openclaw/openclaw.json에만). 하루와는 MCP로 연결: 오픈클로가 `/api/mcp`를 부릅니다.
+- 훈비스 = 미니서버의 오픈클로(127.0.0.1:18789, 토큰은 ~/.openclaw/openclaw.json에만). 하루와는 MCP로 연결: 오픈클로가 `/api/mcp`를 부릅니다.
 - **기능 모듈이 자기 도구를 정의**합니다: 모듈 정의의 `tools: [{name, description, input, run({args, account, userData})}]` (보통 `modules/<id>/tools.mjs`).
   MCP 서버가 모아 `<모듈 id>_<이름>`으로 보여주고, 그 계정의 기능 권한이 있는 도구만 노출·실행합니다. 새 모듈에 tools를 적으면 훈비스가 자동으로 씁니다.
   `userData(key)`는 그 계정의 계정별 저장 값(저장한 길 등). 결과는 AI가 읽으므로 짧게, 사용자용 오류는 `ApiError`로.
 - 인증은 계정별 기기 토큰(`haru_...`, scopes `hunbis`, DB엔 해시만). 관리자가 훈비스를 끄면 즉시 막힙니다.
-- 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 계정이나 권한이 바뀌면 미니PC에서 `npm run hunbis:sync`.
-- 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니PC를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
+- 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 관리자가 계정의 역할·상태·권한을 바꾸면 하루 서버가
+  `scripts/hunbis-sync.mjs`를 자동으로 실행합니다(core/hunbis/auto-sync.mjs, 서버 켤 때도 한 번, 오픈클로가 없거나 `HUNBIS_AUTO_SYNC=0`이면 안 함). 손으로는 `npm run hunbis:sync`.
+- 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니서버를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
 - 하루 메신저(훈비스 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user `haru-messenger`로 대화 이어짐)에 묻고
   답을 한 줄씩(NDJSON) 화면에 흘려보내며 DB에 저장합니다. 오픈클로는 요청 연결이 끊기면 답을 멈추므로 하루 서버가 끝까지 받습니다(화면을 닫아도 저장).
   게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
@@ -165,8 +172,8 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - `npm test` : 전체 테스트 (`**/*.test.mjs`)
 - `npm run check` : 문법 검사
 - `npm start` : 로컬 실행 → http://127.0.0.1:4317
-- `npm run update:minipc` : 미니PC 서버를 GitHub 최신 코드로 갱신 (커밋·푸시한 것만 반영, 테스트 실패 시 재시작 안 함)
-- 환경변수 `HOST`, `PORT`, `ALLOWED_HOSTS`(쉼표 구분 `호스트:포트`)로 미니PC 등에서 접속 주소를 정합니다.
+- `npm run update:minipc` : 미니서버 서버를 GitHub 최신 코드로 갱신 (커밋·푸시한 것만 반영, 테스트 실패 시 재시작 안 함)
+- 환경변수 `HOST`, `PORT`, `ALLOWED_HOSTS`(쉼표 구분 `호스트:포트`)로 미니서버 등에서 접속 주소를 정합니다.
 
 ## 작업 방식
 - 사용자는 한국어로 소통합니다. 화면 문구와 주석도 한국어로 씁니다.

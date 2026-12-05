@@ -170,11 +170,34 @@ async function openAccount(id) {
   }) : [el('p', 'widget-empty list-empty', '연결된 로그인 방법이 없어요. 이 계정은 로그인할 수 없어요.')]));
 
   $('sheet-meta').textContent = `가입 ${dateText(account.createdAt)} · ${seenText(account.lastLoginAt)} · 로그인된 기기 ${sessions}대`;
+  // 계정 삭제: 정지된 다른 사람 계정만 (서버도 같은 검사)
+  const self = account.id === me.account?.id;
+  const deletable = !self && account.status === 'disabled';
+  $('delete-account').disabled = !deletable;
+  $('delete-note').textContent = self ? '자기 계정은 지울 수 없어요'
+    : deletable ? '대화·첨부 파일·저장한 정보·훈비스 비서까지 모두 지워지고 되돌릴 수 없어요'
+    : "먼저 '계정 사용'을 끄고 저장하면 지울 수 있어요";
   $('sheet-error').hidden = true;
   if (!$('account-sheet').open) $('account-sheet').showModal();
 }
 
 $('sheet-cancel').onclick = () => $('account-sheet').close();
+
+$('delete-account').onclick = async () => {
+  const target = editing;
+  const typed = prompt(`${target.name}님의 계정을 완전히 지울까요?\n대화·첨부 파일·저장한 정보·훈비스 비서까지 모두 지워지고 되돌릴 수 없어요.\n지우려면 이름 "${target.name}"을 그대로 입력하세요.`);
+  if (typed === null) return;
+  if (typed.trim() !== target.name) return toast('이름이 달라서 지우지 않았어요.');
+  try {
+    await api.deleteAccount(target.id);
+    $('account-sheet').close();
+    await renderList();
+    toast(`${target.name}님의 계정을 지웠어요.`);
+  } catch (error) {
+    $('sheet-error').textContent = error.message;
+    $('sheet-error').hidden = false;
+  }
+};
 
 $('account-form').addEventListener('submit', async event => {
   event.preventDefault();

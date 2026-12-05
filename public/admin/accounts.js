@@ -13,6 +13,9 @@ export const getAccount = id => getJson(`/api/admin/account?${new URLSearchParam
 // 바꿀 수 있는 것: role, status, features (사용 중인 관리자가 한 명은 남아야 함, 정지하면 모든 기기 로그아웃)
 export const updateAccount = (id, changes) => postJson('/api/admin/account', {id, ...changes});
 
+// 계정 완전히 지우기 (정지된 다른 사람 계정만, 대화·첨부·저장 값·훈비스 비서까지)
+export const deleteAccount = id => postJson('/api/admin/account/delete', {id});
+
 // 그 계정의 로그인 방법 연결 끊기 (마지막 하나를 끊으면 그 계정은 로그인할 수 없음)
 export const unlinkLoginMethod = (userId, id) => postJson('/api/admin/login-methods/delete', {userId, id});
 

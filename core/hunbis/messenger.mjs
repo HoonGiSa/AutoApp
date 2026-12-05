@@ -193,5 +193,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     store.failStale(now());
   }
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store};
+  // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
+  const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
+
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads};
 }

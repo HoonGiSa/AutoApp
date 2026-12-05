@@ -1,13 +1,14 @@
-// 훈비스 맞추기: 하루 DB에서 훈비스 권한이 있는 계정을 읽어, 미니PC의 오픈클로에 계정마다 따로
+// 훈비스 동기화: 하루 DB에서 훈비스 권한이 있는 계정을 읽어, 미니서버의 오픈클로에 계정마다 따로
 //   ① 훈비스 비서(agent: hunbis-<계정 표시>)와 작업 폴더(문서 주고받는 곳, ~/.openclaw/workspace-hunbis-<표시>)
 //   ② 하루 MCP 서버 연결(mcp.servers.haru-<표시>, 그 계정의 기기 토큰)
-//   ③ 도구 정책(미니PC를 다루는 도구는 막고, 다른 계정의 하루 도구도 막음)
+//   ③ 도구 정책(미니서버를 다루는 도구는 막고, 다른 계정의 하루 도구도 막음)
 // 을 만들고, 권한이 꺼진 계정은 하루 연결을 끊고 토큰을 폐기합니다 (비서·폴더는 남김).
-// 여러 번 실행해도 결과가 같습니다. 미니PC에서: npm run hunbis:sync
+// 관리자가 하루에서 아예 지운 계정은 비서·작업 폴더·대화 기억까지 지웁니다 (openclaw agents delete).
+// 여러 번 실행해도 결과가 같습니다. 미니서버에서: npm run hunbis:sync
 // 토큰 원문은 오픈클로 설정 파일에만 쓰고 화면·로그에 내지 않습니다.
 
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {createAccountStore} from '../core/account-store.mjs';
@@ -21,12 +22,40 @@ const STATE_DIR = join(homedir(), '.openclaw');
 const MODEL = process.env.HUNBIS_MODEL || 'openai/gpt-6-astra';
 const HARU_URL = `http://127.0.0.1:${process.env.PORT || 4317}${MCP_PATH}`;
 const TOKEN_NAME = '훈비스(오픈클로)';
-// 미니PC 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
+// 미니서버 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
 // (문서 편집 단계에서 작업 폴더 안의 파일만 따로 열 예정)
 // group:openclaw은 웹 검색·웹 읽기·PDF 등 기본 도구 전체라 막지 않음 (PC를 다루는 것은 위 묶음들이 이미 막음)
 const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui'];
 
 export {slugFor, agentIdFor, serverFor};
+
+// 오픈클로는 비서를 지울 때 파일을 바로 없애지 않고 ~/.Trash/.fs-safe-trash-<시각>-<무작위>로 옮깁니다 (비서 DB·대화 기록·작업 폴더가 따로따로).
+// 이름만으로는 어느 비서 것인지 알 수 없어서, 지우기 전 목록과 비교해 새로 생긴 것만 완전히 지웁니다.
+// 그 사이 다른 것이 섞여도 이미 지워진(휴지통에 들어간) 것이라 잃을 데이터는 없습니다.
+const TRASH_DIR = process.env.OPENCLAW_TRASH_DIR || join(homedir(), '.Trash');
+const TRASH_NAME = /^\.fs-safe-trash-\d+-[A-Za-z0-9]+$/;
+
+export function trashEntries(dir = TRASH_DIR) {
+  try { return new Set(readdirSync(dir).filter(name => TRASH_NAME.test(name))); } catch { return new Set(); }
+}
+
+export const newTrash = (before, after) => [...after].filter(name => !before.has(name));
+
+const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// 휴지통이 quietMs 동안 안 바뀔 때까지(최대 maxMs) 기다린 뒤, before 이후 새로 생긴 항목을 지우고 개수를 돌려줌
+export function purgeNewTrash(before, {dir = TRASH_DIR, quietMs = 6000, maxMs = 60000, stepMs = 1000, wait = sleep} = {}) {
+  let last = trashEntries(dir).size;
+  for (let waited = 0, quiet = 0; waited < maxMs && quiet < quietMs; waited += stepMs) {
+    wait(stepMs);
+    const size = trashEntries(dir).size;
+    quiet = size === last ? quiet + stepMs : 0;
+    last = size;
+  }
+  const added = newTrash(before, trashEntries(dir));
+  for (const name of added) rmSync(join(dir, name), {recursive: true, force: true});
+  return added.length;
+}
 
 export function agentInstructions(account) {
   return `# 훈비스
@@ -95,6 +124,26 @@ export function main() {
       report.push(`${account.name}: 하루 도구 연결 끊음`);
     }
     for (const token of store.listDeviceTokens(account.id).filter(t => t.name === TOKEN_NAME)) store.revokeDeviceToken(account.id, token.id);
+  }
+
+  // 관리자가 하루에서 지운 계정(사용 기록 admin.account.delete): 비서(작업 폴더·대화 기억 포함)와 하루 도구 연결을 지움.
+  // '목록에 없는 비서'가 아니라 '지웠다고 기록된 계정'만 대상이라, DB를 잘못 열어도 멀쩡한 비서를 지우지 않습니다.
+  for (const removed of store.deletedAccounts()) {
+    const agentId = agentIdFor(removed.id);
+    const server = serverFor(removed.id);
+    if (agents.has(agentId)) {
+      // 게이트웨이가 늦게 답하면 '시간 초과'로 끝나도 실제로는 지워짐 → 실패해도 이어서 남은 것을 직접 정리
+      const trashBefore = trashEntries();
+      try { openclaw(['agents', 'delete', agentId, '--force']); } catch {}
+      if (configGet(`agents.entries.${agentId}`)) openclaw(['config', 'unset', `agents.entries.${agentId}`]);
+      for (const dir of [join(STATE_DIR, 'agents', agentId), join(STATE_DIR, `workspace-${agentId}`)]) rmSync(dir, {recursive: true, force: true});
+      const purged = purgeNewTrash(trashBefore);
+      report.push(`${removed.name}(지운 계정): 훈비스 비서·작업 폴더·대화 기억 삭제 (휴지통 ${purged}개도 비움)`);
+    }
+    if (servers.has(server)) {
+      openclaw(['mcp', 'unset', server]);
+      report.push(`${removed.name}(지운 계정): 하루 도구 연결 끊음`);
+    }
   }
 
   console.log(report.length ? report.join('\n') : '바뀐 것 없음');

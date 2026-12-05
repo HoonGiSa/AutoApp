@@ -1,5 +1,6 @@
 import {createAccountStore, cleanEmail, NAME_MAX, ROLES, STATUSES} from '../account-store.mjs';
 import {ApiError} from '../errors.mjs';
+import {createSettingsStore} from '../settings-store.mjs';
 import {userDataRoutes} from '../user-data.mjs';
 import {redirect, withCookies} from '../reply.mjs';
 import {defaultFeatures, HUNBIS} from './access.mjs';
@@ -18,7 +19,10 @@ const CALLBACK_PATH = '/api/auth/google/callback';
 // 로그인 없이 열 수 있는 화면
 const OPEN_PAGES = ['/login/'];
 
-export function createAuth({db, env = process.env, moduleIds = [], post}) {
+// onAccountChange(account): 관리자가 계정의 역할·상태·기능 권한을 바꾸거나 계정을 지운 뒤 부름 (훈비스 자동 동기화, server.mjs)
+// accountCleanup: 계정을 지울 때 같은 트랜잭션 안에서 부를 다른 저장소의 지우기 함수들 (메신저 대화 등)
+// onAccountDelete(account): 계정을 지운 뒤 부름 (첨부 파일 폴더 삭제 등 DB 밖 정리)
+export function createAuth({db, env = process.env, moduleIds = [], post, onAccountChange = () => {}, accountCleanup = [], onAccountDelete = () => {}}) {
   const missing = AUTH_ENV.filter(name => !env[name]?.trim());
   const enabled = missing.length === 0;
   const store = createAccountStore(db);
@@ -184,7 +188,16 @@ export function createAuth({db, env = process.env, moduleIds = [], post}) {
       }
       const updated = asUserError(() => store.updateAccount(String(id), {role, status, features}, {by: account.id}));
       store.audit({userId: account.id, action: 'admin.account.update', detail: {target: updated.id, role, status, features}});
+      onAccountChange(updated);
       return {account: updated};
+    }},
+    {method: 'POST', path: '/api/admin/account/delete', access: 'admin', handle: ({account, body}) => {
+      const settings = createSettingsStore(db);
+      const removed = asUserError(() => store.deleteAccount(String(body?.id), {by: account.id, cleanup: [settings.removeUser, ...accountCleanup]}));
+      store.audit({userId: account.id, action: 'admin.account.delete', detail: {target: removed.id, name: removed.name}});
+      onAccountDelete(removed);
+      onAccountChange(removed);
+      return {ok: true};
     }},
     {method: 'POST', path: '/api/admin/login-methods/delete', access: 'admin', handle: ({account, body}) => {
       // 다른 사람의 마지막 로그인 방법은 끊을 수 있지만, 자기 자신의 마지막 하나는 끊지 못합니다 (스스로 잠기지 않게).

@@ -145,6 +145,36 @@ export function createAccountStore(db) {
       });
     },
 
+    // 계정을 완전히 지웁니다. 실수를 막으려고 정지된 계정만, 자기 자신은 못 지움.
+    // cleanup(id): 같은 묶음(트랜잭션) 안에서 다른 저장소의 그 계정 데이터(대화·저장 값 등)를 먼저 지우는 함수들.
+    // 그 계정의 초대도 지워서(다시 초대해야 들어올 수 있음), 사용 기록은 남기되 누구였는지는 비웁니다.
+    deleteAccount(id, {by, cleanup = []} = {}) {
+      return transaction(() => {
+        const target = account(one('SELECT * FROM users WHERE id = ?', id));
+        if (!target) throw new Error('계정을 찾을 수 없어요.');
+        if (id === by) throw new Error('자기 계정은 지울 수 없어요.');
+        if (target.status !== 'disabled') throw new Error('먼저 계정을 정지한 뒤에 지울 수 있어요.');
+        for (const fn of cleanup) fn(id);
+        run('DELETE FROM sessions WHERE user_id = ?', id);
+        run('DELETE FROM device_tokens WHERE user_id = ?', id);
+        run('DELETE FROM login_methods WHERE user_id = ?', id);
+        run('DELETE FROM user_features WHERE user_id = ?', id);
+        run('UPDATE user_features SET granted_by = NULL WHERE granted_by = ?', id);
+        run('DELETE FROM invites WHERE accepted_user_id = ? OR email = ?', id, target.email);
+        run('UPDATE invites SET invited_by = NULL WHERE invited_by = ?', id);
+        run('UPDATE audit_log SET user_id = NULL WHERE user_id = ?', id);
+        run('DELETE FROM users WHERE id = ?', id);
+        return target;
+      });
+    },
+
+    // 관리자가 지운 계정 목록 [{id, name}] (사용 기록에서, 훈비스 동기화가 오픈클로 비서를 지울 때 씀)
+    deletedAccounts() {
+      return all("SELECT detail FROM audit_log WHERE action = 'admin.account.delete' ORDER BY at").map(r => {
+        try { const d = JSON.parse(r.detail); return {id: String(d.target), name: String(d.name ?? '')}; } catch { return null; }
+      }).filter(d => d && d.id && !one('SELECT 1 FROM users WHERE id = ?', d.id));
+    },
+
     // ── 로그인 방법 ──
     listLoginMethods: userId => all('SELECT * FROM login_methods WHERE user_id = ? ORDER BY created_at', userId).map(loginMethod),
 
