@@ -1,5 +1,6 @@
-// 훈비스 탭: AI 비서 훈비스와 1:1 대화 (카카오톡식). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
-// - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 대화를 더 불러옵니다.
+// 훈비스 탭: AI 비서 훈비스와 대화 (말풍선은 카카오톡식, 대화 목록은 GPT처럼 왼쪽 패널). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
+// - 대화는 여러 개이고 훈비스도 대화마다 기억이 따로입니다. 새 대화는 첫 글을 보낼 때 만들어집니다(제목은 첫 글 앞부분).
+// - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 글을 더 불러옵니다.
 // - 보내면 답이 오는 대로 조금씩 그립니다. 화면을 닫아도 답은 서버가 받아 저장하고, 다시 열면 보입니다.
 // - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
 import {toast} from '/shell.js';
@@ -23,6 +24,8 @@ const GROUP_MS = 60 * 1000; // 같은 사람이 1분 안에 이어 보낸 글은
 const POLL_MS = 3000;
 
 const state = {
+  conversationId: null, // 보고 있는 대화 (null = 아직 글을 보내지 않은 새 대화)
+  conversations: [], // 대화 목록 [{id, title, createdAt, updatedAt, pending}] (최근 것부터)
   messages: [], // 시간순 [{id, role, text, status, createdAt, files}]
   hasMore: false,
   loadingOlder: false,
@@ -193,7 +196,10 @@ function keepBottomIfNear() { if (stickToBottom) toBottom(); }
 
 // ── 대화 불러오기 ─────────────────────────
 async function loadLatest() {
-  const data = await (await api('/api/hunbis/messages')).json();
+  const id = state.conversationId;
+  if (!id) return; // 새 대화: 불러올 글 없음
+  const data = await (await api(`/api/hunbis/messages?${new URLSearchParams({conversation: id})}`)).json();
+  if (id !== state.conversationId) return; // 그 사이 다른 대화로 바꿈
   // 이미 더 이전 대화를 불러왔으면 그 부분은 둡니다.
   const first = data.messages[0]?.createdAt;
   const older = first ? state.messages.filter(m => m.createdAt < first) : [];
@@ -204,8 +210,10 @@ async function loadLatest() {
 async function loadOlder() {
   if (!state.hasMore || state.loadingOlder || !state.messages.length) return;
   state.loadingOlder = true;
+  const id = state.conversationId;
   try {
-    const data = await (await api(`/api/hunbis/messages?before=${state.messages[0].createdAt}`)).json();
+    const data = await (await api(`/api/hunbis/messages?${new URLSearchParams({conversation: id, before: state.messages[0].createdAt})}`)).json();
+    if (id !== state.conversationId) { state.loadingOlder = false; return; }
     const height = log.scrollHeight;
     state.messages = [...data.messages, ...state.messages];
     state.hasMore = data.hasMore;
@@ -238,6 +246,8 @@ function pollWhilePending() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || state.streaming) return;
+  refreshConversations();
+  if (!state.conversationId) return;
   loadLatest().then(() => { const wasNear = nearBottom(); render(); if (wasNear) toBottom(); pollWhilePending(); }).catch(() => {});
 });
 
@@ -370,11 +380,12 @@ form.addEventListener('submit', async event => {
   if (sendButton.disabled) return;
   const text = input.value.trim();
   const files = state.attachments.map(a => a.uploaded.id);
+  const mine = view; // 답이 오는 사이 다른 대화로 바꾸면 이 화면엔 그리지 않음
   state.streaming = true;
   updateSend();
   let response;
   try {
-    response = await api('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text, files})});
+    response = await api('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({conversation: state.conversationId, text, files})});
   } catch (error) {
     state.streaming = false;
     updateSend();
@@ -387,14 +398,14 @@ form.addEventListener('submit', async event => {
   for (const a of state.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
   state.attachments = [];
   renderTray();
-  await readReply(response);
+  await readReply(response, mine);
   state.streaming = false;
   updateSend();
   pollWhilePending();
 });
 
 // 서버가 보내는 줄(NDJSON)을 읽으며 답을 그립니다.
-async function readReply(response) {
+async function readReply(response, mine) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -415,19 +426,25 @@ async function readReply(response) {
         if (!line) continue;
         const event = JSON.parse(line);
         if (event.type === 'start') {
+          upsertConversation(event.conversation);
+          if (mine !== view) continue;
+          if (!state.conversationId) { state.conversationId = event.conversation.id; remember(); } // 새 대화가 만들어짐
+          showTitle();
           reply = event.reply;
           state.messages.push(event.user, reply);
           render();
           toBottom();
           stickToBottom = true;
-        } else if (event.type === 'delta' && reply) {
+        } else if (event.type === 'delta' && reply && mine === view) {
           reply.text += event.text;
           const bubble = bubbles.get(reply.id);
           if (bubble) fillBubble(bubble, reply);
           keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
-          replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           if (event.type === 'error') toast(event.error);
+          refreshConversations();
+          if (mine !== view) continue;
+          replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           render();
           keepBottomIfNear();
         }
@@ -435,7 +452,7 @@ async function readReply(response) {
     }
   } catch {
     // 연결이 끊겨도 서버는 답을 받아 저장합니다. 다시 불러와 확인합니다.
-    try { await loadLatest(); render(); keepBottomIfNear(); } catch { /* 다음에 */ }
+    if (mine === view) try { await loadLatest(); render(); keepBottomIfNear(); } catch { /* 다음에 */ }
   }
 }
 
@@ -622,8 +639,9 @@ async function runSearch() {
     render();
     return;
   }
+  if (!state.conversationId) { search.results = []; search.index = -1; updateSearchBar(); render(); return; }
   try {
-    const data = await (await api(`/api/hunbis/search?${new URLSearchParams({q: query})}`)).json();
+    const data = await (await api(`/api/hunbis/search?${new URLSearchParams({conversation: state.conversationId, q: query})}`)).json();
     if (seq !== searchSeq) return; // 그 사이 검색어가 바뀜
     search.results = data.results;
     search.index = -1;
@@ -726,7 +744,9 @@ document.getElementById('open-drawer').addEventListener('click', async () => {
   renderDrawer();
   drawerSheet.showModal();
   try {
-    drawer = await (await api('/api/hunbis/drawer')).json();
+    drawer = state.conversationId
+      ? await (await api(`/api/hunbis/drawer?${new URLSearchParams({conversation: state.conversationId})}`)).json()
+      : {photos: [], files: [], links: []};
   } catch (error) {
     drawer = {photos: [], files: [], links: []};
     toast(error.message);
@@ -760,15 +780,207 @@ fontRange.addEventListener('input', () => {
   try { localStorage.setItem(FONT_KEY, String(level)); } catch { /* 저장 못 해도 지금 화면엔 적용 */ }
   keepBottomIfNear();
 });
-document.getElementById('open-settings').addEventListener('click', () => settingsSheet.showModal());
+document.getElementById('open-settings').addEventListener('click', () => { closePanel(); settingsSheet.showModal(); });
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
+
+// ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────
+// 탭을 처음 열면 새 대화로 시작합니다. 다만 30분 안에 이어지던 대화나 훈비스가 답하는 중인 대화가 있으면 그 대화를 엽니다.
+// 다른 탭에 다녀오면 보던 대화로 돌아옵니다 (sessionStorage: 앱을 완전히 닫으면 지워짐).
+const CONV_KEY = 'haru-hunbis-conversation';
+const RESUME_MS = 30 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const panel = document.getElementById('panel');
+const convList = document.getElementById('conv-list');
+const chatTitle = document.getElementById('chat-title');
+const convSheet = document.getElementById('conv-sheet');
+const convName = document.getElementById('conv-name');
+const MORE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
+
+const currentConversation = () => state.conversations.find(c => c.id === state.conversationId) || null;
+function showTitle() { chatTitle.textContent = currentConversation()?.title || '새 대화'; }
+function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationId || 'new'); } catch { /* 저장 못 해도 지금 화면엔 그대로 */ } }
+
+function upsertConversation(conversation) {
+  state.conversations = [conversation, ...state.conversations.filter(c => c.id !== conversation.id)]
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  if (panel.open) renderPanel();
+}
+
+async function loadConversations() {
+  state.conversations = (await (await api('/api/hunbis/conversations')).json()).conversations;
+}
+function refreshConversations() {
+  loadConversations().then(() => { showTitle(); if (panel.open) renderPanel(); }).catch(() => {});
+}
+
+function startConversation() {
+  let saved = null;
+  try { saved = sessionStorage.getItem(CONV_KEY); } catch { /* 없음 */ }
+  if (saved === 'new') return null;
+  if (saved && state.conversations.some(c => c.id === saved)) return saved;
+  const recent = state.conversations[0];
+  return recent && (recent.pending || Date.now() - recent.updatedAt < RESUME_MS) ? recent.id : null;
+}
+
+async function openConversation(id) {
+  const mine = ++view;
+  clearTimeout(pollTimer);
+  if (!searchBar.hidden) closeSearch();
+  state.conversationId = id;
+  state.messages = [];
+  state.hasMore = false;
+  state.loadingOlder = false;
+  remember();
+  showTitle();
+  if (id) {
+    statusLine.textContent = '대화를 불러오는 중…';
+    log.replaceChildren(statusLine);
+    try {
+      await loadLatest();
+    } catch (error) {
+      if (mine !== view) return;
+      if (error.status === 404) { // 다른 기기에서 지운 대화
+        state.conversationId = null;
+        remember();
+        showTitle();
+        refreshConversations();
+      } else toast(error.message);
+    }
+    if (mine !== view) return;
+  }
+  render();
+  toBottom();
+  stickToBottom = true;
+  pollWhilePending();
+}
+
+function groupLabel(ms) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = today.getTime();
+  if (ms >= start) return '오늘';
+  if (ms >= start - DAY_MS) return '어제';
+  if (ms >= start - 7 * DAY_MS) return '지난 7일';
+  if (ms >= start - 30 * DAY_MS) return '지난 30일';
+  return new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long'}).format(ms);
+}
+
+function renderPanel() {
+  if (!state.conversations.length) {
+    convList.innerHTML = '<p class="conv-empty">아직 지난 대화가 없어요.</p>';
+    return;
+  }
+  const nodes = [];
+  let label = '';
+  for (const conversation of state.conversations) {
+    const group = groupLabel(conversation.updatedAt);
+    if (group !== label) {
+      label = group;
+      const heading = el('p', 'conv-group');
+      heading.textContent = group;
+      nodes.push(heading);
+    }
+    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}`);
+    const open = el('button', 'conv-open');
+    open.type = 'button';
+    const title = el('span', 'conv-title');
+    title.textContent = conversation.title || '새 대화';
+    open.append(title);
+    if (conversation.pending) open.append(el('span', 'typing-dots conv-pending', '<i></i><i></i><i></i>'));
+    if (conversation.id === state.conversationId) open.setAttribute('aria-current', 'true');
+    open.addEventListener('click', () => {
+      closePanel();
+      if (conversation.id !== state.conversationId) openConversation(conversation.id);
+    });
+    const more = el('button', 'conv-more', MORE_ICON);
+    more.type = 'button';
+    more.setAttribute('aria-label', `${conversation.title} 이름 바꾸기·지우기`);
+    more.addEventListener('click', () => editConversation(conversation));
+    row.addEventListener('contextmenu', event => { event.preventDefault(); editConversation(conversation); });
+    row.append(open, more);
+    nodes.push(row);
+  }
+  convList.replaceChildren(...nodes);
+}
+
+function openPanel() {
+  renderPanel();
+  panel.showModal();
+  requestAnimationFrame(() => panel.classList.add('open'));
+  refreshConversations();
+}
+function closePanel() {
+  if (!panel.open) return;
+  panel.classList.remove('open');
+  setTimeout(() => { if (!panel.classList.contains('open')) panel.close(); }, 220);
+}
+document.getElementById('open-panel').addEventListener('click', openPanel);
+panel.addEventListener('click', event => { if (event.target === panel) closePanel(); }); // 바깥(어두운 곳) 누르기
+panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); }); // Esc
+// 왼쪽으로 밀어 닫기
+let panelTouch = null;
+panel.addEventListener('touchstart', event => {
+  const touch = event.touches[0];
+  panelTouch = event.touches.length === 1 ? {x: touch.clientX, y: touch.clientY} : null;
+}, {passive: true});
+panel.addEventListener('touchend', event => {
+  if (!panelTouch) return;
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - panelTouch.x;
+  const dy = touch.clientY - panelTouch.y;
+  panelTouch = null;
+  if (dx < -60 && Math.abs(dy) < Math.abs(dx) * 0.6) closePanel();
+}, {passive: true});
+
+function newChat() {
+  closePanel();
+  if (state.conversationId || state.messages.length) openConversation(null);
+  if (!touchDevice) input.focus();
+}
+document.getElementById('new-chat').addEventListener('click', newChat);
+document.getElementById('panel-new').addEventListener('click', newChat);
+
+// 대화 하나: 이름 바꾸기·지우기
+let editing = null;
+function editConversation(conversation) {
+  editing = conversation;
+  convName.value = conversation.title;
+  convSheet.showModal();
+}
+const postJson = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+document.getElementById('conv-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const title = convName.value.trim();
+  if (!title) { toast('대화 이름을 적어 주세요.'); return; }
+  try {
+    const {conversation} = await (await postJson('/api/hunbis/conversation/rename', {id: editing.id, title})).json();
+    upsertConversation(conversation);
+    showTitle();
+    convSheet.close();
+  } catch (error) {
+    toast(error.message);
+  }
+});
+document.getElementById('conv-delete').addEventListener('click', async () => {
+  const target = editing;
+  if (!confirm(`'${target.title}' 대화를 지울까요?\n대화 내용·첨부와 훈비스의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`)) return;
+  try {
+    await postJson('/api/hunbis/conversation/delete', {id: target.id});
+    state.conversations = state.conversations.filter(c => c.id !== target.id);
+    convSheet.close();
+    renderPanel();
+    if (target.id === state.conversationId) openConversation(null);
+    toast('대화를 지웠어요.');
+  } catch (error) {
+    toast(error.message);
+  }
+});
 
 // ── 시작 ─────────────────────────
 try {
-  await loadLatest();
-  render();
-  toBottom();
-  pollWhilePending();
+  await loadConversations();
+  await openConversation(startConversation());
 } catch (error) {
   statusLine.textContent = error.status === 403 ? '훈비스를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
   form.hidden = true;

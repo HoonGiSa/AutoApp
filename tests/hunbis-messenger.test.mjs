@@ -25,19 +25,20 @@ const sse = events => new Response(new ReadableStream({
 }), {status: 200, headers: {'Content-Type': 'text/event-stream'}});
 
 function setup(gateway) {
+  const forgotten = [];
   const db = openDb(':memory:');
   const dir = mkdtempSync(join(tmpdir(), 'haru-uploads-'));
   const calls = [];
   const fetchImpl = async (url, options) => { calls.push({url, options, body: JSON.parse(options.body)}); return gateway(); };
   const auth = createAuth({db, env: ENV, moduleIds: ['transit']});
-  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl});
+  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push({agentId, session})});
   const app = createApp({modules: [], env: ENV, auth, routes: messenger.routes});
   const store = createAccountStore(db);
   const owner = store.createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
   const kid = store.createAccount({email: 'kid@example.com', name: '아이', role: 'member', features: ['transit'], provider: 'google', subject: 'g1'});
   for (const a of [owner, kid]) db.prepare('UPDATE users SET welcomed_at = 1 WHERE id = ?').run(a.id);
   const cookie = account => `haru_session=${store.createSession(account.id)}`;
-  return {db, app, store, owner, kid, cookie, calls, messenger, dir, done: () => rmSync(dir, {recursive: true, force: true})};
+  return {db, app, store, owner, kid, cookie, calls, messenger, dir, forgotten, done: () => rmSync(dir, {recursive: true, force: true})};
 }
 
 // 앱에 요청을 보내고 응답(상태·헤더·본문)을 모읍니다.
@@ -66,13 +67,13 @@ async function request(app, {method = 'GET', path, cookie, body, type = 'applica
 
 test('only accounts with hunbis permission can use the messenger', async () => {
   const t = setup(() => sse([]));
-  assert.equal((await request(t.app, {path: '/api/hunbis/messages'})).status, 401);
-  assert.equal((await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.kid)})).status, 403, '훈비스 꺼진 계정');
+  assert.equal((await request(t.app, {path: '/api/hunbis/conversations'})).status, 401);
+  assert.equal((await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)})).status, 403, '훈비스 꺼진 계정');
   t.store.updateAccount(t.kid.id, {features: ['transit', 'hunbis']}, {by: t.owner.id});
-  const ok = await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.kid)});
+  const ok = await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)});
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.body, {messages: [], hasMore: false});
-  assert.equal((await request(t.app, {path: '/api/hunbis/messages', cookie: t.cookie(t.owner)})).status, 200, '관리자는 항상');
+  assert.deepEqual(ok.body, {conversations: []});
+  assert.equal((await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.owner)})).status, 200, '관리자는 항상');
   t.done();
 });
 
@@ -98,19 +99,23 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   assert.deepEqual(sent.lines.map(l => l.type), ['start', 'delta', 'delta', 'done']);
   assert.equal(sent.lines[0].user.files.length, 2);
   assert.equal(sent.lines.at(-1).reply.text, '안녕하세요, 훈비스예요.');
+  const conversation = sent.lines[0].conversation;
+  assert.equal(conversation.title, '이 사진 봐줘', '새 대화 제목은 첫 글');
+  assert.equal(conversation.session, undefined, '오픈클로 대화 이름은 화면에 안 보냄');
 
-  // 오픈클로에 보낸 요청: 그 계정의 비서, 고정 대화, 사진·파일
+  // 오픈클로에 보낸 요청: 그 계정의 비서, 이 대화만의 이름, 사진·파일
   const call = t.calls[0];
   assert.equal(call.url, 'http://127.0.0.1:18789/v1/responses');
   assert.equal(call.options.headers.Authorization, 'Bearer gw-test');
   assert.equal(call.body.model, `openclaw/${agentIdFor(t.owner.id)}`);
   assert.equal(call.body.stream, true);
+  assert.match(call.body.user, /^haru-c-[0-9a-f]{16}$/);
   const parts = call.body.input[0].content;
   assert.deepEqual(parts.map(p => p.type), ['input_text', 'input_image', 'input_file']);
   assert.equal(parts[1].source.media_type, 'image/jpeg');
   assert.equal(Buffer.from(parts[2].source.data, 'base64').toString(), '장보기');
 
-  const history = await request(t.app, {path: '/api/hunbis/messages', cookie});
+  const history = await request(t.app, {path: '/api/hunbis/messages?conversation=' + conversation.id, cookie});
   assert.deepEqual(history.body.messages.map(m => [m.role, m.status]), [['user', 'done'], ['assistant', 'done']]);
   assert.equal(history.body.messages[0].files[0].name, '사진.jpg');
 
@@ -136,11 +141,12 @@ test('a failed or busy gateway leaves a clear error and allows a retry', async (
   assert.equal(failed.lines.at(-1).type, 'error');
   assert.match(failed.lines.at(-1).error, /답하지 못했어요/);
   assert.ok(!JSON.stringify(failed.lines).includes('gw-test'), '토큰이 새지 않음');
-  const saved = (await request(t.app, {path: '/api/hunbis/messages', cookie})).body.messages;
+  const conversationId = failed.lines[0].conversation.id;
+  const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + conversationId, cookie})).body.messages;
   assert.equal(saved.at(-1).status, 'error');
 
-  // 답하는 중이면 새로 보낼 수 없음
-  t.messenger.store.addMessage({userId: t.owner.id, role: 'assistant', status: 'pending'});
+  // 답하는 중이면 (다른 대화라도) 새로 보낼 수 없음
+  t.messenger.store.addMessage({userId: t.owner.id, conversationId, role: 'assistant', status: 'pending'});
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '또'}})).status, 409);
   // 서버가 중간에 꺼져 오래 남은 '답하는 중'은 실패로 바뀜
   assert.equal(t.messenger.store.failStale(Date.now() + 11 * 60 * 1000), 1);
@@ -183,25 +189,96 @@ test('search finds my messages only and the drawer lists sent photos, files and 
   const t = setup(() => sse([]));
   const cookie = t.cookie(t.owner);
   const s = t.messenger.store;
-  s.addMessage({userId: t.owner.id, role: 'user', text: '광명 날씨 100% 맞아?', now: 1000});
-  s.addMessage({userId: t.owner.id, role: 'assistant', text: '광명은 맑아요. [기상청](https://www.weather.go.kr/w/index.do) 참고, https://example.com/a.', now: 2000});
-  s.addMessage({userId: t.kid.id, role: 'user', text: '광명 가는 길', now: 3000});
-  const found = await request(t.app, {path: '/api/hunbis/search?q=' + encodeURIComponent('광명'), cookie});
-  assert.deepEqual(found.body.results.map(r => r.createdAt), [2000, 1000], '최근 것부터, 남의 글 제외');
-  assert.equal((await request(t.app, {path: '/api/hunbis/search?q=' + encodeURIComponent('0%'), cookie})).body.results.length, 1, '%는 글자 그대로');
-  assert.equal((await request(t.app, {path: '/api/hunbis/search?q=_', cookie})).body.results.length, 0);
-  assert.deepEqual((await request(t.app, {path: '/api/hunbis/search?q=', cookie})).body.results, []);
+  const mine = s.createConversation({userId: t.owner.id});
+  const other = s.createConversation({userId: t.owner.id});
+  const kids = s.createConversation({userId: t.kid.id});
+  s.addMessage({userId: t.owner.id, conversationId: mine.id, role: 'user', text: '광명 날씨 100% 맞아?', now: 1000});
+  s.addMessage({userId: t.owner.id, conversationId: mine.id, role: 'assistant', text: '광명은 맑아요. [기상청](https://www.weather.go.kr/w/index.do) 참고, https://example.com/a.', now: 2000});
+  s.addMessage({userId: t.owner.id, conversationId: other.id, role: 'user', text: '광명 맛집', now: 2500});
+  s.addMessage({userId: t.kid.id, conversationId: kids.id, role: 'user', text: '광명 가는 길', now: 3000});
+  const q = query => request(t.app, {path: `/api/hunbis/search?conversation=${mine.id}&q=${encodeURIComponent(query)}`, cookie});
+  const found = await q('광명');
+  assert.deepEqual(found.body.results.map(r => r.createdAt), [2000, 1000], '최근 것부터, 이 대화만');
+  assert.equal((await q('0%')).body.results.length, 1, '%는 글자 그대로');
+  assert.equal((await q('_')).body.results.length, 0);
+  assert.deepEqual((await q('')).body.results, []);
+  assert.equal((await request(t.app, {path: `/api/hunbis/search?conversation=${kids.id}&q=a`, cookie})).status, 404, '남의 대화');
 
   const photo = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.png', cookie, body: Buffer.from('png'), type: 'image/png'});
   const doc = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=b.pdf', cookie, body: Buffer.from('%PDF'), type: 'application/pdf'});
   await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=unsent.png', cookie, body: Buffer.from('png'), type: 'image/png'});
-  const message = s.addMessage({userId: t.owner.id, role: 'user', text: '', now: 4000});
+  const message = s.addMessage({userId: t.owner.id, conversationId: mine.id, role: 'user', text: '', now: 4000});
   s.attachFiles(message.id, [photo.body.file.id, doc.body.file.id]);
-  const drawer = (await request(t.app, {path: '/api/hunbis/drawer', cookie})).body;
+  const drawer = (await request(t.app, {path: '/api/hunbis/drawer?conversation=' + mine.id, cookie})).body;
   assert.deepEqual(drawer.photos.map(p => p.name), ['a.png'], '보내지 않은 첨부는 빠짐');
   assert.deepEqual(drawer.files.map(f => [f.name, f.createdAt]), [['b.pdf', 4000]]);
   assert.match(drawer.photos[0].url, /^\/api\/hunbis\/file\?id=/);
   assert.deepEqual(drawer.links.map(l => [l.title, l.host]), [['기상청', 'www.weather.go.kr'], ['', 'example.com']]);
-  assert.equal((await request(t.app, {path: '/api/hunbis/drawer', cookie: t.cookie(t.kid)})).status, 403);
+  assert.deepEqual((await request(t.app, {path: '/api/hunbis/drawer?conversation=' + other.id, cookie})).body.photos, [], '다른 대화의 서랍은 따로');
+  assert.equal((await request(t.app, {path: '/api/hunbis/drawer?conversation=' + mine.id, cookie: t.cookie(t.kid)})).status, 403);
   t.done();
+});
+
+test('conversations: continue, start new, rename and delete with files and the assistant memory', async () => {
+  const t = setup(() => sse([{type: 'response.output_text.delta', delta: '네'}, '[DONE]']));
+  const cookie = t.cookie(t.owner);
+  const send = body => request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body});
+  const first = (await send({text: '  여행 계획\n세워줘  '})).lines[0].conversation;
+  assert.equal(first.title, '여행 계획');
+  await send({conversation: first.id, text: '이어서'});
+  const second = (await send({text: '날씨'})).lines[0].conversation;
+  assert.notEqual(second.id, first.id);
+  const users = t.calls.map(c => c.body.user);
+  assert.equal(users[0], users[1], '같은 대화는 오픈클로에서도 이어짐');
+  assert.notEqual(users[2], users[0], '새 대화는 기억이 따로');
+
+  let list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
+  assert.deepEqual(list.map(c => c.id), [second.id, first.id], '최근 대화부터');
+  assert.equal((await request(t.app, {path: '/api/hunbis/messages?conversation=' + first.id, cookie})).body.messages.length, 4);
+  assert.equal((await send({conversation: 'nope', text: 'a'})).status, 404);
+
+  const renamed = await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie, body: {id: first.id, title: ' 제주   여행 '}});
+  assert.equal(renamed.body.conversation.title, '제주 여행');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie, body: {id: first.id, title: ' '}})).status, 400);
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie: t.cookie(t.kid), body: {id: first.id, title: 'x'}})).status, 403);
+
+  // 첨부가 있는 대화 지우기: 파일·글·대화, 오픈클로 기억까지
+  const up = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.png', cookie, body: Buffer.from('png'), type: 'image/png'});
+  await send({conversation: first.id, files: [up.body.file.id]});
+  const file = join(t.dir, (await import('../core/hunbis/names.mjs')).slugFor(t.owner.id), up.body.file.id);
+  assert.ok(existsSync(file));
+  t.store.updateAccount(t.kid.id, {features: ['hunbis']}, {by: t.owner.id});
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie: t.cookie(t.kid), body: {id: first.id}})).status, 404, '남의 대화');
+  const deleted = await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie, body: {id: first.id}});
+  assert.deepEqual(deleted.body, {ok: true});
+  assert.ok(!existsSync(file), '첨부 파일도 지움');
+  assert.deepEqual(t.forgotten, [{agentId: agentIdFor(t.owner.id), session: users[0]}]);
+  list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
+  assert.deepEqual(list.map(c => c.id), [second.id]);
+  assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ?').get(first.id).n, 0);
+
+  // 답하는 중인 대화는 못 지움
+  t.messenger.store.addMessage({userId: t.owner.id, conversationId: second.id, role: 'assistant', status: 'pending'});
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie, body: {id: second.id}})).status, 409);
+  t.done();
+});
+
+test('old single-chat messages move into one conversation that keeps the old assistant memory', async () => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const {readMigrations} = await import('../core/db.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'haru-migrate-'));
+  const path = join(dir, 'haru.db');
+  const raw = new DatabaseSync(path);
+  for (const m of readMigrations().filter(m => m.version <= 3)) raw.exec(m.sql);
+  raw.exec('PRAGMA user_version = 3');
+  raw.exec("INSERT INTO users (id, email, name, role, status, created_at) VALUES ('u1', 'a@example.com', 'A', 'member', 'active', 1)");
+  raw.exec("INSERT INTO chat_messages (id, user_id, role, text, created_at) VALUES ('m1', 'u1', 'user', '', 10), ('m2', 'u1', 'user', '  오늘 날씨\n알려줘', 20), ('m3', 'u1', 'assistant', '맑아요', 30)");
+  raw.close();
+  const db = openDb(path);
+  const rows = db.prepare('SELECT * FROM chat_conversations').all();
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].title, rows[0].session, rows[0].created_at, rows[0].updated_at], ['오늘 날씨 알려줘', 'haru-messenger', 10, 30]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ?').get(rows[0].id).n, 3);
+  db.close();
+  rmSync(dir, {recursive: true, force: true});
 });

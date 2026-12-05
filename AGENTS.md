@@ -25,10 +25,11 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
   hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
-  hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
+  hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
+  hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
-  messenger-store.mjs   대화 글·첨부 정보 SQL (chat_messages·chat_files)
+  messenger-store.mjs   대화 목록·글·첨부 정보 SQL (chat_conversations·chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
@@ -59,8 +60,10 @@ public/admin/           관리자 화면 + admin.css (계정 목록·검색·역
 public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
 public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
 public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 로그인 화면으로)
-public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 1:1 대화방, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
-                        오른쪽 위: 돋보기(대화 검색, 이전 대화까지 불러와 칠해 보여줌), 서랍(주고받은 사진·파일·링크), 톱니바퀴(글자 크기, 이 기기에만 저장).
+public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 말풍선 + GPT식 대화 여러 개, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
+                        왼쪽 위: 대화 목록 패널(왼쪽에서 밀려 나옴, 새 대화·날짜별 목록·⋯로 이름 바꾸기·지우기, 아래 대화방 설정(글자 크기, 이 기기에만 저장)).
+                        오른쪽 위: 돋보기(이 대화 검색, 이전 글까지 불러와 칠해 보여줌), 서랍(이 대화의 사진·파일·링크), 새 대화.
+                        탭을 처음 열면 새 대화, 단 30분 안에 이어지던 대화·답하는 중인 대화가 있으면 그 대화 (다른 탭에 다녀오면 보던 대화, sessionStorage).
                         말풍선 길게 누르기(컴퓨터는 오른쪽 클릭) → 복사 시트(전체 복사, 시트 안 글은 골라서 복사). 손가락 화면에선 말풍선 기본 선택을 끔
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
@@ -142,9 +145,13 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 관리자가 계정의 역할·상태·권한을 바꾸면 하루 서버가
   `scripts/hunbis-sync.mjs`를 자동으로 실행합니다(core/hunbis/auto-sync.mjs, 서버 켤 때도 한 번, 오픈클로가 없거나 `HUNBIS_AUTO_SYNC=0`이면 안 함). 손으로는 `npm run hunbis:sync`.
 - 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니서버를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
-- 하루 메신저(훈비스 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user `haru-messenger`로 대화 이어짐)에 묻고
+- 하루 메신저(훈비스 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user = 대화의 session 값)에 묻고
   답을 한 줄씩(NDJSON) 화면에 흘려보내며 DB에 저장합니다. 오픈클로는 요청 연결이 끊기면 답을 멈추므로 하루 서버가 끝까지 받습니다(화면을 닫아도 저장).
   게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
+  대화는 여러 개(chat_conversations). 대화마다 오픈클로 세션이 따로(session `haru-c-<16자리>`, 004 이전의 대화 하나는 `haru-messenger` 그대로라 기억 이어짐).
+  오픈클로 세션 키는 `agent:<비서>:openresponses-user:<session>`. 새 대화는 첫 글을 보낼 때 만들고 제목은 첫 글 앞부분(모델 호출 안 함).
+  대화 지우기: 글·첨부(파일까지)·대화 행을 지우고 `openclaw sessions delete`(뒤에서). 오픈클로는 `.jsonl.deleted.<시각>` 보관본을 남기고,
+  보관본 기억을 지우는 `openclaw memory forget`은 게이트웨이를 멈춰야 돌아서 안 함. 답하는 중인 대화는 못 지움(409). 답은 계정 전체에서 한 번에 하나.
   첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.

@@ -282,7 +282,7 @@ test('an admin can delete a disabled account with its chats, saved data and logi
   const partner = await signedIn(env, PARTNER);
   const partnerId = (await partner.get('/api/auth/me')).body.account.id;
   createSettingsStore(env.db).set(partnerId, 'theme', '"dark"');
-  env.messenger.addMessage({userId: partnerId, role: 'user', text: '안녕'});
+  env.messenger.addMessage({userId: partnerId, conversationId: env.messenger.createConversation({userId: partnerId}).id, role: 'user', text: '안녕'});
   env.messenger.addFile({userId: partnerId, name: 'a.txt', mime: 'text/plain', size: 1});
 
   assert.equal((await partner.post('/api/admin/account/delete', {id: ownerId})).status, 403, '관리자만');
@@ -297,7 +297,7 @@ test('an admin can delete a disabled account with its chats, saved data and logi
   assert.equal(env.changed.at(-1), partnerId, '지운 뒤 훈비스 동기화를 부름(오픈클로 비서 삭제)');
   assert.deepEqual(env.auth.store.deletedAccounts(), [{id: partnerId, name: PARTNER.name}]);
   const count = sql => env.db.prepare(sql).get(partnerId).n;
-  for (const table of ['chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {
+  for (const table of ['chat_conversations', 'chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {
     assert.equal(count(`SELECT count(*) n FROM ${table} WHERE user_id = ?`), 0, table);
   }
   assert.equal(env.db.prepare('SELECT count(*) n FROM invites WHERE email = ?').get(PARTNER.email).n, 0, '초대도 지워서 다시 초대해야 들어옴');

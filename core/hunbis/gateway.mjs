@@ -6,10 +6,13 @@ import {join} from 'node:path';
 // - 주소: OPENCLAW_GATEWAY_URL (기본 http://127.0.0.1:18789)
 // - 토큰: OPENCLAW_GATEWAY_TOKEN, 없으면 오픈클로 설정 파일(~/.openclaw/openclaw.json)의 gateway.auth.token.
 //   토큰은 로그·오류 문구에 담지 않습니다.
-// - 같은 user 값이면 오픈클로가 같은 대화(세션)로 이어 줍니다. 비서는 계정마다 따로라서 값은 고정('haru-messenger').
+// - 같은 user 값이면 오픈클로가 같은 대화(세션)로 이어 줍니다. 하루의 대화마다 이름이 따로라(chat_conversations.session)
+//   훈비스도 대화마다 기억이 따로입니다. 예전 하나뿐이던 대화는 'haru-messenger'.
+//   오픈클로 쪽 대화 이름(세션 키)은 agent:<비서>:openresponses-user:<user 값>.
 // - 오픈클로는 요청 연결이 끊기면 답 만들기를 멈추므로, 브라우저가 아니라 하루 서버가 이 연결을 끝까지 붙잡습니다.
 
 export const SESSION_USER = 'haru-messenger';
+export const sessionKeyFor = (agentId, session) => `agent:${agentId}:openresponses-user:${session}`;
 const REPLY_TIMEOUT_MS = 5 * 60 * 1000;
 
 export class GatewayError extends Error {}
@@ -62,7 +65,7 @@ const finalText = response => (response?.output || [])
   .join('\n\n');
 
 // 훈비스에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
-export async function askHunbis({settings, agentId, content, onDelta = () => {}, fetchImpl = fetch}) {
+export async function askHunbis({settings, agentId, session = SESSION_USER, content, onDelta = () => {}, fetchImpl = fetch}) {
   let response;
   try {
     response = await fetchImpl(`${settings.url}/v1/responses`, {
@@ -70,7 +73,7 @@ export async function askHunbis({settings, agentId, content, onDelta = () => {},
       headers: {'Content-Type': 'application/json', Authorization: `Bearer ${settings.token()}`},
       body: JSON.stringify({
         model: `openclaw/${agentId}`,
-        user: SESSION_USER,
+        user: session,
         stream: true,
         input: [{type: 'message', role: 'user', content}],
       }),

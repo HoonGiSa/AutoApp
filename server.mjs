@@ -6,6 +6,7 @@ import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createMcpRoutes} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
+import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
 
@@ -45,7 +46,8 @@ export function createServerApp(db, env = process.env) {
   // 관리자가 권한을 바꾸면 훈비스 비서·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
   const autoSync = createHunbisAutoSync({env});
   // 하루 메신저(훈비스 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
-  const messenger = createMessengerRoutes({db, env});
+  const forget = createSessionForget({env});
+  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget});
   // 계정을 지우면 대화·첨부도 같이 지우고, 훈비스 동기화가 오픈클로 비서까지 지움
   const auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),

@@ -5,18 +5,22 @@ import {fileURLToPath} from 'node:url';
 import {createAccountStore} from '../account-store.mjs';
 import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
-import {createMessengerStore} from '../messenger-store.mjs';
+import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
 
-// 하루 메신저: 화면의 '훈비스' 탭(public/hunbis/)과 훈비스(오픈클로)의 1:1 대화. 모든 경로는 훈비스 권한이 있어야 합니다.
-//   GET  /api/hunbis/messages?before=   대화 기록 (최근 50개씩)
+// 하루 메신저: 화면의 '훈비스' 탭(public/hunbis/)과 훈비스(오픈클로)의 대화. 모든 경로는 훈비스 권한이 있어야 합니다.
+// 대화는 여러 개(GPT처럼 왼쪽 대화 목록)이고, 오픈클로도 대화마다 기억이 따로입니다(대화의 session 값).
+//   GET  /api/hunbis/conversations      대화 목록 (최근 것부터)
+//   POST /api/hunbis/conversation/rename {id, title}   이름 바꾸기
+//   POST /api/hunbis/conversation/delete {id}          지우기 (글·첨부, 오픈클로 쪽 대화 기억까지)
+//   GET  /api/hunbis/messages?conversation=&before=   한 대화의 기록 (최근 50개씩)
 //   POST /api/hunbis/upload?name=       첨부 파일 올리기 (본문 = 파일 그대로, Content-Type = 파일 형식) → {file}
 //   GET  /api/hunbis/file?id=           내가 올린 첨부 파일 보기
-//   GET  /api/hunbis/search?q=         글 찾기 → {results: [{id, createdAt}]} (최근 것부터)
-//   GET  /api/hunbis/drawer             서랍: 주고받은 사진·파일·링크 (최근 것부터)
-//   POST /api/hunbis/send {text, files} 보내기. 응답은 한 줄에 JSON 하나씩(NDJSON):
-//        {type:'start', user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
+//   GET  /api/hunbis/search?q=&conversation=   한 대화 안에서 글 찾기 → {results: [{id, createdAt}]} (최근 것부터)
+//   GET  /api/hunbis/drawer?conversation=       서랍: 그 대화에서 주고받은 사진·파일·링크 (최근 것부터)
+//   POST /api/hunbis/send {conversation, text, files} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분).
+//        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임).
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -57,13 +61,22 @@ export function findLinks(messages) {
 }
 const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || '파일';
 
-export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now}) {
+// forgetSession(agentId, session): 지운 대화의 오픈클로 쪽 기억 지우기 (core/hunbis/forget-session.mjs, 서버가 넣어 줌)
+export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
   const settings = gatewaySettings(env);
   const access = `feature:${HUNBIS}`;
   const fileDir = userId => join(uploadsDir, slugFor(userId));
   const filePath = (userId, id) => join(fileDir(userId), id);
+
+  // 내 대화 찾기 (없거나 남의 대화면 404)
+  function conversationOf(account, id) {
+    const conversation = store.getConversation(account.id, id);
+    if (!conversation) throw new ApiError(404, '대화를 찾지 못했어요. 목록에서 다시 골라 주세요.');
+    return conversation;
+  }
+  const publicConversation = ({session, ...rest}) => rest; // 오픈클로 대화 이름은 화면에 안 보냄
 
   // 화면에 보낼 첨부 정보 (보는 주소 포함)
   const withUrls = message => ({...message, files: message.files.map(f => ({...f, url: `/api/hunbis/file?id=${encodeURIComponent(f.id)}`}))});
@@ -96,10 +109,35 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   }
 
   const routes = [
+    {method: 'GET', path: '/api/hunbis/conversations', access, handle: ({account}) => {
+      store.failStale(now());
+      return {conversations: store.listConversations(account.id).map(publicConversation)};
+    }},
+
+    {method: 'POST', path: '/api/hunbis/conversation/rename', access, handle: ({body, account}) => {
+      const conversation = conversationOf(account, body?.id);
+      const title = typeof body?.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '';
+      if (!title) throw new ApiError(400, '대화 이름을 적어 주세요.');
+      if (title.length > TITLE_MAX) throw new ApiError(400, `대화 이름은 ${TITLE_MAX}자까지예요.`);
+      store.renameConversation(account.id, conversation.id, title);
+      return {conversation: publicConversation(store.getConversation(account.id, conversation.id))};
+    }},
+
+    {method: 'POST', path: '/api/hunbis/conversation/delete', access, handle: async ({body, account}) => {
+      const conversation = conversationOf(account, body?.id);
+      if (store.pendingReply(account.id, now())?.conversationId === conversation.id) throw new ApiError(409, '훈비스가 이 대화에서 답하는 중이에요. 답이 온 뒤에 지워 주세요.');
+      const files = store.deleteConversation(account.id, conversation.id);
+      for (const id of files) await rm(filePath(account.id, id), {force: true});
+      accounts.audit({userId: account.id, via: 'messenger', action: 'chat.delete', detail: {messages: true, files: files.length}});
+      forgetSession(agentIdFor(account.id), conversation.session);
+      return {ok: true};
+    }},
+
     {method: 'GET', path: '/api/hunbis/messages', access, handle: ({url, account}) => {
       store.failStale(now());
+      const conversation = conversationOf(account, url.searchParams.get('conversation'));
       const before = Number(url.searchParams.get('before')) || null;
-      const {messages, hasMore} = store.listMessages(account.id, {before});
+      const {messages, hasMore} = store.listMessages(account.id, conversation.id, {before});
       return {messages: messages.map(withUrls), hasMore};
     }},
 
@@ -107,15 +145,17 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const query = (url.searchParams.get('q') || '').trim();
       if (!query) return {results: []};
       if (query.length > SEARCH_MAX) throw new ApiError(400, `검색어는 ${SEARCH_MAX}자까지예요.`);
-      return {results: store.searchMessages(account.id, query)};
+      const conversation = conversationOf(account, url.searchParams.get('conversation'));
+      return {results: store.searchMessages(account.id, conversation.id, query)};
     }},
 
-    {method: 'GET', path: '/api/hunbis/drawer', access, handle: ({account}) => {
-      const files = store.sentFiles(account.id).map(f => ({...f, url: `/api/hunbis/file?id=${encodeURIComponent(f.id)}`}));
+    {method: 'GET', path: '/api/hunbis/drawer', access, handle: ({url, account}) => {
+      const conversation = conversationOf(account, url.searchParams.get('conversation'));
+      const files = store.sentFiles(account.id, conversation.id).map(f => ({...f, url: `/api/hunbis/file?id=${encodeURIComponent(f.id)}`}));
       return {
         photos: files.filter(f => isImage(f.mime)),
         files: files.filter(f => !isImage(f.mime)),
-        links: findLinks(store.recentTexts(account.id)),
+        links: findLinks(store.recentTexts(account.id, conversation.id)),
       };
     }},
 
@@ -156,21 +196,23 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const files = store.pendingFiles(account.id, ids);
       if (files.length !== ids.length) throw new ApiError(400, '첨부 파일을 찾지 못했어요. 다시 골라 주세요.');
       if (files.reduce((sum, f) => sum + f.size, 0) > SEND_TOTAL_MAX) throw new ApiError(413, '첨부가 너무 커요. 나눠서 보내 주세요.');
+      const existing = body?.conversation ? conversationOf(account, body.conversation) : null;
 
       const content = await buildContent(account.id, text, files);
-      const userMessage = store.addMessage({userId: account.id, role: 'user', text, now: now()});
+      const conversation = existing || store.createConversation({userId: account.id, title: titleFrom(text, files), now: now()});
+      const userMessage = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'user', text, now: now()});
       store.attachFiles(userMessage.id, ids);
-      const reply = store.addMessage({userId: account.id, role: 'assistant', status: 'pending', now: now() + 1});
+      const reply = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', status: 'pending', now: now() + 1});
       accounts.audit({userId: account.id, via: 'messenger', action: 'chat', detail: {files: files.length}});
 
       res.writeHead(200, {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       // 화면이 닫혀도 답은 끝까지 받아 저장합니다 (끊긴 연결에는 쓰지 않음).
       const send = line => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
-      send({type: 'start', user: withUrls(store.getMessage(account.id, userMessage.id)), reply: withUrls(reply)});
+      send({type: 'start', conversation: publicConversation(store.getConversation(account.id, conversation.id)), user: withUrls(store.getMessage(account.id, userMessage.id)), reply: withUrls(reply)});
       let partial = '';
       try {
         const answer = await askHunbis({
-          settings, agentId: agentIdFor(account.id), content, fetchImpl,
+          settings, agentId: agentIdFor(account.id), session: conversation.session, content, fetchImpl,
           onDelta: piece => { partial += piece; send({type: 'delta', text: piece}); },
         });
         store.finishMessage(reply.id, {text: answer, status: 'done'});
