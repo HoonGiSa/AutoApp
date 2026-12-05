@@ -26,19 +26,30 @@ export const openaiProfile = text => text.match(/^- (openai:\S+)/m)?.[1] || null
 // 설정의 비서 목록에서 훈비스 비서 (hunbis-<16진수 10자리>)
 export const hunbisAgents = ids => ids.filter(id => /^hunbis-[0-9a-f]{10}$/.test(id));
 
+// models auth 명령은 게이트웨이가 완전히 손을 놓은 뒤에만 됩니다("exclusive offline state ownership") → 될 때까지 다시 시도
+const OFFLINE_BUSY = /exclusive offline state ownership|stop the Gateway/i;
+function offline(args, {tries = 12, waitMs = 5000} = {}) {
+  let out = '';
+  for (let i = 0; i < tries; i += 1) {
+    out = oc(args);
+    if (!OFFLINE_BUSY.test(out)) return out;
+    sleep(waitMs);
+  }
+  throw new Error('게이트웨이가 1분 넘게 멈추지 않아요. 작업 관리자에서 OpenClaw Gateway를 확인해 주세요.');
+}
+
 function main() {
-  const profile = openaiProfile(oc(['models', 'auth', 'list', '--agent', 'main']));
-  if (!profile) throw new Error('main 비서에 OpenAI 로그인이 없어요. 미니서버에서 직접 openclaw models auth login을 먼저 해 주세요.');
   const named = process.argv.slice(2);
   const agents = named.length ? named : hunbisAgents(Object.keys(JSON.parse(oc(['config', 'get', 'agents.entries', '--json']).replace(/^[^{]*/, '')) || {}));
   if (!agents.length) throw new Error('훈비스 비서가 없어요. npm run hunbis:sync를 먼저 실행해 주세요.');
 
-  console.log(`게이트웨이 멈춤 → ${agents.length}개 비서에 ${profile} 다시 연결 → 게이트웨이 켬`);
+  console.log(`게이트웨이 멈춤 → ${agents.length}개 비서에 main의 OpenAI 로그인 다시 연결 → 게이트웨이 켬`);
   run('schtasks', ['/end', '/tn', TASK]);
-  sleep(10000);
   try {
+    const profile = openaiProfile(offline(['models', 'auth', 'list', '--agent', 'main']));
+    if (!profile) throw new Error('main 비서에 OpenAI 로그인이 없어요. 미니서버에서 직접 openclaw models auth login을 먼저 해 주세요.');
     for (const agent of agents) {
-      const out = maskEmail(oc(['models', 'auth', 'activate', profile, '--agent', agent])).trim();
+      const out = maskEmail(offline(['models', 'auth', 'activate', profile, '--agent', agent])).trim();
       console.log(`- ${agent}: ${out.split('\n').at(-1) || '완료'}`);
     }
   } finally {
