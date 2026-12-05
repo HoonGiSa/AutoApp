@@ -75,8 +75,15 @@ export function agentInstructions(account) {
 function openclaw(args, {json = false} = {}) {
   const out = execFileSync(process.execPath, [OPENCLAW, ...args], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
   if (!json) return out;
+  return parseConfigValue(out);
+}
+
+// 'config get --json' 출력: 앞에 안내 줄이 붙을 수 있음. 객체·배열은 { [ 부터, false·숫자·문자열 같은 단순 값은 마지막 줄
+export function parseConfigValue(out) {
   const start = out.search(/[{[]/);
-  return JSON.parse(out.slice(start));
+  if (start >= 0) return JSON.parse(out.slice(start));
+  const last = out.trim().split('\n').at(-1)?.trim() ?? '';
+  return JSON.parse(last);
 }
 
 function configGet(path) {

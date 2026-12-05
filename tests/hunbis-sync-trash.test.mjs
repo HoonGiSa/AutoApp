@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {purgeNewTrash, trashEntries} from '../scripts/hunbis-sync.mjs';
+import {parseConfigValue, purgeNewTrash, trashEntries} from '../scripts/hunbis-sync.mjs';
 
 // 지운 계정의 비서를 오픈클로가 휴지통으로 옮기면, 훈비스 동기화가 그때 새로 생긴 항목만 완전히 지웁니다.
 
@@ -36,4 +36,11 @@ test('only trash entries that appeared after the snapshot are purged, after the 
 test('a missing trash folder is just empty', () => {
   assert.equal(trashEntries(join(tmpdir(), 'haru-no-such-trash')).size, 0);
   assert.equal(purgeNewTrash(new Set(), {dir: join(tmpdir(), 'haru-no-such-trash'), quietMs: 1, stepMs: 1, wait: () => {}}), 0);
+});
+
+test('reads simple config values too, so speed settings are not rewritten every sync', () => {
+  assert.equal(parseConfigValue('false\n'), false);
+  assert.equal(parseConfigValue('OpenClaw 2026.12.2\n"codex"\n'), 'codex');
+  assert.deepEqual(parseConfigValue('note line\n{"a": [1]}\n'), {a: [1]});
+  assert.deepEqual(parseConfigValue('[1, 2]'), [1, 2]);
 });
