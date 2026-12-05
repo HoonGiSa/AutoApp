@@ -97,6 +97,18 @@
     <div id="drawer-body" class="drawer-body"></div>
   </dialog>
 
+  <!-- 말풍선 길게 누르기: 복사 (일부만 고르려면 글을 길게 눌러 선택) -->
+  <dialog id="copy-sheet" class="sheet copy-sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>복사</h2>
+    <p>전체를 복사하거나, 아래 글을 길게 눌러 원하는 부분만 골라 복사하세요.</p>
+    <div id="copy-box" class="copy-box card"></div>
+    <div class="sheet-actions">
+      <button type="button" id="copy-close" class="secondary">닫기</button>
+      <button type="button" id="copy-all" class="primary-button">전체 복사</button>
+    </div>
+  </dialog>
+
   <!-- 대화방 설정 -->
   <dialog id="settings-sheet" class="sheet">
     <div class="sheet-grip"></div>

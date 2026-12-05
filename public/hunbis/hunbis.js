@@ -129,6 +129,7 @@ function renderMessage(message, {first, last}) {
   const items = attachmentItems(message);
   if (message.text || message.role === 'assistant' || !items.length) {
     const bubble = el('div', 'bubble');
+    bubble.dataset.id = message.id;
     fillBubble(bubble, message);
     bubbles.set(message.id, bubble);
     items.push(bubble);
@@ -453,6 +454,86 @@ input.addEventListener('focus', () => { document.body.classList.add('typing'); s
 input.addEventListener('blur', () => document.body.classList.remove('typing'));
 const tabbar = document.getElementById('tabbar');
 new ResizeObserver(() => root.style.setProperty('--tabbar-space', `${tabbar.offsetHeight}px`)).observe(tabbar);
+
+// ── 복사: 말풍선을 길게 누르면(컴퓨터는 오른쪽 클릭) 복사 시트 ─────────────────────────
+// 아이폰에서 말풍선 글을 바로 길게 눌러 고르면 대화창 스크롤·탭 넘기기와 엉켜 잘 안 돼서, 카카오톡처럼 길게 누르면 시트를 엽니다.
+// 시트에서 '전체 복사'하거나, 시트 안 글을 길게 눌러 원하는 부분만 골라 복사합니다.
+const copySheet = document.getElementById('copy-sheet');
+const copyBox = document.getElementById('copy-box');
+const LONG_PRESS_MS = 450;
+
+function openCopy(bubble) {
+  const message = state.messages.find(m => m.id === bubble.dataset.id);
+  if (!message?.text) return;
+  const markdown = message.role === 'assistant';
+  copyBox.classList.toggle('md', markdown);
+  if (markdown) copyBox.innerHTML = renderMarkdown(message.text); // 꾸미기 기호(** 등) 없이 보이는 글 그대로
+  else copyBox.textContent = message.text;
+  copySheet.showModal();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // 클립보드 API가 막힌 경우: 시트의 글을 선택해 복사 명령
+    const range = document.createRange();
+    range.selectNodeContents(copyBox);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const ok = document.execCommand('copy');
+    selection.removeAllRanges();
+    return ok;
+  }
+}
+
+document.getElementById('copy-all').addEventListener('click', async () => {
+  const ok = await copyText(copyBox.innerText.trim());
+  copySheet.close();
+  toast(ok ? '복사했어요.' : '복사하지 못했어요. 글을 길게 눌러 직접 골라 주세요.');
+});
+document.getElementById('copy-close').addEventListener('click', () => copySheet.close());
+
+let press = null; // {bubble, x, y, timer, fired}
+function endPress() {
+  if (!press) return;
+  clearTimeout(press.timer);
+  press.bubble.classList.remove('pressed');
+  if (!press.fired) press = null;
+}
+log.addEventListener('touchstart', event => {
+  const bubble = event.target.closest('.bubble');
+  if (!bubble || event.touches.length !== 1 || bubble.querySelector('.typing-dots')) return;
+  const touch = event.touches[0];
+  press = {bubble, x: touch.clientX, y: touch.clientY, fired: false};
+  bubble.classList.add('pressed');
+  press.timer = setTimeout(() => {
+    press.fired = true;
+    press.bubble.classList.remove('pressed');
+    navigator.vibrate?.(10);
+    openCopy(press.bubble);
+  }, LONG_PRESS_MS);
+}, {passive: true});
+log.addEventListener('touchmove', event => {
+  const touch = event.touches[0];
+  if (press && !press.fired && Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > 10) endPress();
+}, {passive: true});
+log.addEventListener('touchend', endPress, {passive: true});
+log.addEventListener('touchcancel', endPress, {passive: true});
+log.addEventListener('scroll', endPress, {passive: true});
+// 길게 누른 뒤 손을 떼면 생기는 클릭(링크 열기 등)은 막습니다.
+log.addEventListener('click', event => {
+  if (press?.fired) { event.preventDefault(); event.stopPropagation(); press = null; }
+}, true);
+// 컴퓨터: 오른쪽 클릭 (글을 드래그해 고른 상태면 브라우저 기본 메뉴 그대로)
+log.addEventListener('contextmenu', event => {
+  const bubble = event.target.closest('.bubble');
+  if (!bubble || matchMedia('(pointer: coarse)').matches || String(getSelection())) return;
+  event.preventDefault();
+  openCopy(bubble);
+});
 
 // ── 대화 검색 (돋보기) ─────────────────────────
 // 서버에서 글자가 들어 있는 글을 찾아(최근 것부터) ↑로 더 이전, ↓로 더 최근 결과로 옮겨 다닙니다.
