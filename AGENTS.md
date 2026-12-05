@@ -150,6 +150,9 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
+- 답 속도(훈비스 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
+  전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
+  ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.

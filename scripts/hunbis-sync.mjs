@@ -84,6 +84,22 @@ function configGet(path) {
 }
 const configSet = (path, value) => openclaw(['config', 'set', path, JSON.stringify(value)]);
 
+// 답 속도 설정 (2026-12-05 측정: 날씨 질문 모델 왕복 4번 → 2번, 웹 검색 34초 → 10~22초)
+// - 도구 검색(Tool Search) 끔: 훈비스 도구는 열 개 안팎이라 도구 설명을 먼저 받아오는 단계가 오히려 왕복만 늘림 (비서별 설정이 없어 전체 설정)
+// - 웹 검색은 모델 내장 검색: provider "codex"는 검색마다 별도 Codex 작업을 띄워 30초 가까이 걸림
+//   (openaiCodex.enabled는 그대로 두면 ChatGPT 로그인 모델이 응답 안에서 바로 검색)
+export const SPEED = {toolSearch: false, searchProvider: 'codex'};
+function applySpeedSettings(report) {
+  if (configGet('tools.toolSearch') !== SPEED.toolSearch) {
+    configSet('tools.toolSearch', SPEED.toolSearch);
+    report.push('도구 검색 끔 (답 속도)');
+  }
+  if (configGet('tools.web.search.provider') === SPEED.searchProvider) {
+    openclaw(['config', 'unset', 'tools.web.search.provider']);
+    report.push('웹 검색을 모델 내장 검색으로 (답 속도)');
+  }
+}
+
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -95,6 +111,7 @@ export function main() {
   const agents = new Set((configGet('agents.entries') && Object.keys(configGet('agents.entries'))) || []);
   const servers = new Set(Object.keys(configGet('mcp.servers') || {}));
   const report = [];
+  applySpeedSettings(report);
 
   for (const account of users) {
     const agentId = agentIdFor(account.id);
@@ -114,7 +131,8 @@ export function main() {
     }
     // 다른 계정의 하루 도구는 이 비서에서 막습니다 (deny가 allow보다 우선)
     const others = users.filter(u => u.id !== account.id).map(u => `${serverFor(u.id)}__*`);
-    configSet(`agents.entries.${agentId}.tools`, {profile: 'full', deny: [...HOST_TOOLS, ...others]});
+    // codeMode: false → 하루 도구를 코드로 찾아 부르지 않고 바로 부름 (도구 한 번에 모델 왕복 2번 절약, SPEED 참고)
+    configSet(`agents.entries.${agentId}.tools`, {profile: 'full', deny: [...HOST_TOOLS, ...others], codeMode: false});
   }
 
   for (const account of off) {
