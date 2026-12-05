@@ -4,7 +4,7 @@
 // 왜: 한도에 걸리면 오픈클로가 OpenAI 쪽과 별개로 자체 대기(cooldown, 약 40분)를 걸어 두어서 한도가 풀려도 계속 막힙니다.
 //     main 비서에 저장된 OpenAI 로그인(사용자가 직접 한 ChatGPT 로그인)을 훈비스 비서에 다시 연결하면 대기가 풀립니다.
 // 하는 일: ① 작업 스케줄러 "OpenClaw Gateway" 멈춤 (게이트웨이가 켜져 있으면 models auth가 저장되지 않음)
-//          ② 비서마다 models auth activate <main의 openai 로그인> ③ 게이트웨이 다시 켬 ④ 대기 상태 출력
+//          ② 비서마다 models auth activate <main의 openai 로그인> ③ 게이트웨이 다시 켬
 // 출력에서 이메일은 가립니다. 토큰은 다루지 않습니다. 새로 로그인하는 것은 아니라서 비밀번호·인증이 필요 없습니다
 // (main 로그인 자체가 끊겼다면 사용자가 직접 openclaw models auth login을 해야 합니다).
 
@@ -55,8 +55,8 @@ function main() {
   } finally {
     run('schtasks', ['/run', '/tn', TASK]);
   }
-  console.log('게이트웨이를 다시 켰어요. 20초쯤 뒤 훈비스에게 말을 걸어 보세요. 대기 상태:');
-  console.log(maskEmail(oc(['models', 'status'])).split('\n').filter(line => /cooldown|대기|usage|openai/i.test(line)).slice(0, 12).join('\n'));
+  // activate가 "running connection could not be confirmed"라고 해도 게이트웨이가 꺼져 있어서일 뿐, 다시 켜면 적용됨 (2026-12-05 확인)
+  console.log('게이트웨이를 다시 켰어요. 20초쯤 뒤 훈비스에게 말을 걸어 보세요.');
 }
 
 if (process.argv[1]?.endsWith('hunbis-auth.mjs')) main();
