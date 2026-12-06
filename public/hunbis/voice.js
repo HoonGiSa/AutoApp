@@ -163,10 +163,9 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   const NO_SPEECH_MS = 8000; // 이만큼 아무 말이 없으면 기다림 상태로
   const END_WAIT_MS = 1000; // 끝내라고 한 뒤 끝 알림을 기다리는 시간
   let finishListening = null; // 동그라미를 눌러 지금까지 들은 말로 보내기
-  // 마이크가 실제로 켜졌는지(onaudiostart): 대답 뒤 저절로 다시 들을 때 마이크가 안 켜지는 기기가 있어서,
-  // 켜지지 않으면 '듣고 있어요'로 멈춰 있지 않고 눌러 달라고 알림. 이 알림을 한 번이라도 받은 브라우저에서만 검사함
-  const MIC_WAIT_MS = 2500;
-  let micEventSeen = false;
+  // 아이폰·아이패드: 하루가 소리를 낸 뒤 '누르지 않고' 받아쓰기를 다시 켜면 마이크는 켜졌다고 하지만(audiostart) 소리가 하나도 안 들어옴
+  // (진단 기록으로 확인: 누르고 켜면 됨). 그래서 대답 뒤엔 동그라미를 눌러 다음 질문. 갤럭시 등은 저절로 다시 들음.
+  const tapToListen = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   function listen() {
     if (!active) return;
@@ -178,7 +177,6 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     let done = false;
     let quietTimer = null;
     let micOn = false;
-    let micDead = false;
     const rec = new Recognition();
     recognition = rec;
 
@@ -187,7 +185,6 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       done = true;
       clearTimeout(quietTimer);
       clearTimeout(noSpeechTimer);
-      clearTimeout(micTimer);
       trace(`finish:heard=${heard.trim().length}:mic=${micOn}:err=${failed || 'none'}`);
       flushTrace();
       finishListening = null;
@@ -200,7 +197,6 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       }
       const text = heard.trim();
       if (text) handle(text);
-      else if (micDead) setPhase('paused', '마이크가 켜지지 않았어요 · 동그라미를 누르고 말씀해 주세요');
       else setPhase('paused'); // 아무 말이 없으면 기다림 (누르면 다시 들음)
     };
     const endSoon = () => {
@@ -209,8 +205,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     };
     finishListening = endSoon;
     const noSpeechTimer = setTimeout(() => { if (!heard.trim()) finish(); }, NO_SPEECH_MS);
-    const micTimer = micEventSeen ? setTimeout(() => { if (!micOn && !heard) { micDead = true; finish(); } }, MIC_WAIT_MS) : null;
-    rec.onaudiostart = () => { micOn = true; micEventSeen = true; trace('audiostart'); };
+    rec.onaudiostart = () => { micOn = true; trace('audiostart'); };
     rec.onstart = () => trace('recstart');
     rec.onsoundstart = () => trace('soundstart');
     rec.onspeechstart = () => trace('speechstart');
@@ -251,10 +246,12 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     setPhase('speaking', answer);
     await speak(answer);
     if (!active) return;
+    if (!result.ok || tapToListen) {
+      setPhase('paused', answer); // 답은 화면에 남겨 두고, 동그라미를 누르면 다음 질문
+      return;
+    }
     await sleep(400); // 소리를 놓은 뒤 마이크로 바뀔 시간
-    if (!active) return;
-    if (result.ok) listen();
-    else setPhase('paused');
+    if (active) listen();
   }
 
   // 소리 내기 잠금 풀기: 사용자가 누른 순간에 빈 말을 한 번 (아이폰은 그래야 나중에 읽어 줌)
