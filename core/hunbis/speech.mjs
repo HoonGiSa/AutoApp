@@ -32,6 +32,34 @@ $out.Flush()
 `;
 const ENCODED = Buffer.from(SCRIPT, 'utf16le').toString('base64');
 
+// 소리 키우기: 윈도우 음성은 작게 나와서 가장 큰 소리가 최대치 가까이 되도록 키움 (16비트 PCM만, 최대 4배)
+const TARGET_PEAK = 30_000;
+const MAX_GAIN = 4;
+export function louder(wav) {
+  if (wav.length < 44 || wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE') return wav;
+  let at = 12;
+  let bits = 0;
+  while (at + 8 <= wav.length) {
+    const id = wav.toString('latin1', at, at + 4);
+    const size = wav.readUInt32LE(at + 4);
+    const body = at + 8;
+    if (id === 'fmt ') bits = wav.readUInt16LE(body + 14);
+    if (id === 'data') {
+      if (bits !== 16) return wav;
+      const end = Math.min(body + size, wav.length);
+      let peak = 0;
+      for (let i = body; i + 1 < end; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+      const gain = peak ? Math.min(MAX_GAIN, TARGET_PEAK / peak) : 1;
+      if (gain <= 1.05) return wav;
+      const out = Buffer.from(wav);
+      for (let i = body; i + 1 < end; i += 2) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(wav.readInt16LE(i) * gain))), i);
+      return out;
+    }
+    at = body + size + (size & 1);
+  }
+  return wav;
+}
+
 // 글 → WAV Buffer (실패하면 Error)
 export function createSynthesizer({platform = process.platform, spawnImpl = spawn, timeoutMs = SPEECH_TIMEOUT_MS} = {}) {
   const available = platform === 'win32';
@@ -48,7 +76,7 @@ export function createSynthesizer({platform = process.platform, spawnImpl = spaw
       child.on('close', code => {
         clearTimeout(timer);
         const wav = Buffer.concat(chunks);
-        if (code === 0 && wav.subarray(0, 4).toString('latin1') === 'RIFF') resolve(wav);
+        if (code === 0 && wav.subarray(0, 4).toString('latin1') === 'RIFF') resolve(louder(wav));
         else reject(new Error(errorText.includes('no-korean-voice') ? 'no-korean-voice' : `speech failed (${code})`));
       });
       child.stdin.end(text, 'utf8');

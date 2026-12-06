@@ -396,7 +396,12 @@ test('a slow siri answer says it will notify, then notifies when done', async ()
 
 test('plain text for notifications and siri drops markdown marks', async () => {
   const {plainText} = await import('../core/hunbis/messenger.mjs');
-  assert.equal(plainText('광명은 **흐림** 8°C예요.\n\n- 비 소식 없음\n1. 미세먼지 보통\n\n[출처](https://x.example)\n```js\nx()\n```'), '광명은 흐림 8°C예요. 비 소식 없음 미세먼지 보통 출처 (코드)');
+  assert.equal(plainText('광명은 **흐림** 8°C예요.\n\n- 비 소식 없음\n1. 미세먼지 보통\n\n[출처](https://x.example)\n```js\nx()\n```'), '광명은 흐림 8°C예요. 비 소식 없음 미세먼지 보통 (코드)', '링크만 있는 줄은 통째로');
+  assert.equal(plainText(String.raw`본명은 김경동이에요. ([newsis.com](https://n.example/v?a=1))
+
+[\"울릉도 원래 이런가\?\"…논란 \:\: 뉴시스 \:\:](https://n.example/v)`), '본명은 김경동이에요.', '출처 기사 제목 줄도 안 읽음');
+  assert.equal(plainText('광명은 **구름 많음** 🌂☀️\n- 기온: **9~16℃**\n[기상청](https://k.example) 자료예요. 출처: [naver.com](https://n.example)'),
+    '광명은 구름 많음 기온: 9에서 16℃ 기상청 자료예요.', '이모지·주소 글자 링크·남은 출처는 빼고, 글 속 링크 글자와 범위는 읽음');
   assert.equal(plainText('기온 -3°C'), '기온 -3°C', '글 중간의 빼기는 그대로');
   assert.equal(plainText('약 95만 명이에요. ([ranktube.co.kr](https://ranktube.co.kr/c?utm_source=openai)) 참고 https://a.example/b'), '약 95만 명이에요. 참고', '괄호 출처·주소는 소리로 안 읽음');
   const {VOICE_HINT} = await import('../public/hunbis/voice-rules.js');

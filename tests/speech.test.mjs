@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
-import {createSpeechRoutes, createSynthesizer, SPEECH_MAX} from '../core/hunbis/speech.mjs';
+import {createSpeechRoutes, createSynthesizer, louder, SPEECH_MAX} from '../core/hunbis/speech.mjs';
 
 // 하루 목소리: 윈도우 음성으로 만든 WAV를 보냄. 실제 PowerShell 대신 가짜 프로세스로 검사합니다.
 
@@ -41,6 +41,26 @@ test('text goes to PowerShell through stdin, never on the command line', async (
   assert.ok(!calls[0].args.join(' ').includes('비가'), '명령줄엔 글이 없음');
   assert.equal(calls[0].input, '비가 와요"; Remove-Item C:\\ -Recurse #');
   assert.equal(calls[0].options.windowsHide, true);
+});
+
+function pcmWav(samples) {
+  const wav = Buffer.alloc(44 + samples.length * 2);
+  wav.write('RIFF', 0, 'latin1'); wav.writeUInt32LE(36 + samples.length * 2, 4); wav.write('WAVEfmt ', 8, 'latin1');
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(22050, 24);
+  wav.writeUInt32LE(44100, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36, 'latin1'); wav.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((s, i) => wav.writeInt16LE(s, 44 + i * 2));
+  return wav;
+}
+
+test('quiet Windows voice is made louder, up to 4x, without clipping', () => {
+  const quiet = louder(pcmWav([1000, -2000, 500]));
+  assert.deepEqual([0, 1, 2].map(i => quiet.readInt16LE(44 + i * 2)), [4000, -8000, 2000], '최대 4배');
+  const mid = louder(pcmWav([10000, -15000]));
+  assert.equal(mid.readInt16LE(46), -30000, '가장 큰 소리가 30000 가까이');
+  const loud = pcmWav([32000]);
+  assert.equal(louder(loud), loud, '이미 크면 그대로');
+  assert.equal(louder(Buffer.from('oops')).toString(), 'oops');
 });
 
 test('not a WAV, a missing Korean voice, or another OS is a failure', async () => {

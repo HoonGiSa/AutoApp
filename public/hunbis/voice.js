@@ -54,6 +54,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       const limit = setTimeout(done, 4000 + text.length * 300);
       function done() { clearTimeout(limit); clearTimeout(silentCheck); resolve(); }
       utterance.onend = utterance.onerror = done;
+      usePlaybackAudio();
       speechSynthesis.speak(utterance);
       speechSynthesis.resume?.(); // 멈춘 채로 남아 있는 기기 대비
     });
@@ -102,6 +103,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
         player.onended = () => finish(true);
         player.onerror = () => finish(false);
         skipPlaying = () => { player.pause(); finish(true); };
+        usePlaybackAudio();
         player.src = url;
         player.play().catch(() => finish(false));
       });
@@ -120,11 +122,14 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   }
 
   // 아이폰 Safari 16.4+: 재생과 녹음을 함께 쓰는 오디오로 지정 (소리를 낸 뒤에도 마이크가 들리도록). 없는 브라우저는 그냥 넘어감
-  function useRecordingAudio() {
+  // 단, 녹음 겸용 오디오는 소리가 통화 스피커(귀에 대는 쪽)로 작게 나와서, 말할 때는 재생 전용으로 바꿔 아래 스피커로 크게
+  function setAudioMode(type) {
     try {
-      if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
+      if (navigator.audioSession) navigator.audioSession.type = type;
     } catch { /* 지원 안 함 */ }
   }
+  const useRecordingAudio = () => setAudioMode('play-and-record');
+  const usePlaybackAudio = () => setAudioMode('playback');
 
   async function speak(text) {
     await sleep(300); // 받아쓰기가 마이크를 놓을 시간
