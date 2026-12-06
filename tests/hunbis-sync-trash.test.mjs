@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parseConfigValue, purgeNewTrash, trashEntries} from '../scripts/hunbis-sync.mjs';
+import {ARCHIVE_RETENTION, parseConfigValue, purgeNewTrash, trashEntries} from '../scripts/hunbis-sync.mjs';
 
 // 지운 계정의 비서를 오픈클로가 휴지통으로 옮기면, 훈비스 동기화가 그때 새로 생긴 항목만 완전히 지웁니다.
 
@@ -43,4 +43,5 @@ test('reads simple config values too, so speed settings are not rewritten every 
   assert.equal(parseConfigValue('OpenClaw 2026.12.2\n"codex"\n'), 'codex');
   assert.deepEqual(parseConfigValue('note line\n{"a": [1]}\n'), {a: [1]});
   assert.deepEqual(parseConfigValue('[1, 2]'), [1, 2]);
+  assert.equal(parseConfigValue('"1d"\n'), ARCHIVE_RETENTION, '보관본 기간도 한 번 맞추면 다시 안 씀');
 });

@@ -107,6 +107,17 @@ function applySpeedSettings(report) {
   }
 }
 
+// 지운 대화의 보관본 기간 (2026-12-06): 하루에서 대화를 지우면 오픈클로는 세션을 지우되 대화 기록을 '*.deleted.*' 보관본으로 남기고,
+// 기본값은 디스크 한도(10GB)까지 보관. 1일로 두면 게이트웨이가 1분마다 확인해 하루 지난 보관본을 지움 (초기화 보관본도 같은 규칙, 하루는 초기화를 안 씀).
+// 쓰는 중인 대화와 드리밍(장기 기억)은 건드리지 않음.
+export const ARCHIVE_RETENTION = '1d';
+function applyRetention(report) {
+  if (configGet('session.maintenance.resetArchiveRetention') !== ARCHIVE_RETENTION) {
+    configSet('session.maintenance.resetArchiveRetention', ARCHIVE_RETENTION);
+    report.push(`지운 대화 보관본을 ${ARCHIVE_RETENTION} 뒤 삭제`);
+  }
+}
+
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -119,6 +130,7 @@ export function main() {
   const servers = new Set(Object.keys(configGet('mcp.servers') || {}));
   const report = [];
   applySpeedSettings(report);
+  applyRetention(report);
 
   for (const account of users) {
     const agentId = agentIdFor(account.id);

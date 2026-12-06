@@ -151,7 +151,9 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   대화는 여러 개(chat_conversations). 대화마다 오픈클로 세션이 따로(session `haru-c-<16자리>`, 004 이전의 대화 하나는 `haru-messenger` 그대로라 기억 이어짐).
   오픈클로 세션 키는 `agent:<비서>:openresponses-user:<session>`. 새 대화는 첫 글을 보낼 때 만들고 제목은 첫 글 앞부분(모델 호출 안 함).
   대화 지우기: 글·첨부(파일까지)·대화 행을 지우고 `openclaw sessions delete`(뒤에서). 오픈클로는 `.jsonl.deleted.<시각>` 보관본을 남기고,
-  보관본 기억을 지우는 `openclaw memory forget`은 게이트웨이를 멈춰야 돌아서 안 함. 답하는 중인 대화는 못 지움(409). 답은 계정 전체에서 한 번에 하나.
+  보관본은 `session.maintenance.resetArchiveRetention: "1d"`(훈비스 동기화가 유지)로 하루 뒤 게이트웨이가 지움(1분마다 확인, 기본값은 디스크 한도까지 보관).
+  드리밍(오픈클로가 밤마다 대화를 정리해 쌓는 장기 기억: 작업 폴더 memory/·DREAMS.md, 비서 DB 기억 색인)은 사용자 결정으로 그대로 둠 → 지운 대화에서 나온 기억 조각은 남을 수 있음
+  (지우는 `openclaw memory forget`은 게이트웨이를 멈춰야 돌아감). 답하는 중인 대화는 못 지움(409). 답은 계정 전체에서 한 번에 하나.
   첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
