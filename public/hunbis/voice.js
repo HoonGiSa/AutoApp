@@ -32,17 +32,31 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     return voices.find(v => v.localService) || voices[0] || null;
   }
 
-  function speak(text) {
-    return new Promise(resolve => {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  // 아이폰 주의: cancel() 바로 뒤의 speak()는 소리 없이 넘어갈 때가 있고, 받아쓰기가 마이크를 놓기 전에 읽으면 안 들림
+  // → 읽는 중일 때만 cancel하고 잠깐 쉰 뒤 읽음. 2.5초 안에 읽기가 시작되지 않으면 화면에 알림.
+  async function speak(text) {
+    if (speechSynthesis.speaking || speechSynthesis.pending) {
       speechSynthesis.cancel();
+      await sleep(150);
+    }
+    await sleep(300);
+    if (!active) return;
+    await new Promise(resolve => {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'ko-KR';
       const voice = koreanVoice();
       if (voice) utterance.voice = voice;
+      let started = false;
+      utterance.onstart = () => { started = true; };
+      const silentCheck = setTimeout(() => { if (!started && active) status.textContent = '소리가 나지 않아요 · 무음 모드·음량을 확인해 주세요'; }, 2500);
       // 끝 알림이 안 오는 기기가 있어서 글 길이만큼 지나면 넘어감
-      const limit = setTimeout(resolve, 4000 + text.length * 300);
-      utterance.onend = utterance.onerror = () => { clearTimeout(limit); resolve(); };
+      const limit = setTimeout(done, 4000 + text.length * 300);
+      function done() { clearTimeout(limit); clearTimeout(silentCheck); resolve(); }
+      utterance.onend = utterance.onerror = done;
       speechSynthesis.speak(utterance);
+      speechSynthesis.resume?.(); // 멈춘 채로 남아 있는 기기 대비
     });
   }
 
