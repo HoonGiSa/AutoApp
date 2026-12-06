@@ -1,8 +1,8 @@
-// 훈비스 로그인 복구: ChatGPT 사용 한도가 풀렸는데도 훈비스가 계속 "사용 한도"로 답하지 못할 때 미니서버에서 실행합니다.
-//   npm run hunbis:auth            (훈비스 비서 전부)
+// 하루 로그인 복구: ChatGPT 사용 한도가 풀렸는데도 하루가 계속 "사용 한도"로 답하지 못할 때 미니서버에서 실행합니다.
+//   npm run hunbis:auth            (하루 비서 에이전트 전부)
 //   npm run hunbis:auth -- <비서>  (특정 비서만, 예: hunbis-dee3642028)
 // 왜: 한도에 걸리면 오픈클로가 OpenAI 쪽과 별개로 자체 대기(cooldown, 약 40분)를 걸어 두어서 한도가 풀려도 계속 막힙니다.
-//     main 비서에 저장된 OpenAI 로그인(사용자가 직접 한 ChatGPT 로그인)을 훈비스 비서에 다시 연결하면 대기가 풀립니다.
+//     main 비서에 저장된 OpenAI 로그인(사용자가 직접 한 ChatGPT 로그인)을 하루 비서 에이전트에 다시 연결하면 대기가 풀립니다.
 // 하는 일: ① 작업 스케줄러 "OpenClaw Gateway" 멈춤 (게이트웨이가 켜져 있으면 models auth가 저장되지 않음)
 //          ② 비서마다 models auth activate <main의 openai 로그인> ③ 게이트웨이 다시 켬
 // 출력에서 이메일은 가립니다. 토큰은 다루지 않습니다. 새로 로그인하는 것은 아니라서 비밀번호·인증이 필요 없습니다
@@ -23,7 +23,7 @@ const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 
 // 'models auth list' 출력에서 첫 openai 로그인 이름 (예: openai:default)
 export const openaiProfile = text => text.match(/^- (openai:\S+)/m)?.[1] || null;
-// 설정의 비서 목록에서 훈비스 비서 (hunbis-<16진수 10자리>)
+// 설정의 비서 목록에서 하루 비서 에이전트 (hunbis-<16진수 10자리>)
 export const hunbisAgents = ids => ids.filter(id => /^hunbis-[0-9a-f]{10}$/.test(id));
 
 // models auth 명령은 게이트웨이가 완전히 손을 놓은 뒤에만 됩니다("exclusive offline state ownership") → 될 때까지 다시 시도
@@ -41,7 +41,7 @@ function offline(args, {tries = 12, waitMs = 5000} = {}) {
 function main() {
   const named = process.argv.slice(2);
   const agents = named.length ? named : hunbisAgents(Object.keys(JSON.parse(oc(['config', 'get', 'agents.entries', '--json']).replace(/^[^{]*/, '')) || {}));
-  if (!agents.length) throw new Error('훈비스 비서가 없어요. npm run hunbis:sync를 먼저 실행해 주세요.');
+  if (!agents.length) throw new Error('하루 비서 에이전트가 없어요. npm run hunbis:sync를 먼저 실행해 주세요.');
 
   console.log(`게이트웨이 멈춤 → ${agents.length}개 비서에 main의 OpenAI 로그인 다시 연결 → 게이트웨이 켬`);
   run('schtasks', ['/end', '/tn', TASK]);
@@ -56,7 +56,7 @@ function main() {
     run('schtasks', ['/run', '/tn', TASK]);
   }
   // activate가 "running connection could not be confirmed"라고 해도 게이트웨이가 꺼져 있어서일 뿐, 다시 켜면 적용됨 (2026-12-05 확인)
-  console.log('게이트웨이를 다시 켰어요. 20초쯤 뒤 훈비스에게 말을 걸어 보세요.');
+  console.log('게이트웨이를 다시 켰어요. 20초쯤 뒤 하루에게 말을 걸어 보세요.');
 }
 
 if (process.argv[1]?.endsWith('hunbis-auth.mjs')) main();

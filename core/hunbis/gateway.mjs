@@ -2,12 +2,12 @@ import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 
-// 미니PC 오픈클로 게이트웨이(/v1/responses, OpenResponses 방식)에 훈비스 답을 요청하고 SSE로 받습니다.
+// 미니PC 오픈클로 게이트웨이(/v1/responses, OpenResponses 방식)에 하루 답을 요청하고 SSE로 받습니다.
 // - 주소: OPENCLAW_GATEWAY_URL (기본 http://127.0.0.1:18789)
 // - 토큰: OPENCLAW_GATEWAY_TOKEN, 없으면 오픈클로 설정 파일(~/.openclaw/openclaw.json)의 gateway.auth.token.
 //   토큰은 로그·오류 문구에 담지 않습니다.
 // - 같은 user 값이면 오픈클로가 같은 대화(세션)로 이어 줍니다. 하루의 대화마다 이름이 따로라(chat_conversations.session)
-//   훈비스도 대화마다 기억이 따로입니다. 예전 하나뿐이던 대화는 'haru-messenger'.
+//   하루도 대화마다 기억이 따로입니다. 예전 하나뿐이던 대화는 'haru-messenger'.
 //   오픈클로 쪽 대화 이름(세션 키)은 agent:<비서>:openresponses-user:<user 값>.
 // - 오픈클로는 요청 연결이 끊기면 답 만들기를 멈추므로, 브라우저가 아니라 하루 서버가 이 연결을 끝까지 붙잡습니다.
 
@@ -22,7 +22,7 @@ export class GatewayError extends Error {}
 // ChatGPT 구독의 사용 한도(5시간·주간)에 걸리면 오픈클로가 cooldown·rate_limit으로 실패를 보냅니다.
 // 연결이 끊긴 것처럼 보이지 않게 따로 알려 줍니다. (남은 시간은 미니PC에서 `openclaw models status`로 확인)
 const LIMIT_ERROR = /cooldown|rate.?limit|slow down|usage limit|quota/i;
-export const LIMIT_MESSAGE = 'ChatGPT 사용 한도에 걸려 훈비스가 잠시 쉬고 있어요. 한도는 시간이 지나면 풀려요(길면 1시간쯤). 그때 다시 물어봐 주세요.';
+export const LIMIT_MESSAGE = 'ChatGPT 사용 한도에 걸려 하루가 잠시 쉬고 있어요. 한도는 시간이 지나면 풀려요(길면 1시간쯤). 그때 다시 물어봐 주세요.';
 
 export function gatewaySettings(env = process.env) {
   const url = (env.OPENCLAW_GATEWAY_URL || 'http://127.0.0.1:18789').replace(/\/$/, '');
@@ -66,7 +66,7 @@ const finalText = response => (response?.output || [])
   .map(item => (item.content || []).map(part => part.text || '').join(''))
   .join('\n\n');
 
-// 훈비스에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
+// 하루에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
 export async function askHunbis({settings, agentId, session = SESSION_USER, content, onDelta = () => {}, fetchImpl = fetch}) {
   let response;
   try {
@@ -82,13 +82,13 @@ export async function askHunbis({settings, agentId, session = SESSION_USER, cont
       signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
     });
   } catch {
-    throw new GatewayError('훈비스에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
+    throw new GatewayError('하루에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
   }
   if (!response.ok || !response.body) {
     if (response.status === 429) throw new GatewayError(LIMIT_MESSAGE);
     throw new GatewayError(response.status === 401 || response.status === 403
-      ? '훈비스 연결 설정을 확인해야 해요. 관리자에게 알려주세요.'
-      : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
+      ? '하루 연결 설정을 확인해야 해요. 관리자에게 알려주세요.'
+      : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
   }
   let text = '';
   try {
@@ -109,7 +109,7 @@ export async function askHunbis({settings, agentId, session = SESSION_USER, cont
       } else if (type === 'response.failed' || type === 'error') {
         const reason = payload.response?.error || payload.error || {};
         if (LIMIT_ERROR.test(`${reason.code || ''} ${reason.message || ''}`)) throw new GatewayError(LIMIT_MESSAGE);
-        throw new GatewayError(text ? '답하는 중에 멈췄어요. 다시 물어봐 주세요.' : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
+        throw new GatewayError(text ? '답하는 중에 멈췄어요. 다시 물어봐 주세요.' : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.');
       }
     }
   } catch (error) {
@@ -118,7 +118,7 @@ export async function askHunbis({settings, agentId, session = SESSION_USER, cont
   }
   // 빈 답, 또는 오픈클로가 모델 답을 못 받았을 때 대신 넣는 영어 문구 → 실패로 (흘려보낸 글은 버림)
   if (!text.trim() || NO_RESPONSE.test(text.trim())) {
-    const error = new GatewayError('훈비스가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
+    const error = new GatewayError('하루가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
     error.discardPartial = true;
     throw error;
   }

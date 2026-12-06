@@ -19,7 +19,7 @@ const CALLBACK_PATH = '/api/auth/google/callback';
 // 로그인 없이 열 수 있는 화면
 const OPEN_PAGES = ['/login/'];
 
-// onAccountChange(account): 관리자가 계정의 역할·상태·기능 권한을 바꾸거나 계정을 지운 뒤 부름 (훈비스 자동 동기화, server.mjs)
+// onAccountChange(account): 관리자가 계정의 역할·상태·기능 권한을 바꾸거나 계정을 지운 뒤 부름 (하루 자동 동기화, server.mjs)
 // accountCleanup: 계정을 지울 때 같은 트랜잭션 안에서 부를 다른 저장소의 지우기 함수들 (메신저 대화 등)
 // onAccountDelete(account): 계정을 지운 뒤 부름 (첨부 파일 폴더 삭제 등 DB 밖 정리)
 export function createAuth({db, env = process.env, moduleIds = [], post, onAccountChange = () => {}, accountCleanup = [], onAccountDelete = () => {}}) {

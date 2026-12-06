@@ -231,7 +231,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
     widgets: [
       {type: 'today', name: '오늘 날씨', description: '지역 또는 현재 위치의 지금 날씨와 최저·최고'},
     ],
-    // 훈비스(AI 비서) 도구: modules/weather/tools.mjs
+    // 하루(AI 비서) 도구: modules/weather/tools.mjs
     tools: weatherTools({findPlace: query => findPlace(query, {env, fetchJson}), current}),
     routes: [
       {method: 'GET', path: 'status', handle: status},

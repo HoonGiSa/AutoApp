@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/settings/settings.css">
 </head>
 <body>
-  <!-- 시리 단축어: "시리야, 훈비스" 하고 말하면 훈비스가 답을 읽어 줘요. 서버 쪽은 core/hunbis/siri.mjs. -->
+  <!-- 시리 단축어: "시리야, 하루" 하고 말하면 하루가 답을 읽어 줘요. 서버 쪽은 core/hunbis/siri.mjs. -->
   <main class="page">
     <header class="page-head">
       <a class="back-link" href="/settings/">설정</a>
@@ -25,12 +25,12 @@
     </header>
 
     <div id="siri-off" class="card empty-card" hidden>
-      <strong>훈비스 권한이 필요해요</strong>
-      <p>관리자에게 훈비스를 켜 달라고 요청하세요.</p>
+      <strong>하루 권한이 필요해요</strong>
+      <p>관리자에게 하루를 켜 달라고 요청하세요.</p>
     </div>
 
     <div id="siri-on" hidden>
-      <p class="group-note lead-note">아이폰 ‘단축어’ 앱에 하루를 연결하면 “시리야, 훈비스” 한 번으로 훈비스와 말로 주고받을 수 있어요. 훈비스가 답을 읽어 준 뒤 다시 듣고, “그만”이나 “고마워”라고 하면 끝나요. 긴 일은 먼저 “준비 중”이라고 답하고, 다 되면 알림으로 알려 드려요.</p>
+      <p class="group-note lead-note">아이폰 ‘단축어’ 앱에 하루를 연결하면 “시리야, 하루” 한 번으로 하루와 말로 주고받을 수 있어요. 하루가 답을 읽어 준 뒤 다시 듣고, “그만”이나 “고마워”라고 하면 끝나요. 긴 일은 먼저 “준비 중”이라고 답하고, 다 되면 알림으로 알려 드려요.</p>
 
       <h2 class="group-label">시리 토큰</h2>
       <section id="tokens" class="card group"></section>
@@ -46,7 +46,7 @@
       <h2 class="group-label">단축어 만드는 법</h2>
       <p class="group-note">동작은 편집 화면 아래 검색창에 <strong>검색어</strong>를 쳐서 추가해요. iOS 버전에 따라 동작 이름이 조금 다를 수 있어요.</p>
       <ol class="card siri-steps">
-        <li>아이폰 <strong>단축어</strong> 앱에서 <strong>+</strong>를 눌러 새 단축어를 만들고, 이름을 <strong>훈비스</strong>로 정해요. (시리에게 부를 이름)</li>
+        <li>아이폰 <strong>단축어</strong> 앱에서 <strong>+</strong>를 눌러 새 단축어를 만들고, 이름을 <strong>하루</strong>로 정해요. (시리에게 부를 이름)</li>
         <li><strong>반복</strong> (검색어 ‘반복’, ‘각 항목 반복’ 말고 횟수를 정하는 것): 횟수 <strong>100회</strong>(주고받을 수 있는 최대 횟수, 보통은 “그만”으로 먼저 끝나요). 아래 동작은 모두 ‘반복’과 ‘반복 종료’ <em>사이에</em> 넣어요.</li>
         <li><strong>텍스트 받아쓰기</strong> (검색어 ‘받아쓰기’): 언어 한국어, 듣기 중단 ‘일시 정지 후’</li>
         <li><strong>URL 콘텐츠 가져오기</strong> (검색어 ‘URL’), 화살표를 펼쳐서:
@@ -79,7 +79,7 @@
   그렇지 않은 경우
   조건문 종료
 반복 종료</pre>
-      <p class="group-note">하루 서버는 집 네트워크(테일스케일) 안에 있어요. 아이폰에서 테일스케일이 켜져 있어야 시리가 하루에 닿아요. 한 번 부른 동안의 대화는 같은 대화로 이어지고(10분 안에 다시 불러도 이어짐), 훈비스 탭의 대화 목록에도 남아요. 시리 대화에서는 훈비스가 두세 문장으로 짧게 답해요. 아무 말도 안 하면 받아쓰기가 끝나면서 단축어도 멈춰요. 긴 답을 알림으로 받으려면 설정 › 알림을 켜 주세요.</p>
+      <p class="group-note">하루 서버는 집 네트워크(테일스케일) 안에 있어요. 아이폰에서 테일스케일이 켜져 있어야 시리가 하루에 닿아요. 한 번 부른 동안의 대화는 같은 대화로 이어지고(10분 안에 다시 불러도 이어짐), 하루 탭의 대화 목록에도 남아요. 시리 대화에서는 하루가 두세 문장으로 짧게 답해요. 아무 말도 안 하면 받아쓰기가 끝나면서 단축어도 멈춰요. 긴 답을 알림으로 받으려면 설정 › 알림을 켜 주세요.</p>
     </div>
   </main>
 

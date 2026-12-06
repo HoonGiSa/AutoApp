@@ -36,7 +36,7 @@ const BASE_HEADERS = {
 // img-src blob: 메신저에서 보내기 전 사진 미리보기
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'";
 
-// routes: 그 밖의 공통 경로 (훈비스 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
+// routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
 //   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)
 //   ownResponse: 처리 함수가 res에 직접 응답을 씀 (파일 보내기, 답을 조금씩 흘려보내기)
 export function createApp({modules, env = process.env, auth = null, routes: extraRoutes = []}) {

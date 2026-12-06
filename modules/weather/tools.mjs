@@ -1,6 +1,6 @@
 import {ApiError} from '../../core/errors.mjs';
 
-// 훈비스(AI 비서)가 쓰는 날씨 도구. 도구 약속은 modules/transit/tools.mjs 머리말 참고.
+// 하루(AI 비서)가 쓰는 날씨 도구. 도구 약속은 modules/transit/tools.mjs 머리말 참고.
 
 const PLACES_KEY = 'haru-weather-places-v1';
 

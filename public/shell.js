@@ -113,8 +113,8 @@ export function loadMe() {
   return mePromise;
 }
 
-// 탭: '홈 · 기능 · 훈비스 · 설정 · 관리자'. 각 기능은 '기능' 화면에서 고릅니다.
-//  - 훈비스(AI 비서와 대화, public/hunbis/)는 훈비스 권한이 있는 계정(관리자는 항상)에게만 보입니다.
+// 탭: '홈 · 기능 · 하루 · 설정 · 관리자'. 각 기능은 '기능' 화면에서 고릅니다.
+//  - 하루(AI 비서와 대화, public/hunbis/)는 하루 권한이 있는 계정(관리자는 항상)에게만 보입니다.
 //  - 관리자는 관리자 계정에게만 보입니다.
 //  (로그인이 꺼져 있으면 둘 다 로컬 개발 화면에서만.) 실제 권한 검사는 항상 서버가 합니다.
 // 탭이 늦게 나타나 깜빡이지 않도록 지난번 결과를 이 탭(sessionStorage)에 기억해 먼저 그립니다.
@@ -129,7 +129,7 @@ function visibleTabs() {
   return [
     {href: '/', label: '홈', icon: ICONS.home, here: isHomePath},
     {href: '/apps/', label: '기능', icon: ICONS.module, here: null}, // 기능 안의 화면(대중교통·날씨 등)도 이 탭
-    ...(extraTabs.hunbis ? [{href: '/hunbis/', label: '훈비스', icon: ICONS.chat, here: path => path.startsWith('/hunbis')}] : []),
+    ...(extraTabs.hunbis ? [{href: '/hunbis/', label: '하루', icon: ICONS.chat, here: path => path.startsWith('/hunbis')}] : []),
     {href: '/settings/', label: '설정', icon: ICONS.settings, here: path => path.startsWith('/settings')},
     ...(extraTabs.admin ? [{href: '/admin/', label: '관리자', icon: ICONS.admin, here: path => path.startsWith('/admin')}] : []),
   ];
@@ -255,7 +255,7 @@ document.addEventListener('click', event => {
 });
 
 // ── 탭 넘기기 제스처 ─────────────────────────
-// 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 (↔ 훈비스) ↔ 설정 (↔ 관리자).
+// 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 (↔ 하루) ↔ 설정 (↔ 관리자).
 // 기능 안의 화면(대중교통·날씨 등)은 '기능' 탭 자리로 봅니다.
 // 화면 어디서 시작해도(가장자리 근처 포함) 됩니다. 맨 왼쪽 탭(홈)에서는 오른쪽으로, 맨 오른쪽 탭에서는 왼쪽으로
 // 더 넘어가지 않고 살짝 튕기기만 합니다. (Safari가 가장자리 밀기를 가져가면 touchcancel이 와서 아무 일도 하지 않습니다.)

@@ -45,16 +45,16 @@ export function startDatabase(path = process.env.HARU_DB_PATH || DEFAULT_DB_PATH
 // DB를 붙인 실제 앱: 구글 로그인(.env의 GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET·HARU_ADMIN_EMAIL가 모두 있으면 켜짐)
 export function createServerApp(db, env = process.env) {
   const modules = createModules({env});
-  // 관리자가 권한을 바꾸면 훈비스 비서·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
+  // 관리자가 권한을 바꾸면 하루 비서 에이전트·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
   const autoSync = createHunbisAutoSync({env});
-  // 하루 메신저(훈비스 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
+  // 하루 메신저(하루 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
   const forget = createSessionForget({env});
-  // 백그라운드 알림(웹 푸시): 훈비스 답이 끝났을 때 앱 밖이면 휴대폰에 알림
+  // 백그라운드 알림(웹 푸시): 하루 답이 끝났을 때 앱 밖이면 휴대폰에 알림
   const push = createPush({db, env});
   const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser});
-  // 시리 단축어로 훈비스에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
+  // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
-  // 계정을 지우면 대화·첨부도 같이 지우고, 훈비스 동기화가 오픈클로 비서까지 지움
+  // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
   const auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
     onAccountChange: () => autoSync.schedule(),
@@ -69,7 +69,7 @@ export function createServerApp(db, env = process.env) {
   };
   cleanup();
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
-  // 훈비스(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
+  // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri]});
 }

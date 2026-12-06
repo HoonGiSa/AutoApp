@@ -4,11 +4,11 @@ import {ApiError} from '../errors.mjs';
 import {Reply} from '../reply.mjs';
 import {plainText} from './messenger.mjs';
 
-// 시리 단축어로 훈비스에게 묻기. 아이폰 '단축어' 앱이 받아쓴 말을 보내면 답을 글로 돌려주고, 단축어가 소리 내어 읽어 줍니다.
+// 시리 단축어로 하루에게 묻기. 아이폰 '단축어' 앱이 받아쓴 말을 보내면 답을 글로 돌려주고, 단축어가 소리 내어 읽어 줍니다.
 //   POST /api/hunbis/ask  {text}  → {answer, next, conversation}
 //        시리 대화 모드: 단축어가 '받아쓰기 → 묻기 → 읽기'를 되풀이하다가 next가 'stop'이면 멈춥니다 (next: 'listen' | 'stop').
-//        끝내는 말(그만·고마워 등)만 말하면 훈비스에게 묻지 않고 인사하고 멈춤. 오류·'준비 중'도 멈춤.
-//        시리 대화에서는 훈비스에게 '소리로 읽을 답이니 짧게' 안내를 붙여 보냄(VOICE_HINT, 대화 기록엔 사용자 말만 저장).
+//        끝내는 말(그만·고마워 등)만 말하면 하루에게 묻지 않고 인사하고 멈춤. 오류·'준비 중'도 멈춤.
+//        시리 대화에서는 하루에게 '소리로 읽을 답이니 짧게' 안내를 붙여 보냄(VOICE_HINT, 대화 기록엔 사용자 말만 저장).
 //        인증: Authorization: Bearer haru_... (시리 전용 토큰, scopes ['siri']). 쿠키 로그인은 받지 않음.
 //        답이 SIRI_WAIT_MS 안에 끝나지 않으면 '준비 중'이라고 먼저 돌려주고, 다 되면 휴대폰 알림으로 알려 줍니다.
 //        시리로 이어서 물으면(SIRI_CONTINUE_MS 안) 같은 대화에 이어집니다. 대화는 앱의 대화 목록에도 보여요.
@@ -30,7 +30,7 @@ const END_WORDS = new Set([
   '중단', '중단해', '중단해줘', '중지', '중지해', '멈춰', '멈춰줘', '스톱', '종료', '종료해', '종료해줘',
   '됐어', '됐어요', '됐다', '고마워', '고마워요', '고맙습니다', '감사합니다', '땡큐', '알겠어', '알겠어요', '수고했어', '수고했어요', '잘자',
 ]);
-const FILLERS = new Set(['그래', '그래요', '응', '어', '네', '예', '아', '음', '자', '이제', '그럼', '그냥', '오케이', '좋아', '됐고', '해', '해줘', '줘', '요', '할게', '훈비스', '훈비스야', '정말', '진짜', '많이', '너무']);
+const FILLERS = new Set(['그래', '그래요', '응', '어', '네', '예', '아', '음', '자', '이제', '그럼', '그냥', '오케이', '좋아', '됐고', '해', '해줘', '줘', '요', '할게', '하루', '하루야', '하루', '비서', '비서야', '훈비스', '훈비스야', '정말', '진짜', '많이', '너무']);
 export function isEndWord(text) {
   const words = String(text || '').replace(/[.,!?~。…"'’”]+/g, ' ').split(/\s+/).filter(Boolean);
   const rest = words.filter(word => !FILLERS.has(word));
@@ -57,7 +57,7 @@ export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_W
   async function ask({req, body}) {
     const account = who(req);
     if (!account) return fail(401, '하루 시리 토큰이 맞지 않아요. 하루 설정의 시리 단축어에서 토큰을 다시 만들어 주세요.');
-    if (!canUse(account, HUNBIS)) return fail(403, '이 계정은 훈비스를 쓸 수 없어요.');
+    if (!canUse(account, HUNBIS)) return fail(403, '이 계정은 하루를 쓸 수 없어요.');
     let chat;
     try {
       if (isEndWord(body?.text)) return {answer: BYE_ANSWER, next: 'stop'};

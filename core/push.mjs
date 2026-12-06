@@ -166,7 +166,7 @@ export function createPush({db, env = process.env, keys = null, fetchImpl = fetc
 
     {method: 'POST', path: '/api/push/test', access: 'user', handle: async ({account}) => {
       if (!store.listFor(account.id).length) throw new ApiError(400, '알림을 켠 기기가 없어요. 먼저 이 기기에서 알림을 켜 주세요.');
-      const sent = await notifyUser(account.id, {title: '하루', body: '알림이 잘 와요. 훈비스가 답을 마치면 이렇게 알려 드릴게요.', url: '/settings/notifications/', tag: 'haru-test'});
+      const sent = await notifyUser(account.id, {title: '하루', body: '알림이 잘 와요. 하루가 답을 마치면 이렇게 알려 드릴게요.', url: '/settings/notifications/', tag: 'haru-test'});
       if (!sent) throw new ApiError(502, '알림을 보내지 못했어요. 이 기기에서 알림을 다시 켜 주세요.');
       return {sent};
     }},

@@ -8,7 +8,7 @@ import {ApiError} from '../core/errors.mjs';
 import {createMcpRoutes, MCP_INSTRUCTIONS} from '../core/hunbis/mcp.mjs';
 import {createSettingsStore} from '../core/settings-store.mjs';
 
-// 훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 기능 권한에 따른 도구 목록, 도구 호출
+// 하루(오픈클로)용 MCP 서버: 기기 토큰 인증, 기능 권한에 따른 도구 목록, 도구 호출
 
 const HOST = 'haru.example';
 const ENV = {GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'secret', HARU_ADMIN_EMAIL: 'owner@example.com', ALLOWED_HOSTS: HOST};
@@ -54,13 +54,13 @@ test('only a live hunbis token of an account with hunbis permission may connect'
   assert.equal((await rpc(app, 'haru_wrong', ping)).status, 401);
 
   const siriOnly = store.createDeviceToken(user.id, {name: '시리', scopes: ['siri']});
-  assert.equal((await rpc(app, siriOnly.token, ping)).status, 401, '훈비스 권한 없는 토큰');
+  assert.equal((await rpc(app, siriOnly.token, ping)).status, 401, '하루 권한 없는 토큰');
 
-  const {id, token} = store.createDeviceToken(user.id, {name: '훈비스', scopes: ['hunbis']});
+  const {id, token} = store.createDeviceToken(user.id, {name: '하루', scopes: ['hunbis']});
   assert.equal((await rpc(app, token, ping)).status, 200);
 
   store.updateAccount(user.id, {features: ['transit']}, by);
-  assert.equal((await rpc(app, token, ping)).status, 401, '관리자가 훈비스를 끄면 바로 막힘');
+  assert.equal((await rpc(app, token, ping)).status, 401, '관리자가 하루를 끄면 바로 막힘');
   store.updateAccount(user.id, {features: ['transit', 'hunbis']}, by);
   store.revokeDeviceToken(user.id, id);
   assert.equal((await rpc(app, token, ping)).status, 401, '끊은 토큰');
@@ -68,7 +68,7 @@ test('only a live hunbis token of an account with hunbis permission may connect'
 
 test('handshake falls back from server/discover to initialize and lists only permitted tools', async () => {
   const {app, store, user, by} = setup();
-  const {token} = store.createDeviceToken(user.id, {name: '훈비스', scopes: ['hunbis']});
+  const {token} = store.createDeviceToken(user.id, {name: '하루', scopes: ['hunbis']});
 
   const discover = await rpc(app, token, {jsonrpc: '2.0', id: 1, method: 'server/discover', params: {}});
   assert.equal(discover.body.error.code, -32601, '모르는 방식이라고 답해야 initialize로 다시 연결');
@@ -87,7 +87,7 @@ test('handshake falls back from server/discover to initialize and lists only per
 
 test('tools run with the caller\'s own saved data, and errors never leak internals', async () => {
   const {db, app, store, user, by} = setup();
-  const {token} = store.createDeviceToken(user.id, {name: '훈비스', scopes: ['hunbis']});
+  const {token} = store.createDeviceToken(user.id, {name: '하루', scopes: ['hunbis']});
   createSettingsStore(db).set(user.id, 'commute-pilot-trips-v2', JSON.stringify([{name: '학교'}]));
   const call = (name, id = 9) => rpc(app, token, {jsonrpc: '2.0', id, method: 'tools/call', params: {name, arguments: {}}});
 

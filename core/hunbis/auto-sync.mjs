@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-// 훈비스 자동 동기화: 관리자가 계정의 권한·역할·상태를 바꾸면 scripts/hunbis-sync.mjs를 뒤에서 실행해
+// 하루 자동 동기화: 관리자가 계정의 권한·역할·상태를 바꾸면 scripts/hunbis-sync.mjs를 뒤에서 실행해
 // 그 계정의 오픈클로 비서·하루 도구 연결을 만들거나 끊습니다 (예전엔 미니서버에서 npm run hunbis:sync를 직접 실행해야 했음).
 // - 여러 번 바꿔도 잠깐(2초) 모아서 한 번만, 실행 중에 또 바뀌면 끝난 뒤 한 번 더.
 // - 오픈클로가 없는 컴퓨터(노트북 개발 등)나 HUNBIS_AUTO_SYNC=0이면 아무것도 하지 않습니다.
@@ -25,10 +25,10 @@ export function createHunbisAutoSync({env = process.env, delayMs = 2000, spawnIm
       let out = '';
       child.stdout?.on('data', chunk => { out += chunk; });
       child.stderr?.on('data', chunk => { out += chunk; });
-      child.on('error', error => { log(`훈비스 자동 동기화 실패: ${error.message}`); resolve(false); });
+      child.on('error', error => { log(`하루 자동 동기화 실패: ${error.message}`); resolve(false); });
       child.on('close', code => {
         const lines = out.split('\n').map(l => l.trim()).filter(Boolean).slice(-6).join(' / ');
-        log(code === 0 ? `훈비스 자동 동기화: ${lines}` : `훈비스 자동 동기화 실패(${code}): ${lines.slice(0, 300)}`);
+        log(code === 0 ? `하루 자동 동기화: ${lines}` : `하루 자동 동기화 실패(${code}): ${lines.slice(0, 300)}`);
         resolve(code === 0);
       });
     }).finally(() => {

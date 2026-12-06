@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {createHunbisAutoSync} from '../core/hunbis/auto-sync.mjs';
 
-// 훈비스 자동 동기화: 여러 번 바뀌어도 모아서 한 번, 실행 중 또 바뀌면 끝난 뒤 한 번 더, 오픈클로가 없으면 안 함
+// 하루 자동 동기화: 여러 번 바뀌어도 모아서 한 번, 실행 중 또 바뀌면 끝난 뒤 한 번 더, 오픈클로가 없으면 안 함
 
 function fakeSpawn() {
   const runs = [];
@@ -11,7 +11,7 @@ function fakeSpawn() {
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
-    runs.push({args, finish(code = 0, out = '바뀐 것 없음\n훈비스 사용 계정 2명') { child.stdout.emit('data', out); child.emit('close', code); }});
+    runs.push({args, finish(code = 0, out = '바뀐 것 없음\n하루 사용 계정 2명') { child.stdout.emit('data', out); child.emit('close', code); }});
     return child;
   };
   return {runs, spawnImpl};
@@ -33,7 +33,7 @@ test('changes are batched and a change during a run triggers one more run', asyn
   assert.equal(runs.length, 2, '끝난 뒤 한 번 더');
   runs[1].finish(1, 'Error: 오픈클로 오류');
   await sync.idle();
-  assert.match(logs[0], /훈비스 자동 동기화: 바뀐 것 없음/);
+  assert.match(logs[0], /하루 자동 동기화: 바뀐 것 없음/);
   assert.match(logs[1], /실패\(1\)/);
 });
 

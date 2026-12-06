@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {newId} from './db.mjs';
 
-// 하루 메신저(훈비스와 대화) SQL: chat_conversations(대화 목록) · chat_messages(대화 글) · chat_files(첨부 정보). 이 표들의 SQL은 여기만.
+// 하루 메신저(하루와 대화) SQL: chat_conversations(대화 목록) · chat_messages(대화 글) · chat_files(첨부 정보). 이 표들의 SQL은 여기만.
 // 첨부 파일 내용은 디스크에 있고(core/hunbis/messenger.mjs가 관리), 여기서는 정보만 다룹니다.
 // 글·첨부는 모두 대화(conversationId) 안에 있고, 남의 대화는 user_id로 막습니다.
 
@@ -53,7 +53,7 @@ export function createMessengerStore(db) {
       return row ? toConversation(row) : null;
     },
 
-    // 최근에 글이 오간 대화부터. pending = 훈비스가 그 대화에서 답하는 중
+    // 최근에 글이 오간 대화부터. pending = 하루가 그 대화에서 답하는 중
     listConversations(userId) {
       return all(`SELECT c.*, EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id AND m.status = 'pending') AS pending
         FROM chat_conversations c WHERE c.user_id = ? ORDER BY c.updated_at DESC, c.rowid DESC`, userId).map(toConversation);
@@ -107,7 +107,7 @@ export function createMessengerStore(db) {
       return {messages: page.map(row => toMessage(row, files.get(row.id) || [])), hasMore};
     },
 
-    // 훈비스가 지금 답하고 있는 글 (계정 전체에서 하나, 없으면 null)
+    // 하루가 지금 답하고 있는 글 (계정 전체에서 하나, 없으면 null)
     pendingReply(userId, now = Date.now()) {
       store.failStale(now);
       const row = one("SELECT * FROM chat_messages WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1", userId);

@@ -26,7 +26,7 @@ function setup(env = ENV) {
     return {id_token: idToken({iss: 'https://accounts.google.com', aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 3600, sub, email, name, email_verified: true, ...google.claims})};
   };
   const modules = ['transit', 'weather'].map(id => ({id, name: id, routes: [{method: 'GET', path: 'ping', handle: () => ({pong: id})}]}));
-  const changed = []; // 관리자가 바꾼 계정 (훈비스 자동 동기화 신호)
+  const changed = []; // 관리자가 바꾼 계정 (하루 자동 동기화 신호)
   const deleted = []; // 지운 계정 (첨부 폴더 삭제 신호)
   const messenger = createMessengerStore(db);
   const pushes = createPushStore(db);
@@ -118,7 +118,7 @@ test('Google sign-in uses state + PKCE, and the owner email becomes the first ad
   const me = (await client.get('/api/auth/me')).body;
   assert.equal(me.account.role, 'admin');
   assert.equal(me.account.name, '주인장');
-  assert.deepEqual(me.account.features, ['transit', 'weather'], '훈비스는 기본으로 꺼짐');
+  assert.deepEqual(me.account.features, ['transit', 'weather'], '하루는 기본으로 꺼짐');
 
   // DB에는 쿠키 원문이 아니라 해시만
   const stored = env.db.prepare('SELECT id FROM sessions').get().id;
@@ -181,7 +181,7 @@ test('the server checks admin role and per-feature permission', async () => {
   assert.equal((await partner.get('/api/admin/accounts')).status, 403);
   assert.equal((await partner.get('/api/transit/ping')).status, 200);
   assert.equal((await owner.post('/api/admin/account', {id: partnerId, features: ['weather', 'hunbis']})).status, 200);
-  assert.deepEqual(env.changed, [partnerId], '권한을 바꾸면 훈비스 자동 동기화를 부름');
+  assert.deepEqual(env.changed, [partnerId], '권한을 바꾸면 하루 자동 동기화를 부름');
   assert.equal((await partner.get('/api/transit/ping')).status, 403, '뺀 기능은 서버가 막음');
   assert.deepEqual((await partner.get('/api/modules')).body.modules.map(m => m.id), ['weather']);
   assert.deepEqual((await owner.get('/api/modules')).body.modules.map(m => m.id), ['transit', 'weather'], '관리자는 모든 기능');
@@ -297,7 +297,7 @@ test('an admin can delete a disabled account with its chats, saved data and logi
   assert.equal((await owner.post('/api/admin/account/delete', {id: partnerId})).status, 200);
   assert.equal(env.auth.store.getAccount(partnerId), null);
   assert.deepEqual(env.deleted, [partnerId], '지운 뒤 첨부 폴더 정리를 부름');
-  assert.equal(env.changed.at(-1), partnerId, '지운 뒤 훈비스 동기화를 부름(오픈클로 비서 삭제)');
+  assert.equal(env.changed.at(-1), partnerId, '지운 뒤 하루 동기화를 부름(오픈클로 비서 삭제)');
   assert.deepEqual(env.auth.store.deletedAccounts(), [{id: partnerId, name: PARTNER.name}]);
   const count = sql => env.db.prepare(sql).get(partnerId).n;
   for (const table of ['push_subscriptions', 'chat_conversations', 'chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {

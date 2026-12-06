@@ -1,6 +1,6 @@
 import {ApiError} from '../../core/errors.mjs';
 
-// 훈비스(AI 비서)가 쓰는 대중교통 도구. 하루의 MCP 서버(core/hunbis/mcp.mjs)가 모아서 훈비스에게 보여줍니다.
+// 하루(AI 비서)가 쓰는 대중교통 도구. 하루의 MCP 서버(core/hunbis/mcp.mjs)가 모아서 하루에게 보여줍니다.
 // 도구 약속(모든 모듈 공통, AGENTS.md 참고): {name, description, input(JSON Schema), run({args, account, userData})}
 // 결과는 사람이 아니라 AI가 읽으므로 필요한 값만 짧게 돌려줍니다.
 

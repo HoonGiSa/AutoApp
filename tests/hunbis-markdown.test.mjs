@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderMarkdown} from '../public/hunbis/markdown.js';
 
-// 훈비스 답 글 꾸미기: 정해진 모양만 태그로, 그 밖의 HTML은 글자 그대로
+// 하루 답 글 꾸미기: 정해진 모양만 태그로, 그 밖의 HTML은 글자 그대로
 
 test('bold, code, links, lists and headings become simple HTML', () => {
   assert.equal(renderMarkdown('**서울** 맑음\n`8°C`'), '<p><strong>서울</strong> 맑음<br><code>8°C</code></p>');

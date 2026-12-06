@@ -1,4 +1,4 @@
-// 관리자 화면: 계정 목록·검색, 계정별 역할·사용 여부·이용 가능 기능·훈비스 사용·로그인 방법, 가입 허용 목록(초대).
+// 관리자 화면: 계정 목록·검색, 계정별 역할·사용 여부·이용 가능 기능·하루 사용·로그인 방법, 가입 허용 목록(초대).
 // 데이터는 서버 DB에서 오고, 서버가 관리자인지 검사합니다 (core/auth/routes.mjs).
 import * as api from '/admin/accounts.js';
 import {loadMe, loadModules, hueAt, toast} from '/shell.js';
@@ -175,7 +175,7 @@ async function openAccount(id) {
   const deletable = !self && account.status === 'disabled';
   $('delete-account').disabled = !deletable;
   $('delete-note').textContent = self ? '자기 계정은 지울 수 없어요'
-    : deletable ? '대화·첨부 파일·저장한 정보·훈비스 비서까지 모두 지워지고 되돌릴 수 없어요'
+    : deletable ? '대화·첨부 파일·저장한 정보·하루 비서 에이전트까지 모두 지워지고 되돌릴 수 없어요'
     : "먼저 '계정 사용'을 끄고 저장하면 지울 수 있어요";
   $('sheet-error').hidden = true;
   if (!$('account-sheet').open) $('account-sheet').showModal();
@@ -185,7 +185,7 @@ $('sheet-cancel').onclick = () => $('account-sheet').close();
 
 $('delete-account').onclick = async () => {
   const target = editing;
-  const typed = prompt(`${target.name}님의 계정을 완전히 지울까요?\n대화·첨부 파일·저장한 정보·훈비스 비서까지 모두 지워지고 되돌릴 수 없어요.\n지우려면 이름 "${target.name}"을 그대로 입력하세요.`);
+  const typed = prompt(`${target.name}님의 계정을 완전히 지울까요?\n대화·첨부 파일·저장한 정보·하루 비서 에이전트까지 모두 지워지고 되돌릴 수 없어요.\n지우려면 이름 "${target.name}"을 그대로 입력하세요.`);
   if (typed === null) return;
   if (typed.trim() !== target.name) return toast('이름이 달라서 지우지 않았어요.');
   try {

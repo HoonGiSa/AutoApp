@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ARCHIVE_RETENTION, parseConfigValue, purgeNewTrash, trashEntries} from '../scripts/hunbis-sync.mjs';
 
-// 지운 계정의 비서를 오픈클로가 휴지통으로 옮기면, 훈비스 동기화가 그때 새로 생긴 항목만 완전히 지웁니다.
+// 지운 계정의 비서를 오픈클로가 휴지통으로 옮기면, 하루 동기화가 그때 새로 생긴 항목만 완전히 지웁니다.
 
 test('only trash entries that appeared after the snapshot are purged, after the trash settles', () => {
   const dir = mkdtempSync(join(tmpdir(), 'haru-trash-'));

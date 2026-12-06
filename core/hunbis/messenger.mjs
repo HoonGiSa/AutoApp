@@ -9,7 +9,7 @@ import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs
 import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
 
-// 하루 메신저: 화면의 '훈비스' 탭(public/hunbis/)과 훈비스(오픈클로)의 대화. 모든 경로는 훈비스 권한이 있어야 합니다.
+// 하루 메신저: 화면의 '하루' 탭(public/hunbis/)과 하루(오픈클로)의 대화. 모든 경로는 하루 권한이 있어야 합니다.
 // 대화는 여러 개(GPT처럼 왼쪽 대화 목록)이고, 오픈클로도 대화마다 기억이 따로입니다(대화의 session 값).
 //   GET  /api/hunbis/conversations      대화 목록 (최근 것부터)
 //   POST /api/hunbis/conversation/rename {id, title}   이름 바꾸기
@@ -21,7 +21,7 @@ import {agentIdFor, slugFor} from './names.mjs';
 //   GET  /api/hunbis/drawer?conversation=       서랍: 그 대화에서 주고받은 사진·파일·링크 (최근 것부터)
 //   POST /api/hunbis/send {conversation, text, files} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분).
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
-//   POST /api/hunbis/presence {visible}   훈비스 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
+//   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -109,7 +109,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return Buffer.concat(chunks);
   }
 
-  // 오픈클로에 보낼 내용: 글 + 사진(input_image) + 파일(input_file). hint: 훈비스에게만 보이는 앞머리 안내(시리 음성 대화 등, DB엔 저장 안 함)
+  // 오픈클로에 보낼 내용: 글 + 사진(input_image) + 파일(input_file). hint: 하루에게만 보이는 앞머리 안내(시리 음성 대화 등, DB엔 저장 안 함)
   async function buildContent(userId, text, files, hint = '') {
     const content = [{type: 'input_text', text: (hint ? `${hint}\n\n` : '') + (text || '(첨부만 보냄)')}];
     for (const file of files) {
@@ -121,7 +121,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return content;
   }
 
-  // 훈비스 화면이 지금 보이는지 (계정마다 마지막으로 받은 값, 서버 메모리)
+  // 하루 화면이 지금 보이는지 (계정마다 마지막으로 받은 값, 서버 메모리)
   const presence = new Map();
   const isWatching = userId => {
     const seen = presence.get(userId);
@@ -135,14 +135,14 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     if (!text && !ids.length) throw new ApiError(400, '보낼 내용을 적어 주세요.');
     if (text.length > TEXT_MAX) throw new ApiError(400, `글은 ${TEXT_MAX}자까지 보낼 수 있어요.`);
     if (ids.length > FILES_PER_MESSAGE) throw new ApiError(400, `첨부는 한 번에 ${FILES_PER_MESSAGE}개까지예요.`);
-    if (store.pendingReply(account.id, now())) throw new ApiError(409, '훈비스가 아직 답하는 중이에요. 답이 오면 보내 주세요.');
+    if (store.pendingReply(account.id, now())) throw new ApiError(409, '하루가 아직 답하는 중이에요. 답이 오면 보내 주세요.');
     const files = store.pendingFiles(account.id, ids);
     if (files.length !== ids.length) throw new ApiError(400, '첨부 파일을 찾지 못했어요. 다시 골라 주세요.');
     if (files.reduce((sum, f) => sum + f.size, 0) > SEND_TOTAL_MAX) throw new ApiError(413, '첨부가 너무 커요. 나눠서 보내 주세요.');
     return {text, files};
   }
 
-  // 글을 저장하고(대화가 없으면 새로) 훈비스에게 물을 준비 → {conversation, user, reply, run(onDelta)}
+  // 글을 저장하고(대화가 없으면 새로) 하루에게 물을 준비 → {conversation, user, reply, run(onDelta)}
   // run은 답을 끝까지 받아 저장하고 {ok, reply, error}를 돌려줍니다 (실패해도 던지지 않음).
   async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
     const content = await buildContent(account.id, text, files, hint);
@@ -162,7 +162,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         return {ok: true, reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
         store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
-        const message = error instanceof GatewayError ? error.message : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
+        const message = error instanceof GatewayError ? error.message : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
         return {ok: false, error: message, reply: store.getMessage(account.id, reply.id)};
       }
     };
@@ -174,7 +174,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     if (!notify) return;
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
-      title: `훈비스 · ${conversation.title}`.slice(0, 60),
+      title: `하루 · ${conversation.title}`.slice(0, 60),
       body: text.length > NOTICE_MAX ? `${text.slice(0, NOTICE_MAX - 1)}…` : text || '답이 왔어요.',
       url: `/hunbis/?c=${encodeURIComponent(conversation.id)}`,
       tag: `hunbis-${conversation.id}`,
@@ -198,7 +198,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
     {method: 'POST', path: '/api/hunbis/conversation/delete', access, handle: async ({body, account}) => {
       const conversation = conversationOf(account, body?.id);
-      if (store.pendingReply(account.id, now())?.conversationId === conversation.id) throw new ApiError(409, '훈비스가 이 대화에서 답하는 중이에요. 답이 온 뒤에 지워 주세요.');
+      if (store.pendingReply(account.id, now())?.conversationId === conversation.id) throw new ApiError(409, '하루가 이 대화에서 답하는 중이에요. 답이 온 뒤에 지워 주세요.');
       const files = store.deleteConversation(account.id, conversation.id);
       for (const id of files) await rm(filePath(account.id, id), {force: true});
       accounts.audit({userId: account.id, via: 'messenger', action: 'chat.delete', detail: {messages: true, files: files.length}});
@@ -259,7 +259,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       await new Promise((resolve, reject) => createReadStream(path).on('error', reject).on('end', resolve).pipe(res));
     }},
 
-    // 화면이 보이는지 알림 (훈비스 화면이 앞에 있으면 답 알림을 보내지 않음). navigator.sendBeacon으로도 옴.
+    // 화면이 보이는지 알림 (하루 화면이 앞에 있으면 답 알림을 보내지 않음). navigator.sendBeacon으로도 옴.
     {method: 'POST', path: '/api/hunbis/presence', access, handle: ({body, account}) => {
       presence.set(account.id, {visible: body?.visible === true, at: now()});
       return {ok: true};

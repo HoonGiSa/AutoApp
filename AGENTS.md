@@ -5,14 +5,14 @@ AI 코딩 도구(Codex, Claude Code 등)가 이 저장소에서 작업할 때 �
 
 ## 프로젝트 한 줄 요약
 **하루**는 일상 기능을 모은 개인 생활 자동화 서비스입니다 (저장소·배포 이름은 아직 AutoApp). 사용자는 웹 화면(아이폰)으로 쓰고,
-AI 비서 "훈비스"(오픈클로 + GPT, 미니서버에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다.
-사용자는 하단 '훈비스' 탭(하루 메신저, 훈비스 권한 계정만)에서 대화합니다. 시리 연결은 준비 중.
+AI 비서 "하루"(오픈클로 + GPT, 미니서버에서 실행)는 하루의 MCP 서버(`/api/mcp`)로 하루 기능을 도구로 씁니다.
+사용자는 하단 '하루' 탭(하루 메신저, 하루 권한 계정만)에서 대화합니다. 시리 연결은 준비 중.
 
 ## 설계 원칙
 - **기능은 모듈 단위**: `modules/<id>/index.mjs`가 API를 정의하고, `public/<id>/`가 화면입니다.
   `modules/index.mjs` 목록에 한 줄을 추가하거나 빼서 기능을 켜고 끕니다. 메인 화면은 `/api/modules`로 목록을 자동으로 받습니다.
 - **정확한 계산은 코드가, 대화는 AI가**: 경로 정렬·합계·파일 생성 같은 일은 AutoApp 코드가 맡습니다.
-- **권한은 AutoApp이 검사**: 훈비스가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다.
+- **권한은 AutoApp이 검사**: 하루가 속더라도 AutoApp이 허락하지 않은 일은 못 하게 합니다.
   구글 로그인 + 가입 허용 목록(초대) + 역할(admin·member) + 기능별 권한(모듈 id, 'hunbis')을 서버가 요청마다 검사합니다 (`core/auth/access.mjs`).
 - **비밀값 보호**: API 키는 미니서버의 `.env`에만 둡니다. 오류 메시지·로그·토큰에 키나 키가 든 URL을 담지 않습니다.
 - **외부 패키지 없음**: Node.js 24 내장 기능만 씁니다. 추가가 꼭 필요하면 사용자와 먼저 상의합니다.
@@ -24,7 +24,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
                         쿠키·주소 이동 응답(reply)
   auth/                 로그인: google.mjs(구글과 주고받기, PKCE) · session.mjs(쿠키) · access.mjs(권한 규칙) · routes.mjs(로그인·내 계정·관리자 API, 화면 검사)
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
-  hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
+  hunbis/mcp.mjs        하루(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
@@ -40,7 +40,7 @@ modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
   style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
-  shell.js              앱 틀: 하단 탭(홈·기능·훈비스·설정·관리자 — 훈비스는 훈비스 권한 계정, 관리자는 관리자만), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
+  shell.js              앱 틀: 하단 탭(홈·기능·하루·설정·관리자 — 하루는 하루 권한 계정, 관리자는 관리자만), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
                         시트 끌어내려 닫기, 좌우로 밀어 탭 넘기기,
                         맨 위 바탕색 고정 띠(.top-edge — 없으면 아이폰 홈 화면 앱에서 상태 표시줄 경계가 뿌옇게 번짐, 지우지 말 것)
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
@@ -57,14 +57,14 @@ public/home/            홈: home.js(위젯 그리기·편집·추가), layout.j
 public/apps/            기능 선택 화면 + apps.css
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
   account/ display/ notifications/ siri/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
-                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(훈비스 권한 계정만, 토큰·만드는 법) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
-public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·훈비스·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
+public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·하루·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
                         accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
 public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
 public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
 public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 로그인 화면으로)
-public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 말풍선 + GPT식 대화 여러 개, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
+public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 + GPT식 대화 여러 개, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
                         왼쪽 위: 대화 목록 패널(왼쪽에서 밀려 나옴, 새 대화·날짜별 목록·⋯로 이름 바꾸기·지우기, 아래 대화방 설정(글자 크기·답 알림, 이 기기에만)).
                         화면이 보이는지 서버에 알림(presence, sendBeacon). /hunbis/?c=<대화> 로 열면 그 대화(알림을 눌렀을 때).
                         오른쪽 위: 돋보기(이 대화 검색, 이전 글까지 불러와 칠해 보여줌), 서랍(이 대화의 사진·파일·링크), 새 대화.
@@ -73,8 +73,8 @@ public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 말풍�
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
-scripts/hunbis-sync.mjs 미니서버에서 계정별 훈비스 비서·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
-scripts/hunbis-auth.mjs 미니서버에서 훈비스 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
+scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
+scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
                         (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
@@ -115,12 +115,12 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 켜지는 조건: 서버 `.env`에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HARU_ADMIN_EMAIL`이 모두 있을 때. 하나라도 비면 로그인이 꺼진 채 지금처럼 누구나 쓰고,
   로그인·계정·관리자 API는 503(설정 필요)으로 거절합니다.
 - 켜지면: 로그인 전 사람이 화면을 열면 서버가 `/login/?next=`로, 환영 화면을 안 마친 사람은 `/welcome/`으로 보냅니다 (스크립트·스타일 파일은 공개).
-- 가입: `HARU_ADMIN_EMAIL` 구글 계정은 처음 로그인하면 관리자. 그 밖에는 관리자가 가입 허용 목록에 넣은 이메일만. 새 계정은 모든 기능 모듈 권한을 받고 훈비스는 꺼짐.
+- 가입: `HARU_ADMIN_EMAIL` 구글 계정은 처음 로그인하면 관리자. 그 밖에는 관리자가 가입 허용 목록에 넣은 이메일만. 새 계정은 모든 기능 모듈 권한을 받고 하루는 꺼짐.
 - 계정은 보통 정지(`status: disabled`) — 정지하면 모든 기기 로그아웃. 사용 중인 관리자는 최소 한 명.
 - 완전 삭제(`POST /api/admin/account/delete`): 정지된 다른 사람 계정만, 화면에서 이름을 입력해 확인. 계정·로그인 방법·세션·토큰·권한·저장 값·초대와
   메신저 대화·첨부(파일 폴더째)를 지우고, 사용 기록은 남기되 누구였는지 비움(`admin.account.delete` 기록에 이름만). 다른 저장소의 지우기는
-  `createAuth({accountCleanup})`로 같은 트랜잭션에서. 그 뒤 훈비스 동기화가 오픈클로 비서·작업 폴더·대화 기억을 지움(기록된 계정만 대상).
-  오픈클로는 지운 파일을 `~/.Trash/.fs-safe-trash-*`로 옮기므로 훈비스 동기화가 지우기 전후 목록을 비교해 새로 생긴 것만 완전히 지움(휴지통이 6초 조용할 때까지 기다림).
+  `createAuth({accountCleanup})`로 같은 트랜잭션에서. 그 뒤 하루 동기화가 오픈클로 비서·작업 폴더·대화 기억을 지움(기록된 계정만 대상).
+  오픈클로는 지운 파일을 `~/.Trash/.fs-safe-trash-*`로 옮기므로 하루 동기화가 지우기 전후 목록을 비교해 새로 생긴 것만 완전히 지움(휴지통이 6초 조용할 때까지 기다림).
   하루 DB 백업(`data/backups/`, 14개)에는 지우기 전 사본이 새 백업 14개가 쌓일 때까지 남음.
 - 관리자가 로그인 방법을 끊으면 같은 이메일로 새 구글 계정이 자동 연결되지 않습니다 (`unlinked`).
 - 세션: 쿠키 `haru_session`(HttpOnly·SameSite=Lax·HTTPS면 Secure), DB에는 SHA-256 해시만, 마지막 사용 후 90일.
@@ -141,29 +141,29 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   `account`는 로그인한 계정(로그인이 꺼져 있으면 null).
 - 권한: 경로에 `access`를 적습니다. 기본은 `'feature:<모듈 id>'`(그 기능 권한이 있는 사람, 관리자는 전부). 그 밖에 `'public'`·`'user'`·`'admin'`.
 
-## 훈비스(AI 비서) 규칙
-- 훈비스 = 미니서버의 오픈클로(127.0.0.1:18789, 토큰은 ~/.openclaw/openclaw.json에만). 하루와는 MCP로 연결: 오픈클로가 `/api/mcp`를 부릅니다.
+## 하루(AI 비서) 규칙
+- 하루 = 미니서버의 오픈클로(127.0.0.1:18789, 토큰은 ~/.openclaw/openclaw.json에만). 하루와는 MCP로 연결: 오픈클로가 `/api/mcp`를 부릅니다.
 - **기능 모듈이 자기 도구를 정의**합니다: 모듈 정의의 `tools: [{name, description, input, run({args, account, userData})}]` (보통 `modules/<id>/tools.mjs`).
-  MCP 서버가 모아 `<모듈 id>_<이름>`으로 보여주고, 그 계정의 기능 권한이 있는 도구만 노출·실행합니다. 새 모듈에 tools를 적으면 훈비스가 자동으로 씁니다.
+  MCP 서버가 모아 `<모듈 id>_<이름>`으로 보여주고, 그 계정의 기능 권한이 있는 도구만 노출·실행합니다. 새 모듈에 tools를 적으면 하루가 자동으로 씁니다.
   `userData(key)`는 그 계정의 계정별 저장 값(저장한 길 등). 결과는 AI가 읽으므로 짧게, 사용자용 오류는 `ApiError`로.
-- 인증은 계정별 기기 토큰(`haru_...`, scopes `hunbis`, DB엔 해시만). 관리자가 훈비스를 끄면 즉시 막힙니다.
-- 훈비스 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 관리자가 계정의 역할·상태·권한을 바꾸면 하루 서버가
+- 인증은 계정별 기기 토큰(`haru_...`, scopes `hunbis`, DB엔 해시만). 관리자가 하루를 끄면 즉시 막힙니다.
+- 하루 권한 계정마다 오픈클로 비서 `hunbis-<계정 표시>`와 작업 폴더(문서 주고받는 곳)를 따로 둡니다. 관리자가 계정의 역할·상태·권한을 바꾸면 하루 서버가
   `scripts/hunbis-sync.mjs`를 자동으로 실행합니다(core/hunbis/auto-sync.mjs, 서버 켤 때도 한 번, 오픈클로가 없거나 `HUNBIS_AUTO_SYNC=0`이면 안 함). 손으로는 `npm run hunbis:sync`.
 - 도구 순서: 하루 도구 먼저, 없거나 실패하면 오픈클로 자체 도구. 자체 도구 중 미니서버를 다루는 것(명령 실행·PC 파일·설정·자동 실행 등)과 다른 계정의 하루 도구는 막습니다.
-- 하루 메신저(훈비스 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user = 대화의 session 값)에 묻고
+- 하루 메신저(하루 탭): 화면 → `/api/hunbis/send` → 하루 서버가 오픈클로 `/v1/responses`(stream, model `openclaw/hunbis-<표시>`, user = 대화의 session 값)에 묻고
   답을 한 줄씩(NDJSON) 화면에 흘려보내며 DB에 저장합니다. 오픈클로는 요청 연결이 끊기면 답을 멈추므로 하루 서버가 끝까지 받습니다(화면을 닫아도 저장).
   오픈클로가 빈 답이나 'No response from OpenClaw.'를 주면 실패로 처리(글은 저장 안 함). 게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
   대화는 여러 개(chat_conversations). 대화마다 오픈클로 세션이 따로(session `haru-c-<16자리>`, 004 이전의 대화 하나는 `haru-messenger` 그대로라 기억 이어짐).
   오픈클로 세션 키는 `agent:<비서>:openresponses-user:<session>`. 새 대화는 첫 글을 보낼 때 만들고 제목은 첫 글 앞부분(모델 호출 안 함).
   대화 지우기: 글·첨부(파일까지)·대화 행을 지우고 `openclaw sessions delete`(뒤에서). 오픈클로는 `.jsonl.deleted.<시각>` 보관본을 남기고,
-  보관본은 `session.maintenance.resetArchiveRetention: "1d"`(훈비스 동기화가 유지)로 하루 뒤 게이트웨이가 지움(1분마다 확인, 기본값은 디스크 한도까지 보관).
+  보관본은 `session.maintenance.resetArchiveRetention: "1d"`(하루 동기화가 유지)로 하루 뒤 게이트웨이가 지움(1분마다 확인, 기본값은 디스크 한도까지 보관).
   드리밍(오픈클로가 밤마다 대화를 정리해 쌓는 장기 기억: 작업 폴더 memory/·DREAMS.md, 비서 DB 기억 색인)은 사용자 결정으로 그대로 둠 → 지운 대화에서 나온 기억 조각은 남을 수 있음
   (지우는 `openclaw memory forget`은 게이트웨이를 멈춰야 돌아감). 답하는 중인 대화는 못 지움(409). 답은 계정 전체에서 한 번에 하나.
-  답 알림: 답이 끝났을 때 요청 연결이 끊겼거나(앱 닫음) 훈비스 화면이 안 보이면(presence, 10분 지나면 안 보는 것으로) notifyUser로 휴대폰 알림
-  (제목 '훈비스 · <대화 제목>', 본문은 마크다운을 걷어 낸 답 앞 120자, 누르면 그 대화). 알림을 켠 기기가 없으면 아무것도 안 함.
+  답 알림: 답이 끝났을 때 요청 연결이 끊겼거나(앱 닫음) 하루 화면이 안 보이면(presence, 10분 지나면 안 보는 것으로) notifyUser로 휴대폰 알림
+  (제목 '하루 · <대화 제목>', 본문은 마크다운을 걷어 낸 답 앞 120자, 누르면 그 대화). 알림을 켠 기기가 없으면 아무것도 안 함.
 - 시리 단축어: 단축어가 `POST /api/hunbis/ask {text}`(Authorization: Bearer 시리 토큰, scopes `siri`만 — MCP용 `hunbis` 토큰과 서로 못 씀, 쿠키 로그인 안 받음)
   → {answer, next}. 시리 대화 모드: 단축어가 반복 안에서 받아쓰기 → 묻기 → 읽기를 되풀이하다 next가 `stop`이면 멈춤(정상 답은 `listen`,
-  끝내는 말(덧붙는 말 '그래·이제·해' 등은 빼고 봄, '중단 해 이제'·'그래 고마워'도 끝)이면 훈비스에게 묻지 않고 인사 후 `stop`, 오류·'준비 중'도 `stop`). 훈비스에게는 VOICE_HINT(두세 문장, 목록·링크·마크다운 없이)를 앞에 붙여 보내고
+  끝내는 말(덧붙는 말 '그래·이제·해' 등은 빼고 봄, '중단 해 이제'·'그래 고마워'도 끝)이면 하루에게 묻지 않고 인사 후 `stop`, 오류·'준비 중'도 `stop`). 하루에게는 VOICE_HINT(두세 문장, 목록·링크·마크다운 없이)를 앞에 붙여 보내고
   대화 기록엔 사용자 말만 저장. 45초 안에 안 끝나면 '준비 중'이라고 먼저 답하고 다 되면 알림. 10분 안에 다시 물으면 같은 시리 대화(source `siri`)에 이어짐.
   실시간 음성(끼어들기·바로 대답)은 오픈클로가 음성 모델을 지원하게 되면 다시 검토(사용자 결정, 2026-12-06).
   오류도 answer에 사람 말로 담음(단축어가 그대로 읽음). 토큰은 설정 › 시리 단축어에서 계정당 5개까지, 원문은 만들 때 한 번만. 아이폰에서 테일스케일이 켜져 있어야 닿음.
@@ -172,7 +172,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
-- 답 속도(훈비스 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
+- 답 속도(하루 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
 

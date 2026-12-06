@@ -1,5 +1,5 @@
-// 훈비스 동기화: 하루 DB에서 훈비스 권한이 있는 계정을 읽어, 미니서버의 오픈클로에 계정마다 따로
-//   ① 훈비스 비서(agent: hunbis-<계정 표시>)와 작업 폴더(문서 주고받는 곳, ~/.openclaw/workspace-hunbis-<표시>)
+// 하루 동기화: 하루 DB에서 하루 권한이 있는 계정을 읽어, 미니서버의 오픈클로에 계정마다 따로
+//   ① 하루 비서 에이전트(agent: hunbis-<계정 표시>)와 작업 폴더(문서 주고받는 곳, ~/.openclaw/workspace-hunbis-<표시>)
 //   ② 하루 MCP 서버 연결(mcp.servers.haru-<표시>, 그 계정의 기기 토큰)
 //   ③ 도구 정책(미니서버를 다루는 도구는 막고, 다른 계정의 하루 도구도 막음)
 // 을 만들고, 권한이 꺼진 계정은 하루 연결을 끊고 토큰을 폐기합니다 (비서·폴더는 남김).
@@ -21,7 +21,7 @@ const OPENCLAW = process.env.OPENCLAW_ENTRY || join(process.env.APPDATA || '', '
 const STATE_DIR = join(homedir(), '.openclaw');
 const MODEL = process.env.HUNBIS_MODEL || 'openai/gpt-6-astra';
 const HARU_URL = `http://127.0.0.1:${process.env.PORT || 4317}${MCP_PATH}`;
-const TOKEN_NAME = '훈비스(오픈클로)';
+const TOKEN_NAME = '하루(오픈클로)';
 // 미니서버 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
 // (문서 편집 단계에서 작업 폴더 안의 파일만 따로 열 예정)
 // group:openclaw은 웹 검색·웹 읽기·PDF 등 기본 도구 전체라 막지 않음 (PC를 다루는 것은 위 묶음들이 이미 막음)
@@ -58,9 +58,9 @@ export function purgeNewTrash(before, {dir = TRASH_DIR, quietMs = 6000, maxMs = 
 }
 
 export function agentInstructions(account) {
-  return `# 훈비스
+  return `# 하루
 
-너는 "하루" 가족 앱의 AI 비서 **훈비스**다. 지금 대화하는 사람은 **${account.name}**이다. 한국어로, 짧고 친절하게 답한다.
+너는 가족 앱 "하루"의 AI 비서이고, 이름도 **하루**다. 지금 대화하는 사람은 **${account.name}**이다. 한국어로, 짧고 친절하게 답한다.
 
 ## 도구 쓰는 순서
 1. 하루 도구(이름이 \`haru-\`로 시작)가 다루는 일(대중교통, 날씨, 사용자가 하루에 저장한 정보)은 **반드시 하루 도구를 먼저** 쓴다.
@@ -92,7 +92,7 @@ function configGet(path) {
 const configSet = (path, value) => openclaw(['config', 'set', path, JSON.stringify(value)]);
 
 // 답 속도 설정 (2026-12-05 측정: 날씨 질문 모델 왕복 4번 → 2번, 웹 검색 34초 → 10~22초)
-// - 도구 검색(Tool Search) 끔: 훈비스 도구는 열 개 안팎이라 도구 설명을 먼저 받아오는 단계가 오히려 왕복만 늘림 (비서별 설정이 없어 전체 설정)
+// - 도구 검색(Tool Search) 끔: 하루 도구는 열 개 안팎이라 도구 설명을 먼저 받아오는 단계가 오히려 왕복만 늘림 (비서별 설정이 없어 전체 설정)
 // - 웹 검색은 모델 내장 검색: provider "codex"는 검색마다 별도 Codex 작업을 띄워 30초 가까이 걸림
 //   (openaiCodex.enabled는 그대로 두면 ChatGPT 로그인 모델이 응답 안에서 바로 검색)
 export const SPEED = {toolSearch: false, searchProvider: 'codex'};
@@ -138,11 +138,11 @@ export function main() {
     const workspace = join(STATE_DIR, `workspace-${agentId}`);
     if (!agents.has(agentId)) {
       openclaw(['agents', 'add', agentId, '--non-interactive', '--workspace', workspace, '--model', MODEL]);
-      report.push(`${account.name}: 훈비스 비서 만듦`);
+      report.push(`${account.name}: 하루 비서 에이전트 만듦`);
     }
     mkdirSync(workspace, {recursive: true});
     writeFileSync(join(workspace, 'AGENTS.md'), agentInstructions(account));
-    configSet(`agents.entries.${agentId}.identity`, {name: '훈비스'});
+    configSet(`agents.entries.${agentId}.identity`, {name: '하루'});
     if (!servers.has(server)) {
       const {token} = store.createDeviceToken(account.id, {name: TOKEN_NAME, scopes: [HUNBIS]});
       configSet(`mcp.servers.${server}`, {url: HARU_URL, transport: 'streamable-http', connectionTimeoutMs: 10000, requestTimeoutMs: 60000, headers: {Authorization: `Bearer ${token}`}});
@@ -175,7 +175,7 @@ export function main() {
       if (configGet(`agents.entries.${agentId}`)) openclaw(['config', 'unset', `agents.entries.${agentId}`]);
       for (const dir of [join(STATE_DIR, 'agents', agentId), join(STATE_DIR, `workspace-${agentId}`)]) rmSync(dir, {recursive: true, force: true});
       const purged = purgeNewTrash(trashBefore);
-      report.push(`${removed.name}(지운 계정): 훈비스 비서·작업 폴더·대화 기억 삭제 (휴지통 ${purged}개도 비움)`);
+      report.push(`${removed.name}(지운 계정): 하루 비서 에이전트·작업 폴더·대화 기억 삭제 (휴지통 ${purged}개도 비움)`);
     }
     if (servers.has(server)) {
       openclaw(['mcp', 'unset', server]);
@@ -184,7 +184,7 @@ export function main() {
   }
 
   console.log(report.length ? report.join('\n') : '바뀐 것 없음');
-  console.log(`훈비스 사용 계정 ${users.length}명`);
+  console.log(`하루 사용 계정 ${users.length}명`);
 }
 
 if (process.argv[1]?.endsWith('hunbis-sync.mjs')) main();

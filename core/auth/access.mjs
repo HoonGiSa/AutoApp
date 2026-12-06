@@ -6,7 +6,7 @@ import {ApiError} from '../errors.mjs';
 //   'user'             로그인한 사람
 //   'admin'            관리자
 //   'feature:<id>'     그 기능을 쓸 수 있는 사람 (기능 모듈 API의 기본값, 관리자는 모든 기능)
-// 나중에 훈비스·기기 토큰도 같은 검사를 거칩니다 ('hunbis' 기능 권한).
+// 나중에 하루·기기 토큰도 같은 검사를 거칩니다 ('hunbis' 기능 권한).
 
 export const HUNBIS = 'hunbis';
 
@@ -30,5 +30,5 @@ export function check(access, account) {
   throw new ApiError(403, '허용되지 않은 요청이에요.');
 }
 
-// 새 계정이 처음 받는 기능: 지금 있는 모든 기능 모듈 (훈비스는 관리자가 따로 켬)
+// 새 계정이 처음 받는 기능: 지금 있는 모든 기능 모듈 (하루는 관리자가 따로 켬)
 export const defaultFeatures = moduleIds => [...moduleIds];

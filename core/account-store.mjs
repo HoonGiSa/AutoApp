@@ -168,7 +168,7 @@ export function createAccountStore(db) {
       });
     },
 
-    // 관리자가 지운 계정 목록 [{id, name}] (사용 기록에서, 훈비스 동기화가 오픈클로 비서를 지울 때 씀)
+    // 관리자가 지운 계정 목록 [{id, name}] (사용 기록에서, 하루 동기화가 오픈클로 비서를 지울 때 씀)
     deletedAccounts() {
       return all("SELECT detail FROM audit_log WHERE action = 'admin.account.delete' ORDER BY at").map(r => {
         try { const d = JSON.parse(r.detail); return {id: String(d.target), name: String(d.name ?? '')}; } catch { return null; }
@@ -243,7 +243,7 @@ export function createAccountStore(db) {
     deleteOtherSessions: (userId, keepId) => run('DELETE FROM sessions WHERE user_id = ? AND id != ?', userId, keepId).changes,
     deleteExpiredSessions: (now = Date.now()) => run('DELETE FROM sessions WHERE expires_at <= ?', now).changes,
 
-    // ── 기기 토큰 (훈비스·시리 단축어처럼 쿠키 없이 부르는 곳) ──
+    // ── 기기 토큰 (하루·시리 단축어처럼 쿠키 없이 부르는 곳) ──
     // 원문은 만들 때 한 번만 돌려주고, DB에는 해시와 구분용 앞자리만 둡니다. scopes: 할 수 있는 일 목록 (예: ['hunbis'])
     createDeviceToken(userId, {name, scopes = []}, now = Date.now()) {
       const token = `haru_${randomBytes(32).toString('base64url')}`;

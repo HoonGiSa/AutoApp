@@ -30,7 +30,7 @@ test('deletes the OpenClaw session of a deleted conversation, one at a time', as
     ['sessions', 'delete', 'agent:hunbis-aaaaaaaaaa:openresponses-user:haru-c-0123456789abcdef', '--agent', 'hunbis-aaaaaaaaaa', '--yes', '--json'],
     ['sessions', 'delete', 'agent:hunbis-aaaaaaaaaa:openresponses-user:haru-messenger', '--agent', 'hunbis-aaaaaaaaaa', '--yes', '--json'],
   ]);
-  assert.match(logs[0], /^훈비스 대화 삭제: /);
+  assert.match(logs[0], /^하루 대화 삭제: /);
   assert.match(logs[1], /실패/);
 });
 

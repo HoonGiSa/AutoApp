@@ -13,7 +13,7 @@ import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
 import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
 
-// 하루 메신저(훈비스 탭): 권한, 첨부 올리기·보기, 보내기와 답 흘려보내기·저장, 오픈클로 실패 처리
+// 하루 메신저(하루 탭): 권한, 첨부 올리기·보기, 보내기와 답 흘려보내기·저장, 오픈클로 실패 처리
 
 const HOST = 'haru.example';
 const ENV = {GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'secret', HARU_ADMIN_EMAIL: 'owner@example.com', ALLOWED_HOSTS: HOST, OPENCLAW_GATEWAY_TOKEN: 'gw-test'};
@@ -71,7 +71,7 @@ async function request(app, {method = 'GET', path, cookie, body, type = 'applica
 test('only accounts with hunbis permission can use the messenger', async () => {
   const t = setup(() => sse([]));
   assert.equal((await request(t.app, {path: '/api/hunbis/conversations'})).status, 401);
-  assert.equal((await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)})).status, 403, '훈비스 꺼진 계정');
+  assert.equal((await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)})).status, 403, '하루 꺼진 계정');
   t.store.updateAccount(t.kid.id, {features: ['transit', 'hunbis']}, {by: t.owner.id});
   const ok = await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)});
   assert.equal(ok.status, 200);
@@ -84,8 +84,8 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   const t = setup(() => sse([
     {type: 'response.created'},
     {type: 'response.output_text.delta', delta: '안녕하세요, '},
-    {type: 'response.output_text.delta', delta: '훈비스예요.'},
-    {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text: '안녕하세요, 훈비스예요.'}]}]}},
+    {type: 'response.output_text.delta', delta: '하루예요.'},
+    {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text: '안녕하세요, 하루예요.'}]}]}},
     '[DONE]',
   ]));
   const cookie = t.cookie(t.owner);
@@ -101,7 +101,7 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   assert.equal(sent.status, 200);
   assert.deepEqual(sent.lines.map(l => l.type), ['start', 'delta', 'delta', 'done']);
   assert.equal(sent.lines[0].user.files.length, 2);
-  assert.equal(sent.lines.at(-1).reply.text, '안녕하세요, 훈비스예요.');
+  assert.equal(sent.lines.at(-1).reply.text, '안녕하세요, 하루예요.');
   const conversation = sent.lines[0].conversation;
   assert.equal(conversation.title, '이 사진 봐줘', '새 대화 제목은 첫 글');
   assert.equal(conversation.session, undefined, '오픈클로 대화 이름은 화면에 안 보냄');
@@ -304,7 +304,7 @@ test('a finished reply notifies the phone only when the hunbis screen is not in 
   assert.equal(t.notices.length, 1);
   const notice = t.notices[0];
   assert.equal(notice.userId, t.owner.id);
-  assert.equal(notice.title, '훈비스 · 내일 날씨');
+  assert.equal(notice.title, '하루 · 내일 날씨');
   assert.equal(notice.body, '내일은 맑아요.', '마크다운 기호는 걷어 냄');
   assert.equal(notice.url, '/hunbis/?c=' + first.lines[0].conversation.id);
   assert.equal(notice.tag, 'hunbis-' + first.lines[0].conversation.id);
@@ -327,21 +327,21 @@ test('siri asks with its own token and continues the recent siri conversation', 
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', body: {text: '날씨'}})).status, 401);
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', cookie, body: {text: '날씨'}})).status, 401, '쿠키 로그인은 안 받음');
   const mcpToken = t.store.createDeviceToken(t.owner.id, {name: 'mcp', scopes: ['hunbis']}).token;
-  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: mcpToken, body: {text: '날씨'}})).status, 401, '훈비스 도구 토큰은 안 됨');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: mcpToken, body: {text: '날씨'}})).status, 401, '하루 도구 토큰은 안 됨');
 
   const first = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '내일 날씨 어때?'}});
   assert.equal(first.status, 200);
   assert.equal(first.body.answer, '내일 맑아요', '읽어 주기 좋게 마크다운 기호를 걷어 냄');
   assert.equal(first.body.next, 'listen', '대화 모드: 다시 듣기');
   const sentText = t.calls.at(-1).body.input[0].content[0].text;
-  assert.ok(sentText.startsWith(VOICE_HINT), '훈비스에게 음성용 짧은 답 안내');
+  assert.ok(sentText.startsWith(VOICE_HINT), '하루에게 음성용 짧은 답 안내');
   assert.ok(sentText.endsWith('내일 날씨 어때?'));
   const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + first.body.conversation, cookie})).body.messages;
   assert.equal(saved[0].text, '내일 날씨 어때?', '대화 기록엔 사용자 말만');
   const calls = t.calls.length;
   const bye = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '고마워!'}});
   assert.deepEqual(bye.body, {answer: BYE_ANSWER, next: 'stop'});
-  assert.equal(t.calls.length, calls, '끝내는 말은 훈비스에게 안 물음');
+  assert.equal(t.calls.length, calls, '끝내는 말은 하루에게 안 물음');
   const again = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
   assert.equal(again.body.conversation, first.body.conversation, '방금 대화에 이어서');
   const list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
@@ -396,7 +396,7 @@ test('the OpenClaw "No response" placeholder counts as a failure, not an answer'
   const t = setup(answerOnce('No response from OpenClaw.'));
   const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;
   const reply = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: token, body: {text: '안녕'}});
-  assert.equal(reply.body.answer, '훈비스가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
+  assert.equal(reply.body.answer, '하루가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
   assert.equal(reply.body.next, 'stop');
   const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + reply.body.conversation, cookie: t.cookie(t.owner)})).body.messages;
   assert.deepEqual(saved.map(m => [m.role, m.status, m.text]), [['user', 'done', '안녕'], ['assistant', 'error', '']], '영어 문구는 저장하지 않음');

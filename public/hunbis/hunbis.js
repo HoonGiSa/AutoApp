@@ -1,5 +1,5 @@
-// 훈비스 탭: AI 비서 훈비스와 대화 (말풍선은 카카오톡식, 대화 목록은 GPT처럼 왼쪽 패널). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
-// - 대화는 여러 개이고 훈비스도 대화마다 기억이 따로입니다. 새 대화는 첫 글을 보낼 때 만들어집니다(제목은 첫 글 앞부분).
+// 하루 탭: AI 비서 하루와 대화 (말풍선은 카카오톡식, 대화 목록은 GPT처럼 왼쪽 패널). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
+// - 대화는 여러 개이고 하루도 대화마다 기억이 따로입니다. 새 대화는 첫 글을 보낼 때 만들어집니다(제목은 첫 글 앞부분).
 // - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 글을 더 불러옵니다.
 // - 보내면 답이 오는 대로 조금씩 그립니다. 화면을 닫아도 답은 서버가 받아 저장하고, 다시 열면 보입니다.
 // - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
@@ -65,12 +65,12 @@ function el(tag, className, html) {
 
 function avatar() {
   const node = el('span', 'chat-avatar');
-  node.textContent = '훈';
+  node.textContent = '하';
   node.setAttribute('aria-hidden', 'true');
   return node;
 }
 
-// 말풍선 안 내용: 훈비스는 글 꾸미기(굵게·링크·목록), 내 글은 그대로
+// 말풍선 안 내용: 하루는 글 꾸미기(굵게·링크·목록), 내 글은 그대로
 function fillBubble(bubble, message) {
   if (message.role === 'assistant' && message.status === 'pending' && !message.text) {
     bubble.innerHTML = '<span class="typing-dots" aria-label="답을 쓰는 중"><i></i><i></i><i></i></span>';
@@ -126,7 +126,7 @@ function renderMessage(message, {first, last}) {
     row.append(first ? avatar() : el('span', 'msg-spacer'));
     if (first) {
       const name = el('div', 'msg-name');
-      name.textContent = '훈비스';
+      name.textContent = '하루';
       main.append(name);
     }
   }
@@ -166,7 +166,7 @@ function render() {
   }
   const list = state.messages.length ? state.messages : [{
     id: 'hello', role: 'assistant', status: 'done', createdAt: Date.now(), files: [],
-    text: '안녕하세요, **훈비스**예요. 대중교통·날씨처럼 하루에 있는 기능은 하루에서 바로 찾아 드리고, 그 밖의 궁금한 건 웹에서 찾아 알려 드려요. 사진이나 파일을 보내도 돼요.',
+    text: '안녕하세요, **하루**예요. 대중교통·날씨처럼 앱에 있는 기능은 바로 찾아 드리고, 그 밖의 궁금한 건 웹에서 찾아 알려 드려요. 사진이나 파일을 보내도 돼요.',
   }];
   list.forEach((message, index) => {
     const before = list[index - 1];
@@ -822,7 +822,7 @@ replyNotify.addEventListener('change', async () => {
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
 
 // ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────
-// 탭을 처음 열면 새 대화로 시작합니다. 다만 30분 안에 이어지던 대화나 훈비스가 답하는 중인 대화가 있으면 그 대화를 엽니다.
+// 탭을 처음 열면 새 대화로 시작합니다. 다만 30분 안에 이어지던 대화나 하루가 답하는 중인 대화가 있으면 그 대화를 엽니다.
 // 다른 탭에 다녀오면 보던 대화로 돌아옵니다 (sessionStorage: 앱을 완전히 닫으면 지워짐).
 const CONV_KEY = 'haru-hunbis-conversation';
 const RESUME_MS = 30 * 60 * 1000;
@@ -1007,7 +1007,7 @@ document.getElementById('conv-form').addEventListener('submit', async event => {
 });
 document.getElementById('conv-delete').addEventListener('click', async () => {
   const target = editing;
-  if (!confirm(`'${target.title}' 대화를 지울까요?\n대화 내용·첨부와 훈비스의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`)) return;
+  if (!confirm(`'${target.title}' 대화를 지울까요?\n대화 내용·첨부와 하루의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`)) return;
   try {
     await postJson('/api/hunbis/conversation/delete', {id: target.id});
     state.conversations = state.conversations.filter(c => c.id !== target.id);
@@ -1026,6 +1026,6 @@ try {
   await openConversation(startConversation());
   reportPresence();
 } catch (error) {
-  statusLine.textContent = error.status === 403 ? '훈비스를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
+  statusLine.textContent = error.status === 403 ? '하루를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
   form.hidden = true;
 }

@@ -102,7 +102,7 @@ export function createTransitModule({env = process.env, fetchJson}) {
       {type: 'commute', name: '저장경로', description: '저장한 길의 최적 경로와 승차 지점 실시간 도착정보'},
       {type: 'shortcuts', name: '자주 가는 길', description: '저장한 길을 한 번에 조회하는 바로가기'},
     ],
-    // 훈비스(AI 비서) 도구: modules/transit/tools.mjs
+    // 하루(AI 비서) 도구: modules/transit/tools.mjs
     tools: transitTools({findPlace: query => findPlace(query, {env, fetchJson}), searchRoutes, liveArrivals}),
     routes: [
       {method: 'GET', path: 'status', handle: status},

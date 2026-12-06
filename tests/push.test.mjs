@@ -38,11 +38,11 @@ function fakeBrowser() {
 
 test('the payload decrypts on the receiving device', () => {
   const browser = fakeBrowser();
-  const body = encryptPayload(JSON.stringify({title: '훈비스', body: '다 됐어요'}), browser.keys);
+  const body = encryptPayload(JSON.stringify({title: '하루', body: '다 됐어요'}), browser.keys);
   const {rs, idlen, text} = browser.decrypt(body);
   assert.equal(rs, 4096);
   assert.equal(idlen, 65);
-  assert.deepEqual(JSON.parse(text), {title: '훈비스', body: '다 됐어요'});
+  assert.deepEqual(JSON.parse(text), {title: '하루', body: '다 됐어요'});
   assert.notDeepEqual(encryptPayload('x', browser.keys).subarray(0, 16), encryptPayload('x', browser.keys).subarray(0, 16), '보낼 때마다 다른 소금');
 });
 
@@ -103,13 +103,13 @@ test('subscribe, notify every device, and drop devices the push service has forg
   subscribe({account: t.account, body: {subscription: {endpoint: 'https://web.push.apple.com/phone', keys: phone.keys}}}); // 같은 기기 다시
   assert.equal(t.route('GET', '/api/push/key')({account: t.account}).devices, 2);
 
-  const count = await t.push.notifyUser(t.user.id, {title: '훈비스', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'});
+  const count = await t.push.notifyUser(t.user.id, {title: '하루', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'});
   assert.equal(count, 1);
   assert.equal(t.sent.length, 2);
   const toPhone = t.sent.find(s => s.url.endsWith('/phone'));
   assert.equal(toPhone.options.headers['Content-Encoding'], 'aes128gcm');
   assert.match(toPhone.options.headers.Authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
-  assert.deepEqual(JSON.parse(phone.decrypt(toPhone.options.body).text), {title: '훈비스', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'});
+  assert.deepEqual(JSON.parse(phone.decrypt(toPhone.options.body).text), {title: '하루', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'});
   assert.deepEqual(t.push.store.listFor(t.user.id).map(s => s.endpoint), ['https://web.push.apple.com/phone'], '410 기기는 지움');
   assert.ok(t.push.store.listFor(t.user.id)[0].lastSentAt);
   assert.ok(t.logs.every(line => !line.includes('/gone')), '로그에 구독 주소 전체를 남기지 않음');

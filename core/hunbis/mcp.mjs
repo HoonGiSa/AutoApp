@@ -2,7 +2,7 @@ import {canUse, HUNBIS} from '../auth/access.mjs';
 import {Reply} from '../reply.mjs';
 import {createSettingsStore} from '../settings-store.mjs';
 
-// 훈비스(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버입니다. 주소: POST /api/mcp (Streamable HTTP, JSON 응답)
+// 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버입니다. 주소: POST /api/mcp (Streamable HTTP, JSON 응답)
 // - 인증: 계정별 기기 토큰 (Authorization: Bearer haru_..., scopes에 'hunbis'). 오픈클로에는 사람마다 다른 토큰으로 등록합니다.
 // - 도구는 각 기능 모듈의 tools에서 모읍니다 (modules/<id>/tools.mjs). 이름은 '<모듈 id>_<도구 이름>'.
 //   그 계정이 쓸 수 있는 기능의 도구만 보여주고, 부를 때도 다시 검사합니다. 새 모듈에 tools를 적으면 자동으로 늘어납니다.
@@ -12,7 +12,7 @@ export const MCP_PATH = '/api/mcp';
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const RESULT_MAX = 12000; // 도구 결과 최대 글자 수 (AI에게 넘기는 양)
 
-// 훈비스에게 주는 사용 안내 (오픈클로가 도구 목록과 함께 전달, 2000자 이내)
+// 하루에게 주는 사용 안내 (오픈클로가 도구 목록과 함께 전달, 2000자 이내)
 export const MCP_INSTRUCTIONS = [
   '하루(Haru)는 이 사용자의 가족용 생활 앱입니다. 이 서버의 도구는 하루에 있는 기능과 사용자의 저장 정보(저장한 길, 날씨 지역 등)를 씁니다.',
   '대중교통·날씨처럼 하루 도구가 다루는 일은 반드시 하루 도구를 먼저 쓰세요.',
@@ -92,7 +92,7 @@ export function createMcpRoutes({db, store, modules}) {
 
   async function handle({body, req}) {
     const found = who(req);
-    if (!found) return new Reply({status: 401, body: rpcError(null, -32001, '훈비스 토큰이 없거나 권한이 없어요.')});
+    if (!found) return new Reply({status: 401, body: rpcError(null, -32001, '하루 토큰이 없거나 권한이 없어요.')});
     const batch = Array.isArray(body);
     const answers = (await Promise.all((batch ? body : [body]).map(message => answer(found, message)))).filter(Boolean);
     if (!answers.length) return new Reply({status: 202, body: {}});
