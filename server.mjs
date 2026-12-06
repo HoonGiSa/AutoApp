@@ -8,6 +8,7 @@ import {createMcpRoutes} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
+import {createSpeechRoutes} from './core/hunbis/speech.mjs';
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
@@ -54,6 +55,8 @@ export function createServerApp(db, env = process.env) {
   const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
+  // 하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성으로 읽은 소리 파일 (/api/hunbis/speech)
+  const speech = createSpeechRoutes({});
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
   const auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
@@ -71,7 +74,7 @@ export function createServerApp(db, env = process.env) {
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech]});
 }
 
 export function startServer() {

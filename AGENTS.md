@@ -28,6 +28,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
+  hunbis/speech.mjs     하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로)으로 WAV로 만들어 보냄(/api/hunbis/speech, 윈도우 아니면 503)
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
@@ -70,7 +71,9 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         오른쪽 위: 돋보기(이 대화 검색, 이전 글까지 불러와 칠해 보여줌), 서랍(이 대화의 사진·파일·링크), 새 대화.
                         탭을 처음 열면 새 대화, 단 30분 안에 이어지던 대화·답하는 중인 대화가 있으면 그 대화 (다른 탭에 다녀오면 보던 대화, sessionStorage).
                         말풍선 길게 누르기(컴퓨터는 오른쪽 클릭) → 복사 시트(전체 복사, 시트 안 글은 골라서 복사). 손가락 화면에선 말풍선 기본 선택을 끔
-                        음성 대화(voice.js): 입력칸이 비면 보내기 대신 마이크 → 시트에서 듣기(브라우저 SpeechRecognition) → 보내기(voice: true) → 답 읽기(speechSynthesis) 반복.
+                        음성 대화(voice.js): 입력칸이 비면 보내기 대신 마이크 → 시트에서 듣기(브라우저 SpeechRecognition) → 보내기(voice: true) → 답 읽기 반복.
+                        읽기는 하루 목소리(/api/hunbis/speech 소리 파일을 audio로, 아이폰은 받아쓰기 뒤 speechSynthesis가 소리를 못 냄), 못 쓰면 speechSynthesis.
+                        페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)

@@ -1,5 +1,5 @@
-// 하루 탭 음성 대화: 듣기(브라우저 받아쓰기) → 하루에게 보내기 → 답 읽기(브라우저 읽기) → 다시 듣기.
-// 외부 서비스 없이 브라우저 기능(SpeechRecognition·speechSynthesis)만 씁니다. 끝내는 말은 시리 단축어와 같은 규칙(voice-rules.js).
+// 하루 탭 음성 대화: 듣기(브라우저 받아쓰기) → 하루에게 보내기 → 답 읽기(하루 목소리) → 다시 듣기.
+// 받아쓰기는 브라우저 기능(SpeechRecognition), 읽기는 미니서버가 만든 하루 목소리(/api/hunbis/speech, 못 쓰면 브라우저 speechSynthesis). 외부 서비스 없음. 끝내는 말은 시리 단축어와 같은 규칙(voice-rules.js).
 // 아이폰·갤럭시 모두: 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜야 해서, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
 import {BYE_ANSWER, isEndWord, plainText} from '/hunbis/voice-rules.js';
 
@@ -36,12 +36,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
 
   // 아이폰 주의: cancel() 바로 뒤의 speak()는 소리 없이 넘어갈 때가 있고, 받아쓰기가 마이크를 놓기 전에 읽으면 안 들림
   // → 읽는 중일 때만 cancel하고 잠깐 쉰 뒤 읽음. 2.5초 안에 읽기가 시작되지 않으면 화면에 알림.
-  async function speak(text) {
+  async function speakInBrowser(text) {
     if (speechSynthesis.speaking || speechSynthesis.pending) {
       speechSynthesis.cancel();
       await sleep(150);
     }
-    await sleep(300);
     if (!active) return;
     await new Promise(resolve => {
       const utterance = new SpeechSynthesisUtterance(text);
@@ -58,6 +57,69 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       speechSynthesis.speak(utterance);
       speechSynthesis.resume?.(); // 멈춘 채로 남아 있는 기기 대비
     });
+  }
+
+  // 하루 목소리: 미니서버가 만든 소리 파일(/api/hunbis/speech)을 틀어 줌. 아이폰은 받아쓰기 뒤에 브라우저 읽기가 소리를 못 내서 이쪽이 먼저.
+  // 서버가 목소리를 못 만들면(503) 이번 대화 동안 브라우저 읽기로.
+  const player = new Audio();
+  player.preload = 'auto';
+  let serverVoice = true;
+  let skipPlaying = null;
+
+  // 0.05초짜리 무음 WAV (버튼을 누른 순간 한 번 틀어서 아이폰 소리 잠금 풀기)
+  const SILENT_URL = (() => {
+    const samples = 1100;
+    const view = new DataView(new ArrayBuffer(44 + samples * 2));
+    const text = (at, value) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'); view.setUint32(4, 36 + samples * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 22050, true); view.setUint32(28, 44100, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, 'data'); view.setUint32(40, samples * 2, true);
+    return URL.createObjectURL(new Blob([view], {type: 'audio/wav'}));
+  })();
+
+  // → true: 틀었음, false: 못 틀었음(브라우저 읽기로)
+  async function playFromServer(text) {
+    let response;
+    try {
+      response = await fetch('/api/hunbis/speech', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+    } catch {
+      return false;
+    }
+    if (response.status === 503) serverVoice = false;
+    if (!response.ok) return false;
+    const url = URL.createObjectURL(await response.blob());
+    if (!active) { URL.revokeObjectURL(url); return true; }
+    try {
+      return await new Promise(resolve => {
+        const limit = setTimeout(() => finish(true), 4000 + text.length * 300); // 끝 알림이 안 와도 넘어감
+        function finish(played) {
+          clearTimeout(limit);
+          player.onended = player.onerror = null;
+          skipPlaying = null;
+          resolve(played);
+        }
+        player.onended = () => finish(true);
+        player.onerror = () => finish(false);
+        skipPlaying = () => { player.pause(); finish(true); };
+        player.src = url;
+        player.play().catch(() => finish(false));
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function speak(text) {
+    await sleep(300); // 받아쓰기가 마이크를 놓을 시간
+    if (!active) return;
+    if (serverVoice && await playFromServer(text)) return;
+    if (active) await speakInBrowser(text);
+  }
+
+  function skipSpeaking() {
+    skipPlaying?.();
+    try { speechSynthesis.cancel(); } catch { /* 읽는 중 아님 */ }
   }
 
   // 아이폰 브라우저는 말이 끝나도 받아쓰기가 저절로 끝나지 않거나 끝 알림(onend)이 안 올 때가 있어서,
@@ -141,6 +203,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   // 소리 내기 잠금 풀기: 사용자가 누른 순간에 빈 말을 한 번 (아이폰은 그래야 나중에 읽어 줌)
   // 빈 말('')은 아이폰이 무시해 잠금이 안 풀릴 수 있어서, 들리지 않는 짧은 말로
   const unlockSound = () => {
+    player.src = SILENT_URL;
+    player.play().catch(() => {});
     const silent = new SpeechSynthesisUtterance('네');
     silent.lang = 'ko-KR';
     silent.volume = 0;
@@ -169,7 +233,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     try { recognition?.abort(); } catch { /* 이미 끝남 */ }
     recognition = null;
     finishListening = null;
-    try { speechSynthesis.cancel(); } catch { /* 읽는 중 아님 */ }
+    skipSpeaking();
+    player.pause();
     if (sheet.open) sheet.close();
     if (message) toast(message);
   }
@@ -177,7 +242,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   orb.addEventListener('click', () => {
     if (phase === 'paused') { unlockSound(); listen(); }
     else if (phase === 'listening') finishListening?.(); // 지금까지 들은 말로 바로 보내기
-    else if (phase === 'speaking') speechSynthesis.cancel(); // 읽기 건너뛰고 다음 질문
+    else if (phase === 'speaking') skipSpeaking(); // 읽기 건너뛰고 다음 질문
   });
   endButton.addEventListener('click', () => stop());
   sheet.addEventListener('close', () => stop()); // 끌어내리기·바깥 누르기로 닫아도 멈춤
