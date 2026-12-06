@@ -202,9 +202,12 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
 
   // 소리 내기 잠금 풀기: 사용자가 누른 순간에 빈 말을 한 번 (아이폰은 그래야 나중에 읽어 줌)
   // 빈 말('')은 아이폰이 무시해 잠금이 안 풀릴 수 있어서, 들리지 않는 짧은 말로
+  // 소리 파일은 '음소거로' 한 번 틀어 둠: 아이폰은 누른 순간 play()한 audio를 나중에도 틀게 해 주는데,
+  // 소리를 내며 틀면 오디오가 재생 쪽으로 넘어가 받아쓰기가 마이크를 못 씀
   const unlockSound = () => {
+    player.muted = true;
     player.src = SILENT_URL;
-    player.play().catch(() => {});
+    player.play().then(() => player.pause(), () => {}).finally(() => { player.muted = false; });
     const silent = new SpeechSynthesisUtterance('네');
     silent.lang = 'ko-KR';
     silent.volume = 0;
@@ -215,8 +218,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   function start() {
     if (active) return;
     open();
+    listen(); // 마이크 먼저
     unlockSound();
-    listen();
   }
 
   // 시트만 열고 기다림 (앱 바로가기로 열었을 때, 누르기 전엔 마이크를 켤 수 없음)
@@ -240,7 +243,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   }
 
   orb.addEventListener('click', () => {
-    if (phase === 'paused') { unlockSound(); listen(); }
+    if (phase === 'paused') { listen(); unlockSound(); }
     else if (phase === 'listening') finishListening?.(); // 지금까지 들은 말로 바로 보내기
     else if (phase === 'speaking') skipSpeaking(); // 읽기 건너뛰고 다음 질문
   });
