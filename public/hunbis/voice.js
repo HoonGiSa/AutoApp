@@ -39,27 +39,38 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       utterance.lang = 'ko-KR';
       const voice = koreanVoice();
       if (voice) utterance.voice = voice;
-      utterance.onend = utterance.onerror = () => resolve();
+      // 끝 알림이 안 오는 기기가 있어서 글 길이만큼 지나면 넘어감
+      const limit = setTimeout(resolve, 4000 + text.length * 300);
+      utterance.onend = utterance.onerror = () => { clearTimeout(limit); resolve(); };
       speechSynthesis.speak(utterance);
     });
   }
+
+  // 아이폰 브라우저는 말이 끝나도 받아쓰기가 저절로 끝나지 않거나 끝 알림(onend)이 안 올 때가 있어서,
+  // 들은 말이 잠깐 멈추면 직접 끝내고, 끝 알림이 늦으면 기다리지 않고 넘어감
+  const QUIET_MS = 1500; // 말이 이만큼 멈추면 다 말한 것으로
+  const NO_SPEECH_MS = 8000; // 이만큼 아무 말이 없으면 기다림 상태로
+  const END_WAIT_MS = 1000; // 끝내라고 한 뒤 끝 알림을 기다리는 시간
+  let finishListening = null; // 동그라미를 눌러 지금까지 들은 말로 보내기
 
   function listen() {
     if (!active) return;
     setPhase('listening');
     let heard = '';
     let failed = '';
-    recognition = new Recognition();
-    recognition.lang = 'ko-KR';
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.onresult = event => {
-      heard = [...event.results].map(result => result[0].transcript).join('');
-      said.textContent = heard;
-    };
-    recognition.onerror = event => { failed = event.error; };
-    recognition.onend = () => {
-      recognition = null;
+    let done = false;
+    let quietTimer = null;
+    const rec = new Recognition();
+    recognition = rec;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(quietTimer);
+      clearTimeout(noSpeechTimer);
+      finishListening = null;
+      try { rec.abort(); } catch { /* 이미 끝남 */ }
+      if (recognition === rec) recognition = null;
       if (!active) return;
       if (failed === 'not-allowed' || failed === 'service-not-allowed') {
         stop('마이크를 쓸 수 없어요. 브라우저나 기기 설정에서 마이크를 허용해 주세요.');
@@ -69,11 +80,29 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       if (text) handle(text);
       else setPhase('paused'); // 아무 말이 없으면 기다림 (누르면 다시 들음)
     };
+    const endSoon = () => {
+      try { rec.stop(); } catch { /* 이미 끝남 */ }
+      setTimeout(finish, END_WAIT_MS);
+    };
+    finishListening = endSoon;
+    const noSpeechTimer = setTimeout(() => { if (!heard.trim()) finish(); }, NO_SPEECH_MS);
+
+    rec.lang = 'ko-KR';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onresult = event => {
+      heard = [...event.results].map(result => result[0].transcript).join('');
+      said.textContent = heard;
+      clearTimeout(quietTimer);
+      if (event.results[event.results.length - 1].isFinal) endSoon();
+      else quietTimer = setTimeout(endSoon, QUIET_MS);
+    };
+    rec.onerror = event => { failed = event.error; };
+    rec.onend = finish;
     try {
-      recognition.start();
+      rec.start();
     } catch {
-      recognition = null;
-      setPhase('paused');
+      finish();
     }
   }
 
@@ -117,16 +146,17 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   function stop(message) {
     if (!active) return;
     active = false;
-    recognition?.abort();
+    try { recognition?.abort(); } catch { /* 이미 끝남 */ }
     recognition = null;
-    speechSynthesis.cancel();
+    finishListening = null;
+    try { speechSynthesis.cancel(); } catch { /* 읽는 중 아님 */ }
     if (sheet.open) sheet.close();
     if (message) toast(message);
   }
 
   orb.addEventListener('click', () => {
     if (phase === 'paused') { unlockSound(); listen(); }
-    else if (phase === 'listening') recognition?.stop(); // 지금까지 들은 말로 바로 보내기
+    else if (phase === 'listening') finishListening?.(); // 지금까지 들은 말로 바로 보내기
     else if (phase === 'speaking') speechSynthesis.cancel(); // 읽기 건너뛰고 다음 질문
   });
   endButton.addEventListener('click', () => stop());
