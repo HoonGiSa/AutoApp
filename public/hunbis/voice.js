@@ -125,7 +125,13 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   }
 
   // 소리 내기 잠금 풀기: 사용자가 누른 순간에 빈 말을 한 번 (아이폰은 그래야 나중에 읽어 줌)
-  const unlockSound = () => speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  // 빈 말('')은 아이폰이 무시해 잠금이 안 풀릴 수 있어서, 들리지 않는 짧은 말로
+  const unlockSound = () => {
+    const silent = new SpeechSynthesisUtterance('네');
+    silent.lang = 'ko-KR';
+    silent.volume = 0;
+    speechSynthesis.speak(silent);
+  };
 
   // 버튼을 누른 순간에 불러야 아이폰이 소리·마이크를 허락함
   function start() {

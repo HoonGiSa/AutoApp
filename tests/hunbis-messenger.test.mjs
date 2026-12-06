@@ -398,6 +398,9 @@ test('plain text for notifications and siri drops markdown marks', async () => {
   const {plainText} = await import('../core/hunbis/messenger.mjs');
   assert.equal(plainText('광명은 **흐림** 8°C예요.\n\n- 비 소식 없음\n1. 미세먼지 보통\n\n[출처](https://x.example)\n```js\nx()\n```'), '광명은 흐림 8°C예요. 비 소식 없음 미세먼지 보통 출처 (코드)');
   assert.equal(plainText('기온 -3°C'), '기온 -3°C', '글 중간의 빼기는 그대로');
+  assert.equal(plainText('약 95만 명이에요. ([ranktube.co.kr](https://ranktube.co.kr/c?utm_source=openai)) 참고 https://a.example/b'), '약 95만 명이에요. 참고', '괄호 출처·주소는 소리로 안 읽음');
+  const {VOICE_HINT} = await import('../public/hunbis/voice-rules.js');
+  assert.match(VOICE_HINT, /음성 기능이 있다·없다는 말은 하지 마세요/, '하루가 "음성 기능이 연결되지 않아"라고 덧붙이지 않게');
 });
 
 test('a closing phrase ends the siri conversation, even with filler words', () => {
