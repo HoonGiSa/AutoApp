@@ -9,6 +9,7 @@ import {plainText} from '../../public/hunbis/voice-rules.js';
 //   POST /api/hunbis/speech {text} → audio/wav
 export const SPEECH_MAX = 1000; // 글자 (음성 대화 답은 두세 문장)
 const SPEECH_TIMEOUT_MS = 20_000;
+const VOICE_LOG_MAX = 60; // 진단 기록 한 번에 받는 알림 수
 
 // 글은 표준 입력으로 넘김 (명령줄에 넣지 않음 → 따옴표·특수 문자로 명령이 바뀔 일이 없음)
 const SCRIPT = `
@@ -101,6 +102,16 @@ export function createSpeechRoutes({synthesizer = createSynthesizer(), log = con
       }
       res.writeHead(200, {'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       res.end(wav);
+    },
+  }, {
+    // 음성 대화 진단 기록: 휴대폰에서 받아쓰기·소리 알림이 어떤 순서로 왔는지 서버 로그(logs/server.log)에 한 줄로 남김.
+    // 휴대폰 화면만으로는 마이크가 왜 안 켜지는지 알 수 없어서. 들은 말 내용은 보내지 않음(글자 수만), 짧은 이름만 받음.
+    method: 'POST', path: '/api/hunbis/voice-log', access: `feature:${HUNBIS}`, core: true,
+    handle: async ({body}) => {
+      const events = Array.isArray(body?.events) ? body.events : [];
+      const line = events.slice(0, VOICE_LOG_MAX).map(e => String(e).replace(/[^\w:.=\-+ ]/g, '').slice(0, 40)).join(' ');
+      if (line) (log.info ?? log.log).call(log, `음성 대화 진단: ${line}`);
+      return {ok: true};
     },
   }];
 }

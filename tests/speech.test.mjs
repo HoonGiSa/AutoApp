@@ -63,6 +63,17 @@ test('quiet Windows voice is made louder, up to 4x, without clipping', () => {
   assert.equal(louder(Buffer.from('oops')).toString(), 'oops');
 });
 
+test('voice chat diagnostics land in the server log as one short line', async () => {
+  const lines = [];
+  const [, route] = createSpeechRoutes({synthesizer: {available: true}, log: {info: line => lines.push(line), error() {}}});
+  assert.equal(route.path, '/api/hunbis/voice-log');
+  assert.equal(route.access, 'feature:hunbis');
+  assert.deepEqual(await route.handle({body: {events: ['start+0', 'listen:session=play-and-record+3', '<script>+9', 'x'.repeat(99)]}}), {ok: true});
+  assert.equal(lines[0], `음성 대화 진단: start+0 listen:session=play-and-record+3 script+9 ${'x'.repeat(40)}`, '이상한 글자는 빼고 길이는 자름');
+  await route.handle({body: {events: 'nope'}});
+  assert.equal(lines.length, 1, '비었으면 안 남김');
+});
+
 test('not a WAV, a missing Korean voice, or another OS is a failure', async () => {
   await assert.rejects(createSynthesizer({platform: 'win32', spawnImpl: fakeSpawn({stdout: Buffer.from('oops')}).spawnImpl}).synthesize('x'));
   await assert.rejects(createSynthesizer({platform: 'win32', spawnImpl: fakeSpawn({stdout: Buffer.alloc(0), stderr: 'no-korean-voice', code: 3}).spawnImpl}).synthesize('x'), /no-korean-voice/);

@@ -19,6 +19,17 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   let recognition = null;
   let phase = 'paused';
 
+  // 진단 기록: 받아쓰기·소리 알림 순서를 서버 로그로 보냄 (/api/hunbis/voice-log, 들은 말은 글자 수만). 아이폰 마이크 문제 찾기용
+  let traceBase = Date.now();
+  let traceEvents = [];
+  const trace = name => { traceEvents.push(`${name}+${Date.now() - traceBase}`); };
+  function flushTrace() {
+    if (!traceEvents.length) return;
+    const events = traceEvents;
+    traceEvents = [];
+    fetch('/api/hunbis/voice-log', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({events}), keepalive: true}).catch(() => {});
+  }
+
   function setPhase(next, line = '') {
     phase = next;
     sheet.dataset.phase = next;
@@ -88,6 +99,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       return false;
     }
     if (response.status === 503) serverVoice = false;
+    trace(`voice:${response.status}`);
     if (!response.ok) return false;
     const url = URL.createObjectURL(await response.blob());
     if (!active) { URL.revokeObjectURL(url); return true; }
@@ -95,6 +107,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       return await new Promise(resolve => {
         const limit = setTimeout(() => finish(true), 4000 + text.length * 300); // 끝 알림이 안 와도 넘어감
         function finish(played) {
+          trace(`played:${played}`);
           clearTimeout(limit);
           player.onended = player.onerror = null;
           skipPlaying = null;
@@ -105,7 +118,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
         skipPlaying = () => { player.pause(); finish(true); };
         usePlaybackAudio();
         player.src = url;
-        player.play().catch(() => finish(false));
+        player.play().then(() => trace('playing'), error => { trace(`playfail:${error.name}`); finish(false); });
       });
     } finally {
       releasePlayer();
@@ -158,6 +171,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   function listen() {
     if (!active) return;
     useRecordingAudio();
+    trace(`listen:session=${navigator.audioSession?.type ?? 'none'}`);
     setPhase('listening');
     let heard = '';
     let failed = '';
@@ -174,6 +188,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       clearTimeout(quietTimer);
       clearTimeout(noSpeechTimer);
       clearTimeout(micTimer);
+      trace(`finish:heard=${heard.trim().length}:mic=${micOn}:err=${failed || 'none'}`);
+      flushTrace();
       finishListening = null;
       try { rec.abort(); } catch { /* 이미 끝남 */ }
       if (recognition === rec) recognition = null;
@@ -194,23 +210,29 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     finishListening = endSoon;
     const noSpeechTimer = setTimeout(() => { if (!heard.trim()) finish(); }, NO_SPEECH_MS);
     const micTimer = micEventSeen ? setTimeout(() => { if (!micOn && !heard) { micDead = true; finish(); } }, MIC_WAIT_MS) : null;
-    rec.onaudiostart = () => { micOn = true; micEventSeen = true; };
+    rec.onaudiostart = () => { micOn = true; micEventSeen = true; trace('audiostart'); };
+    rec.onstart = () => trace('recstart');
+    rec.onsoundstart = () => trace('soundstart');
+    rec.onspeechstart = () => trace('speechstart');
+    rec.onaudioend = () => trace('audioend');
 
     rec.lang = 'ko-KR';
     rec.interimResults = true;
     rec.continuous = false;
     rec.onresult = event => {
+      trace('result');
       heard = [...event.results].map(result => result[0].transcript).join('');
       said.textContent = heard;
       clearTimeout(quietTimer);
       if (event.results[event.results.length - 1].isFinal) endSoon();
       else quietTimer = setTimeout(endSoon, QUIET_MS);
     };
-    rec.onerror = event => { failed = event.error; };
-    rec.onend = finish;
+    rec.onerror = event => { failed = event.error; trace(`error:${event.error}`); };
+    rec.onend = () => { trace('end'); finish(); };
     try {
       rec.start();
-    } catch {
+    } catch (error) {
+      trace(`startfail:${error?.name}`);
       finish();
     }
   }
@@ -256,6 +278,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   // 버튼을 누른 순간에 불러야 아이폰이 소리·마이크를 허락함
   function start() {
     if (active) return;
+    traceBase = Date.now();
+    trace('start');
     open();
     listen(); // 마이크 먼저
     unlockSound();
@@ -271,6 +295,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
 
   function stop(message) {
     if (!active) return;
+    trace('stop');
+    flushTrace();
     active = false;
     try { recognition?.abort(); } catch { /* 이미 끝남 */ }
     recognition = null;
@@ -282,6 +308,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   }
 
   orb.addEventListener('click', () => {
+    trace(`tap:${phase}`);
     if (phase === 'paused') { listen(); unlockSound(); }
     else if (phase === 'listening') finishListening?.(); // 지금까지 들은 말로 바로 보내기
     else if (phase === 'speaking') skipSpeaking(); // 읽기 건너뛰고 다음 질문
