@@ -11,7 +11,7 @@ import {openDb} from '../core/db.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
-import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
+import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, REPEAT_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
 
 // 하루 메신저(하루 탭): 권한, 첨부 올리기·보기, 보내기와 답 흘려보내기·저장, 오픈클로 실패 처리
 
@@ -344,6 +344,10 @@ test('siri asks with its own token and continues the recent siri conversation', 
   assert.equal(t.calls.length, calls, '끝내는 말은 하루에게 안 물음');
   const again = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
   assert.equal(again.body.conversation, first.body.conversation, '방금 대화에 이어서');
+  const before = t.calls.length;
+  const repeat = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
+  assert.deepEqual([repeat.body.answer, repeat.body.next], [REPEAT_ANSWER, 'stop'], '받아쓰기가 같은 말을 다시 주면 멈춤');
+  assert.equal(t.calls.length, before, '같은 말은 하루에게 다시 안 물음');
   const list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
   assert.deepEqual(list.map(c => [c.title, c.source]), [['내일 날씨 어때?', 'siri']]);
   assert.equal(t.notices.length, 0, '시리가 답을 읽었으면 알림 없음');
@@ -388,8 +392,8 @@ test('plain text for notifications and siri drops markdown marks', async () => {
 });
 
 test('a closing phrase ends the siri conversation, even with filler words', () => {
-  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝', '그래 고마워', '중단 해 이제', '중단해 이제', '이제 그만해', '응 됐어 고마워', '오케이 종료', '멈춰']) assert.ok(isEndWord(text), text);
-  for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '', '네', '응 그래', '안녕', '중단된 작업 다시 해 줘', '알겠어 그럼 내일 일정은?']) assert.ok(!isEndWord(text), text);
+  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝', '그래 고마워', '중단 해 이제', '중단해 이제', '이제 그만해', '응 됐어 고마워', '오케이 종료', '멈춰', '그래 고생했어', '고생 많았어', '수고 많았어요', '오늘 고생했어', '이만할게', '잘 자']) assert.ok(isEndWord(text), text);
+  for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '', '네', '응 그래', '안녕', '중단된 작업 다시 해 줘', '알겠어 그럼 내일 일정은?', '고생했어 내일 일정 알려 줘', '잘했어 다음 거 해 줘']) assert.ok(!isEndWord(text), text);
 });
 
 test('the OpenClaw "No response" placeholder counts as a failure, not an answer', async () => {
