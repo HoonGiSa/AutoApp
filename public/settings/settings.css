@@ -92,3 +92,4 @@
 .siri-steps ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-2); }
 .siri-steps code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; overflow-wrap: anywhere; }
 .siri-steps .copyable { cursor: pointer; color: var(--accent); }
+.siri-shape { margin: 12px 0 0; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.6; white-space: pre; }
