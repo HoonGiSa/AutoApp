@@ -15,6 +15,8 @@ export const SESSION_USER = 'haru-messenger';
 export const sessionKeyFor = (agentId, session) => `agent:${agentId}:openresponses-user:${session}`;
 const REPLY_TIMEOUT_MS = 5 * 60 * 1000;
 
+const NO_RESPONSE = /^No response from OpenClaw\.?$/i;
+
 export class GatewayError extends Error {}
 
 // ChatGPT 구독의 사용 한도(5시간·주간)에 걸리면 오픈클로가 cooldown·rate_limit으로 실패를 보냅니다.
@@ -114,6 +116,11 @@ export async function askHunbis({settings, agentId, session = SESSION_USER, cont
     if (error instanceof GatewayError) throw error;
     throw new GatewayError('답을 받는 중에 연결이 끊겼어요. 다시 물어봐 주세요.');
   }
-  if (!text.trim()) throw new GatewayError('훈비스가 빈 답을 보냈어요. 다시 물어봐 주세요.');
+  // 빈 답, 또는 오픈클로가 모델 답을 못 받았을 때 대신 넣는 영어 문구 → 실패로 (흘려보낸 글은 버림)
+  if (!text.trim() || NO_RESPONSE.test(text.trim())) {
+    const error = new GatewayError('훈비스가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
+    error.discardPartial = true;
+    throw error;
+  }
   return text;
 }

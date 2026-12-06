@@ -23,9 +23,20 @@ const TOKENS_MAX = 5;
 export const LATER_ANSWER = '답을 준비하는 중이에요. 다 되면 알림으로 알려 드릴게요.';
 export const BYE_ANSWER = '네, 필요하면 또 불러 주세요.';
 export const VOICE_HINT = '[음성 대화] 이 답은 시리가 소리 내어 읽어 줘요. 말하듯이 두세 문장으로 짧게 답하세요. 목록·표·링크·이모지·마크다운은 쓰지 마세요. 조사가 많이 필요한 일이면 핵심만 먼저 말하고, 자세한 내용은 하루 앱에서 볼 수 있다고 알려 주세요.';
-// 이 말만 하면 대화 끝 (앞뒤 공백·문장부호는 무시, 다른 말과 섞이면 질문으로 봄)
-const END_WORDS = new Set(['그만', '그만해', '그만할게', '끝', '끝내자', '끝내줘', '종료', '됐어', '이제됐어', '됐어요', '고마워', '고마워요', '고맙습니다', '감사합니다', '알겠어', '알겠어요', '수고했어', '잘자']);
-export const isEndWord = text => END_WORDS.has(String(text || '').replace(/[\s.,!?~。…]+/g, ''));
+// 대화를 끝내는 말: 덧붙는 말(그래·이제·해·응 등)을 빼고 남은 게 끝내는 말뿐이면 끝.
+// "그래 고마워", "중단 해 이제", "이제 그만해"는 끝, "그만 말하고 요약해 줘"처럼 할 일이 섞이면 질문으로 봄.
+const END_WORDS = new Set([
+  '그만', '그만해', '그만해요', '그만할게', '그만하자', '그만하고', '끝', '끝내', '끝내자', '끝내줘', '끝낼게', '끝이야',
+  '중단', '중단해', '중단해줘', '중지', '중지해', '멈춰', '멈춰줘', '스톱', '종료', '종료해', '종료해줘',
+  '됐어', '됐어요', '됐다', '고마워', '고마워요', '고맙습니다', '감사합니다', '땡큐', '알겠어', '알겠어요', '수고했어', '수고했어요', '잘자',
+]);
+const FILLERS = new Set(['그래', '그래요', '응', '어', '네', '예', '아', '음', '자', '이제', '그럼', '그냥', '오케이', '좋아', '됐고', '해', '해줘', '줘', '요', '할게', '훈비스', '훈비스야', '정말', '진짜', '많이', '너무']);
+export function isEndWord(text) {
+  const words = String(text || '').replace(/[.,!?~。…"'’”]+/g, ' ').split(/\s+/).filter(Boolean);
+  const rest = words.filter(word => !FILLERS.has(word));
+  if (!rest.length) return false;
+  return rest.every(word => END_WORDS.has(word)) || END_WORDS.has(rest.join(''));
+}
 
 // messenger: createMessengerRoutes의 결과 (startChat·checkSend·notifyReply·store)
 export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_WAIT_MS}) {

@@ -161,7 +161,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         store.finishMessage(reply.id, {text: answer, status: 'done'});
         return {ok: true, reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
-        store.finishMessage(reply.id, {text: partial, status: 'error'});
+        store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
         const message = error instanceof GatewayError ? error.message : '훈비스가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
         return {ok: false, error: message, reply: store.getMessage(account.id, reply.id)};
       }

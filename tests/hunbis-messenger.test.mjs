@@ -387,7 +387,18 @@ test('plain text for notifications and siri drops markdown marks', async () => {
   assert.equal(plainText('기온 -3°C'), '기온 -3°C', '글 중간의 빼기는 그대로');
 });
 
-test('only a bare closing phrase ends the siri conversation', () => {
-  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝']) assert.ok(isEndWord(text), text);
-  for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '']) assert.ok(!isEndWord(text), text);
+test('a closing phrase ends the siri conversation, even with filler words', () => {
+  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝', '그래 고마워', '중단 해 이제', '중단해 이제', '이제 그만해', '응 됐어 고마워', '오케이 종료', '멈춰']) assert.ok(isEndWord(text), text);
+  for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '', '네', '응 그래', '안녕', '중단된 작업 다시 해 줘', '알겠어 그럼 내일 일정은?']) assert.ok(!isEndWord(text), text);
+});
+
+test('the OpenClaw "No response" placeholder counts as a failure, not an answer', async () => {
+  const t = setup(answerOnce('No response from OpenClaw.'));
+  const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;
+  const reply = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: token, body: {text: '안녕'}});
+  assert.equal(reply.body.answer, '훈비스가 지금 답하지 못했어요. 잠시 후 다시 물어봐 주세요.');
+  assert.equal(reply.body.next, 'stop');
+  const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + reply.body.conversation, cookie: t.cookie(t.owner)})).body.messages;
+  assert.deepEqual(saved.map(m => [m.role, m.status, m.text]), [['user', 'done', '안녕'], ['assistant', 'error', '']], '영어 문구는 저장하지 않음');
+  t.done();
 });
