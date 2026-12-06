@@ -106,8 +106,24 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
         player.play().catch(() => finish(false));
       });
     } finally {
+      releasePlayer();
       URL.revokeObjectURL(url);
     }
+  }
+
+  // 다 틀었으면 소리 파일을 놓아 줌: 아이폰은 audio가 파일을 쥐고 있으면 오디오를 재생 쪽으로 붙잡아 두어서
+  // 다음 받아쓰기가 마이크를 못 씀 (첫 질문은 되고 두 번째부터 안 들리던 문제)
+  function releasePlayer() {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+
+  // 아이폰 Safari 16.4+: 재생과 녹음을 함께 쓰는 오디오로 지정 (소리를 낸 뒤에도 마이크가 들리도록). 없는 브라우저는 그냥 넘어감
+  function useRecordingAudio() {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
+    } catch { /* 지원 안 함 */ }
   }
 
   async function speak(text) {
@@ -131,6 +147,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
 
   function listen() {
     if (!active) return;
+    useRecordingAudio();
     setPhase('listening');
     let heard = '';
     let failed = '';
@@ -196,6 +213,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     setPhase('speaking', answer);
     await speak(answer);
     if (!active) return;
+    await sleep(400); // 소리를 놓은 뒤 마이크로 바뀔 시간
+    if (!active) return;
     if (result.ok) listen();
     else setPhase('paused');
   }
@@ -204,10 +223,14 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   // 빈 말('')은 아이폰이 무시해 잠금이 안 풀릴 수 있어서, 들리지 않는 짧은 말로
   // 소리 파일은 '음소거로' 한 번 틀어 둠: 아이폰은 누른 순간 play()한 audio를 나중에도 틀게 해 주는데,
   // 소리를 내며 틀면 오디오가 재생 쪽으로 넘어가 받아쓰기가 마이크를 못 씀
+  // 한 번 풀면 대화가 끝날 때까지 유지되니 처음 누를 때만 (다시 틀면 마이크와 부딪힐 수 있음)
+  let unlocked = false;
   const unlockSound = () => {
+    if (unlocked) return;
+    unlocked = true;
     player.muted = true;
     player.src = SILENT_URL;
-    player.play().then(() => player.pause(), () => {}).finally(() => { player.muted = false; });
+    player.play().then(() => releasePlayer(), () => {}).finally(() => { player.muted = false; });
     const silent = new SpeechSynthesisUtterance('네');
     silent.lang = 'ko-KR';
     silent.volume = 0;
