@@ -212,7 +212,7 @@ body.typing .composer { padding-bottom: calc(8px + env(safe-area-inset-bottom));
   resize: none;
 }
 .composer textarea:focus { outline: none; }
-.composer-plus, .composer-send {
+.composer-plus, .composer-send, .composer-mic {
   flex: none;
   display: grid;
   place-items: center;
@@ -224,7 +224,35 @@ body.typing .composer { padding-bottom: calc(8px + env(safe-area-inset-bottom));
   color: var(--text-2);
 }
 .composer-send { background: var(--accent); color: var(--on-accent); }
-.composer-plus svg, .composer-send svg { width: 20px; height: 20px; }
+.composer-mic { background: var(--accent); color: var(--on-accent); }
+.composer-mic:disabled { opacity: .5; }
+.composer-plus svg, .composer-send svg, .composer-mic svg { width: 20px; height: 20px; }
+.composer-row [hidden] { display: none; }
+
+/* 음성 대화 시트: 가운데 큰 동그라미가 지금 상태 (듣기·생각·말하기·기다림) */
+.voice-sheet { text-align: center; }
+.voice-sheet p { text-align: left; }
+.voice-orb {
+  display: grid;
+  place-items: center;
+  width: 108px;
+  height: 108px;
+  margin: 18px auto 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
+  transition: background .2s, color .2s, transform .2s;
+}
+.voice-orb svg { width: 40px; height: 40px; }
+.voice-sheet[data-phase='listening'] .voice-orb { background: var(--accent); color: var(--on-accent); animation: voice-pulse 1.4s ease-in-out infinite; }
+.voice-sheet[data-phase='thinking'] .voice-orb { background: var(--lavender-soft); color: var(--lavender-ink); animation: voice-breathe 1.8s ease-in-out infinite; }
+.voice-sheet[data-phase='speaking'] .voice-orb { background: var(--mint-soft); color: var(--mint-ink); animation: voice-breathe 1s ease-in-out infinite; }
+@keyframes voice-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes voice-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .voice-orb { animation: none !important; } }
+.voice-status { display: block; font-size: 15px; }
+.voice-said { min-height: 44px; max-height: 30vh; margin: 8px 0 0; overflow-y: auto; font-size: 15px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; }
 
 /* 보낼 첨부 (입력칸 위) */
 .attach-tray { display: flex; gap: 8px; padding: 2px 2px 8px; overflow-x: auto; }

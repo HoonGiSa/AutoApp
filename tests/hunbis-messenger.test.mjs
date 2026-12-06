@@ -122,6 +122,15 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   assert.deepEqual(history.body.messages.map(m => [m.role, m.status]), [['user', 'done'], ['assistant', 'done']]);
   assert.equal(history.body.messages[0].files[0].name, '사진.jpg');
 
+  // 하루 탭 음성 대화: 하루에게만 짧게 답하라는 안내를 붙이고, 기록엔 말한 내용만
+  assert.ok(!t.calls.at(-1).body.input[0].content[0].text.startsWith(VOICE_HINT), '보통 글엔 안내 없음');
+  const spoken = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {conversation: conversation.id, text: '내일 날씨', voice: true}});
+  assert.equal(spoken.status, 200);
+  const spokenSent = t.calls.at(-1).body.input[0].content[0].text;
+  assert.ok(spokenSent.startsWith(VOICE_HINT) && spokenSent.endsWith('내일 날씨'));
+  const afterVoice = await request(t.app, {path: '/api/hunbis/messages?conversation=' + conversation.id, cookie});
+  assert.equal(afterVoice.body.messages.at(-2).text, '내일 날씨');
+
   // 이미 보낸 파일은 다시 붙일 수 없고, 남의 파일도 볼 수 없음
   const again = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {files: [photo.body.file.id]}});
   assert.equal(again.status, 400);

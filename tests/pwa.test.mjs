@@ -24,6 +24,7 @@ test('manifest describes the installable app and its icons match their sizes', a
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
+  assert.deepEqual(manifest.shortcuts.map(s => s.url), ['/hunbis/?voice'], '앱 아이콘 길게 누르기 → 음성 대화 (갤럭시 측면 버튼·루틴에서도 씀)');
   for (const icon of manifest.icons) assert.equal(await pngSize(icon.src), icon.sizes, icon.src);
   assert.equal(await pngSize('/icons/apple-touch-icon.png'), '180x180');
 });

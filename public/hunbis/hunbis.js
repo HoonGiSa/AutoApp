@@ -6,6 +6,7 @@
 import {toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
 import {disablePush, enablePush, pushState} from '/push.js';
+import {createVoice, voiceSupported} from '/hunbis/voice.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -366,9 +367,15 @@ for (const picker of [photoInput, fileInput]) {
 
 // ── 보내기 ─────────────────────────
 const uploading = () => state.attachments.some(a => !a.uploaded);
+const voiceButton = document.getElementById('voice');
 function updateSend() {
   const hasContent = input.value.trim() || state.attachments.length;
   sendButton.disabled = !hasContent || uploading() || state.streaming;
+  // 입력칸이 비어 있으면 보내기 대신 마이크(음성 대화) — 음성을 못 쓰는 브라우저는 늘 보내기
+  const showMic = voiceSupported && !hasContent;
+  voiceButton.hidden = !showMic;
+  sendButton.hidden = showMic;
+  voiceButton.disabled = state.streaming;
 }
 
 function autosize() {
@@ -390,34 +397,60 @@ input.addEventListener('keydown', event => {
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (sendButton.disabled) return;
-  const text = input.value.trim();
-  const files = state.attachments.map(a => a.uploaded.id);
+  const result = await sendMessage({text: input.value.trim(), files: state.attachments.map(a => a.uploaded.id)});
+  if (!result.sent) toast(result.error);
+});
+
+// 보내고 답을 끝까지 받습니다. 입력칸 보내기와 음성 대화가 같이 씀 → {sent, ok, text, error}
+// voice: 음성 대화에서 보낸 말 (서버가 하루에게 소리로 읽을 짧은 답을 부탁)
+async function sendMessage({text, files = [], voice = false}) {
+  if (state.streaming) return {sent: false, ok: false, error: '하루가 답하는 중이에요. 답이 끝나면 다시 보내 주세요.'};
   const mine = view; // 답이 오는 사이 다른 대화로 바꾸면 이 화면엔 그리지 않음
   state.streaming = true;
   updateSend();
   let response;
   try {
-    response = await api('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({conversation: state.conversationId, text, files})});
+    response = await api('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({conversation: state.conversationId, text, files, voice})});
   } catch (error) {
     state.streaming = false;
     updateSend();
-    toast(error.message);
-    return;
+    return {sent: false, ok: false, error: error.message};
   }
-  // 서버가 받았으니 입력칸을 비웁니다.
-  input.value = '';
-  autosize();
-  for (const a of state.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
-  state.attachments = [];
-  renderTray();
-  await readReply(response, mine);
+  if (!voice) {
+    // 서버가 받았으니 입력칸을 비웁니다.
+    input.value = '';
+    autosize();
+    for (const a of state.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
+    state.attachments = [];
+    renderTray();
+  }
+  const result = await readReply(response, mine, {quiet: voice});
   state.streaming = false;
   updateSend();
   pollWhilePending();
-});
+  return {sent: true, ...result};
+}
 
-// 서버가 보내는 줄(NDJSON)을 읽으며 답을 그립니다.
-async function readReply(response, mine) {
+// ── 음성 대화 (voice.js) ─────────────────────────
+const voice = createVoice({
+  sheet: document.getElementById('voice-sheet'),
+  orb: document.getElementById('voice-orb'),
+  status: document.getElementById('voice-status'),
+  said: document.getElementById('voice-said'),
+  endButton: document.getElementById('voice-end'),
+  ask: text => sendMessage({text, voice: true}),
+  toast,
+});
+voiceButton.addEventListener('click', () => {
+  if (state.streaming) { toast('하루가 답하는 중이에요. 답이 끝나면 다시 눌러 주세요.'); return; }
+  input.blur();
+  voice.start();
+});
+updateSend();
+
+// 서버가 보내는 줄(NDJSON)을 읽으며 답을 그립니다. → {ok, text, error} (quiet: 오류를 토스트로 띄우지 않음, 음성 대화가 소리로 알림)
+async function readReply(response, mine, {quiet = false} = {}) {
+  let outcome = {ok: false, text: '', error: '답을 받지 못했어요. 대화 기록을 확인해 주세요.'};
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -453,7 +486,8 @@ async function readReply(response, mine) {
           if (bubble) fillBubble(bubble, reply);
           keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
-          if (event.type === 'error') toast(event.error);
+          outcome = event.type === 'done' ? {ok: true, text: event.reply.text} : {ok: false, text: '', error: event.error};
+          if (event.type === 'error' && !quiet) toast(event.error);
           refreshConversations();
           if (mine !== view) continue;
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
@@ -466,6 +500,7 @@ async function readReply(response, mine) {
     // 연결이 끊겨도 서버는 답을 받아 저장합니다. 다시 불러와 확인합니다.
     if (mine === view) try { await loadLatest(); render(); keepBottomIfNear(); } catch { /* 다음에 */ }
   }
+  return outcome;
 }
 
 // ── 화면 높이: 아이폰 키보드가 올라오면 대화방을 키보드 위까지로 줄입니다 ─────
@@ -1023,8 +1058,13 @@ document.getElementById('conv-delete').addEventListener('click', async () => {
 // ── 시작 ─────────────────────────
 try {
   await loadConversations();
+  const askedVoice = new URLSearchParams(location.search).has('voice'); // 앱 바로가기 '음성 대화' (/hunbis/?voice)
   await openConversation(startConversation());
   reportPresence();
+  if (askedVoice) {
+    history.replaceState(null, '', location.pathname);
+    if (voiceSupported) voice.open(); // 마이크는 사용자가 눌러야 켜져서, 시트만 열고 동그라미를 기다림
+  }
 } catch (error) {
   statusLine.textContent = error.status === 403 ? '하루를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
   form.hidden = true;

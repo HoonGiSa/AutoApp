@@ -8,6 +8,9 @@ import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
+import {plainText, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
+
+export {plainText};
 
 // 하루 메신저: 화면의 '하루' 탭(public/hunbis/)과 하루(오픈클로)의 대화. 모든 경로는 하루 권한이 있어야 합니다.
 // 대화는 여러 개(GPT처럼 왼쪽 대화 목록)이고, 오픈클로도 대화마다 기억이 따로입니다(대화의 session 값).
@@ -19,7 +22,7 @@ import {agentIdFor, slugFor} from './names.mjs';
 //   GET  /api/hunbis/file?id=           내가 올린 첨부 파일 보기
 //   GET  /api/hunbis/search?q=&conversation=   한 대화 안에서 글 찾기 → {results: [{id, createdAt}]} (최근 것부터)
 //   GET  /api/hunbis/drawer?conversation=       서랍: 그 대화에서 주고받은 사진·파일·링크 (최근 것부터)
-//   POST /api/hunbis/send {conversation, text, files} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분).
+//   POST /api/hunbis/send {conversation, text, files, voice} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분, voice면 짧은 음성용 답).
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 //   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
@@ -40,14 +43,6 @@ const PRESENCE_MS = 10 * 60 * 1000; // 화면이 보인다는 알림이 이보�
 const NOTICE_MAX = 120; // 알림에 보일 답 앞부분 길이
 
 // 알림용 글: 마크다운 기호를 걷어 낸 한 줄
-export const plainText = text => String(text || '')
-  .replace(/```[\s\S]*?```/g, ' (코드) ')
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-  .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '') // 목록 기호
-  .replace(/[*_`~>#|]+/g, '')
-  .replace(/\s+/g, ' ')
-  .trim();
-
 const isImage = mime => IMAGE_TYPES.includes(mime);
 const SEARCH_MAX = 100;
 const LINKS_MAX = 200;
@@ -268,7 +263,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     {method: 'POST', path: '/api/hunbis/send', access, ownResponse: true, handle: async ({body, res, account}) => {
       const {text, files} = checkSend(account, body);
       const existing = body?.conversation ? conversationOf(account, body.conversation) : null;
-      const chat = await startChat({account, conversation: existing, text, files, source: 'app'});
+      // voice: 하루 탭 음성 대화에서 보낸 말 → 소리로 읽을 짧은 답을 부탁 (기록엔 사용자 말만)
+      const chat = await startChat({account, conversation: existing, text, files, source: 'app', hint: body?.voice === true ? VOICE_HINT : ''});
 
       res.writeHead(200, {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       // 화면이 닫혀도 답은 끝까지 받아 저장합니다 (끊긴 연결에는 쓰지 않음).
