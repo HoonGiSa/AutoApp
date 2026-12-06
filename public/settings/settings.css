@@ -90,5 +90,5 @@
 .siri-steps { margin: 0; padding: 14px 16px 14px 36px; font-size: 15px; line-height: 1.55; }
 .siri-steps li + li { margin-top: 8px; }
 .siri-steps ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-2); }
-.siri-steps code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; word-break: break-all; }
+.siri-steps code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; overflow-wrap: anywhere; }
 .siri-steps .copyable { cursor: pointer; color: var(--accent); }
