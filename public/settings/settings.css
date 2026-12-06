@@ -80,3 +80,15 @@
 
 /* 계정 정보 */
 .logout-group { margin-top: 26px; }
+
+/* 시리 단축어 */
+.lead-note { margin: 0 4px 18px; }
+.token-card { margin-top: 12px; padding: 16px; }
+.token-card strong { font-size: 16px; }
+.token-card p { margin: 6px 0 10px; font-size: 13px; color: var(--text-2); }
+.token-value { display: block; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; word-break: break-all; user-select: all; }
+.siri-steps { margin: 0; padding: 14px 16px 14px 36px; font-size: 15px; line-height: 1.55; }
+.siri-steps li + li { margin-top: 8px; }
+.siri-steps ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-2); }
+.siri-steps code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; word-break: break-all; }
+.siri-steps .copyable { cursor: pointer; color: var(--accent); }

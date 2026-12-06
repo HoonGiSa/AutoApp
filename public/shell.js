@@ -1,6 +1,7 @@
 // 모든 화면이 같이 쓰는 앱 틀: 하단 탭 바, 로고, 공통 아이콘, 기능 색, 토스트, 기능별 CSS 불러오기, 날씨·계절 효과.
 import '/effects.js';
 import {startSync} from '/sync.js';
+import {refreshPush} from '/push.js';
 // 한 기능에서만 쓰는 아이콘·코드는 여기 두지 않고 그 기능 폴더(public/<id>/)에 둡니다.
 
 export const svg = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -314,3 +315,5 @@ markPushed();
 
 // 계정별 서버 저장: 로그인했으면 서버 값을 받아 이 기기와 맞추고, 바꾼 값을 서버로 보냅니다 (/sync.js).
 loadMe().then(startSync);
+// 백그라운드 알림: 서비스 워커를 등록하고, 이 기기가 알림을 켜 두었으면 지금 계정에 구독을 다시 알려 둠 (/push.js)
+loadMe().then(me => { if (me.account) refreshPush(); });

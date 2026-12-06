@@ -1,44 +1,54 @@
-// 설정 › 알림: 이 기기에서 하루 알림 받기.
-// 브라우저 권한과 사용자의 켜기/끄기를 함께 봅니다. 권한이 없으면 켜도 알림이 오지 않습니다.
-import {readSettings, saveSettings} from '/settings.js';
+// 설정 › 알림: 이 기기에서 하루 알림 받기 (백그라운드 알림, /push.js).
+// 켜면 알림 권한을 묻고 이 기기를 서버에 등록합니다. 앱을 닫아 두어도 훈비스 답이 끝나면 알림이 와요.
+// 설정의 notifications 값은 첫 화면 요약(켜짐·꺼짐)에 쓰려고 같이 저장합니다.
+import {saveSettings} from '/settings.js';
 import {toast} from '/shell.js';
+import {disablePush, enablePush, pushState, sendTestPush} from '/push.js';
 
 const $ = id => document.getElementById(id);
-const supported = 'Notification' in window;
+const STATE_TEXT = {
+  unsupported: '이 브라우저는 백그라운드 알림을 지원하지 않아요',
+  'home-screen': '홈 화면에 추가한 하루 앱에서 켤 수 있어요',
+  denied: '기기 설정에서 알림이 차단돼 있어요',
+  on: '이 기기로 알림을 받고 있어요',
+  off: '앱을 닫아 두어도 이 기기로 알려 드려요',
+};
 
-function showNotificationState() {
-  const {notifications} = readSettings();
-  const permission = supported ? Notification.permission : 'unsupported';
-  $('notifications').checked = notifications && permission === 'granted';
-  $('notify-test').hidden = !$('notifications').checked;
-  $('notify-state').textContent = permission === 'unsupported'
-    ? '이 브라우저는 알림을 지원하지 않아요'
-    : permission === 'denied'
-      ? '브라우저 설정에서 알림이 차단돼 있어요'
-      : $('notifications').checked ? '알림을 받고 있어요' : '이 기기에서 하루 알림을 받아요';
+async function showState() {
+  const state = await pushState();
+  $('notifications').checked = state === 'on';
+  $('notifications').disabled = state === 'unsupported';
+  $('notify-test').hidden = state !== 'on';
+  $('notify-state').textContent = STATE_TEXT[state];
+  saveSettings({notifications: state === 'on'});
 }
 
 $('notifications').onchange = async () => {
-  if (!$('notifications').checked) {
-    saveSettings({notifications: false});
-    return showNotificationState();
-  }
-  if (!supported) {
-    toast('이 브라우저는 알림을 지원하지 않아요.');
-    return showNotificationState();
-  }
-  const permission = await Notification.requestPermission();
-  saveSettings({notifications: permission === 'granted'});
-  if (permission !== 'granted') toast('알림이 허용되지 않았어요.');
-  showNotificationState();
-};
-
-$('notify-test').onclick = () => {
+  const on = $('notifications').checked;
+  $('notifications').disabled = true;
   try {
-    new Notification('하루', {body: '알림이 잘 도착했어요.'});
-  } catch {
-    toast('이 환경에서는 테스트 알림을 보낼 수 없어요.');
+    if (on) {
+      await enablePush();
+      toast('알림을 켰어요.');
+    } else {
+      await disablePush();
+    }
+  } catch (error) {
+    toast(error.message);
   }
+  $('notifications').disabled = false;
+  showState();
 };
 
-showNotificationState();
+$('notify-test').onclick = async () => {
+  $('notify-test').disabled = true;
+  try {
+    await sendTestPush();
+    toast('시험 알림을 보냈어요. 잠시 뒤 도착해요.');
+  } catch (error) {
+    toast(error.message);
+  }
+  $('notify-test').disabled = false;
+};
+
+showState();

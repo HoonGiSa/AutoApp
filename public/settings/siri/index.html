@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>시리 단축어 · 설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings/settings.css">
+</head>
+<body>
+  <!-- 시리 단축어: "시리야, 훈비스" 하고 말하면 훈비스가 답을 읽어 줘요. 서버 쪽은 core/hunbis/siri.mjs. -->
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/settings/">설정</a>
+      <h1 class="large-title">시리 단축어</h1>
+    </header>
+
+    <div id="siri-off" class="card empty-card" hidden>
+      <strong>훈비스 권한이 필요해요</strong>
+      <p>관리자에게 훈비스를 켜 달라고 요청하세요.</p>
+    </div>
+
+    <div id="siri-on" hidden>
+      <p class="group-note lead-note">아이폰 ‘단축어’ 앱에 하루를 연결하면 “시리야, 훈비스” 한 번으로 훈비스와 말로 주고받을 수 있어요. 훈비스가 답을 읽어 준 뒤 다시 듣고, “그만”이나 “고마워”라고 하면 끝나요. 긴 일은 먼저 “준비 중”이라고 답하고, 다 되면 알림으로 알려 드려요.</p>
+
+      <h2 class="group-label">시리 토큰</h2>
+      <section id="tokens" class="card group"></section>
+      <button id="new-token" class="text-button block-button" type="button">새 토큰 만들기</button>
+
+      <section id="token-card" class="card token-card" hidden>
+        <strong>새 토큰</strong>
+        <p>아래 토큰을 복사해 단축어에 붙여 넣으세요. 이 화면을 나가면 다시 볼 수 없어요. 남에게 보여 주지 마세요.</p>
+        <code id="token-value" class="token-value"></code>
+        <button id="copy-token" class="pill-button" type="button">복사</button>
+      </section>
+
+      <h2 class="group-label">단축어 만드는 법</h2>
+      <ol class="card siri-steps">
+        <li>아이폰 <strong>단축어</strong> 앱에서 <strong>+</strong>를 눌러 새 단축어를 만들고, 이름을 <strong>훈비스</strong>로 정해요. (시리에게 부를 이름)</li>
+        <li><strong>반복</strong> 동작을 추가하고 횟수를 <strong>20회</strong>로 해요. 아래 동작은 모두 이 반복 <em>안에</em> 넣어요.</li>
+        <li><strong>텍스트 받아쓰기</strong> (듣기 중단: 일시 정지 후)</li>
+        <li><strong>URL 콘텐츠 가져오기</strong>
+          <ul>
+            <li>URL: <code id="ask-url" class="copyable"></code></li>
+            <li>방법: <strong>POST</strong></li>
+            <li>헤더: <code>Authorization</code> = <code>Bearer 토큰</code> (위에서 만든 토큰, Bearer 뒤에 한 칸 띄움)</li>
+            <li>본문 요청: <strong>JSON</strong>, 키 <code>text</code> (텍스트) = <strong>받아쓴 텍스트</strong></li>
+          </ul>
+        </li>
+        <li><strong>사전 값 가져오기</strong>: 키 <code>answer</code>, 사전은 <strong>URL 콘텐츠</strong></li>
+        <li><strong>텍스트 말하기</strong>: 위의 <strong>사전 값</strong> (‘말하기가 끝날 때까지 기다리기’ 켜 둠)</li>
+        <li><strong>사전 값 가져오기</strong>를 하나 더: 키 <code>next</code>, 사전은 다시 <strong>URL 콘텐츠</strong> (변수를 길게 눌러 고름)</li>
+        <li><strong>만약</strong>: 그 사전 값이 <code>stop</code>이면 → <strong>단축어 중단</strong></li>
+      </ol>
+      <p class="group-note">하루 서버는 집 네트워크(테일스케일) 안에 있어요. 아이폰에서 테일스케일이 켜져 있어야 시리가 하루에 닿아요. 한 번 부른 동안의 대화는 같은 대화로 이어지고(10분 안에 다시 불러도 이어짐), 훈비스 탭의 대화 목록에도 남아요. 시리 대화에서는 훈비스가 두세 문장으로 짧게 답해요. 아무 말도 안 하면 받아쓰기가 끝나면서 단축어도 멈춰요. 긴 답을 알림으로 받으려면 설정 › 알림을 켜 주세요.</p>
+    </div>
+  </main>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/siri/siri.js"></script>
+</body>
+</html>

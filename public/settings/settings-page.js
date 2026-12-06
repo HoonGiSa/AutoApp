@@ -16,6 +16,9 @@ window.addEventListener('pageshow', showValues);
 
 // 계정 줄: 로그인했으면 이름과 이메일, 로그인이 꺼져 있으면 '설정 전'
 loadMe().then(me => {
+  // 시리 단축어 줄: 훈비스를 쓸 수 있는 계정만 (관리자는 항상)
+  const local = me.enabled === false && ['127.0.0.1', 'localhost'].includes(location.hostname);
+  document.getElementById('siri-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('hunbis'));
   if (me.account) {
     document.getElementById('account-title').textContent = me.account.name;
     document.getElementById('account-sub').textContent = me.account.email;

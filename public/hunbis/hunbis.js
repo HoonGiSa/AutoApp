@@ -5,6 +5,7 @@
 // - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
 import {toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
+import {disablePush, enablePush, pushState} from '/push.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -244,7 +245,18 @@ function pollWhilePending() {
   }, POLL_MS);
 }
 
+// 서버에 이 화면이 보이는지 알려 둠: 안 보일 때(다른 앱·다른 탭·화면 꺼짐) 답이 끝나면 휴대폰 알림이 와요.
+// 화면이 사라지는 순간에도 보내지도록 sendBeacon (같은 사이트 요청이라 로그인 쿠키가 같이 감)
+function reportPresence() {
+  const body = new Blob([JSON.stringify({visible: document.visibilityState === 'visible'})], {type: 'application/json'});
+  if (!navigator.sendBeacon?.('/api/hunbis/presence', body)) {
+    fetch('/api/hunbis/presence', {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: true}).catch(() => {});
+  }
+}
+window.addEventListener('pagehide', () => navigator.sendBeacon?.('/api/hunbis/presence', new Blob(['{"visible":false}'], {type: 'application/json'})));
+
 document.addEventListener('visibilitychange', () => {
+  reportPresence();
   if (document.visibilityState !== 'visible' || state.streaming) return;
   refreshConversations();
   if (!state.conversationId) return;
@@ -780,7 +792,33 @@ fontRange.addEventListener('input', () => {
   try { localStorage.setItem(FONT_KEY, String(level)); } catch { /* 저장 못 해도 지금 화면엔 적용 */ }
   keepBottomIfNear();
 });
-document.getElementById('open-settings').addEventListener('click', () => { closePanel(); settingsSheet.showModal(); });
+document.getElementById('open-settings').addEventListener('click', () => { closePanel(); showReplyNotify(); settingsSheet.showModal(); });
+
+// 답 알림 (백그라운드 알림, /push.js): 앱을 닫거나 다른 화면에 있어도 답이 끝나면 이 기기로 알림. 설정 › 알림과 같은 스위치.
+const replyNotify = document.getElementById('reply-notify');
+const REPLY_NOTIFY_TEXT = {
+  unsupported: '이 브라우저는 지원하지 않아요',
+  'home-screen': '홈 화면에 추가한 하루 앱에서 켤 수 있어요',
+  denied: '기기 설정에서 알림이 차단돼 있어요',
+  on: '이 기기로 알려 드려요',
+  off: '앱을 닫아 두어도 알려 드려요',
+};
+async function showReplyNotify() {
+  const now = await pushState();
+  replyNotify.checked = now === 'on';
+  replyNotify.disabled = now === 'unsupported';
+  document.getElementById('reply-notify-state').textContent = REPLY_NOTIFY_TEXT[now];
+}
+replyNotify.addEventListener('change', async () => {
+  replyNotify.disabled = true;
+  try {
+    if (replyNotify.checked) { await enablePush(); toast('답 알림을 켰어요.'); } else await disablePush();
+  } catch (error) {
+    toast(error.message);
+  }
+  replyNotify.disabled = false;
+  showReplyNotify();
+});
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
 
 // ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────
@@ -815,6 +853,11 @@ function refreshConversations() {
 }
 
 function startConversation() {
+  const asked = new URLSearchParams(location.search).get('c');
+  if (asked) {
+    history.replaceState(null, '', location.pathname); // 새로 고침해도 다시 열리지 않게
+    if (state.conversations.some(c => c.id === asked)) return asked;
+  }
   let saved = null;
   try { saved = sessionStorage.getItem(CONV_KEY); } catch { /* 없음 */ }
   if (saved === 'new') return null;
@@ -981,6 +1024,7 @@ document.getElementById('conv-delete').addEventListener('click', async () => {
 try {
   await loadConversations();
   await openConversation(startConversation());
+  reportPresence();
 } catch (error) {
   statusLine.textContent = error.status === 403 ? '훈비스를 쓸 권한이 없어요. 관리자에게 문의하세요.' : error.message;
   form.hidden = true;

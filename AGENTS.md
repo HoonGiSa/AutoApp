@@ -27,13 +27,15 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/mcp.mjs        훈비스(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
+  hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
+  push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
   messenger-store.mjs   대화 목록·글·첨부 정보 SQL (chat_conversations·chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
-data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더)
+data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더), push-keys.json (알림 서버 키, 처음 쓸 때 생성)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
@@ -44,6 +46,8 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
   effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
   settings.js           설정 저장 (테마·분위기·고정 톤·효과·계절 기간·알림)
+  push.js               이 기기 백그라운드 알림 켜기·끄기·시험, 화면 열 때 서비스 워커 등록·구독 다시 알리기(shell.js가 부름)
+  sw.js                 서비스 워커: 푸시 받으면 알림 띄우기, 알림 누르면 그 주소 열기 (fetch 처리 없음 = 오프라인 저장 안 함)
   sync.js               계정별 서버 저장: syncedStorage(기기에 쓰고 서버로 보냄), 화면 열 때 서버 값 받기, 로그아웃 때 기기 값 지우기
   index.html            홈 화면 HTML (주소 / 라서 여기 있음)
   manifest.webmanifest  PWA 앱 정보 (홈 화면에 추가 → 전체 화면 앱처럼 열림)
@@ -52,8 +56,8 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  account/ display/ notifications/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
-                        화면: 테마·분위기·효과·계절 기간 / 알림 / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+  account/ display/ notifications/ siri/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(훈비스 권한 계정만, 토큰·만드는 법) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
 public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·훈비스·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
                         accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
@@ -61,7 +65,8 @@ public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실�
 public/welcome/         처음 로그인 후 한 번: 하루에서 쓸 이름 + 저장하는 정보 안내
 public/api.js           화면 공통 API 호출 (getJson·postJson, 401이면 로그인 화면으로)
 public/hunbis/          훈비스 탭(하루 메신저): 카카오톡식 말풍선 + GPT식 대화 여러 개, 사진·파일 첨부(큰 사진은 줄여서 올림), markdown.js(답 글 꾸미기, HTML 막음).
-                        왼쪽 위: 대화 목록 패널(왼쪽에서 밀려 나옴, 새 대화·날짜별 목록·⋯로 이름 바꾸기·지우기, 아래 대화방 설정(글자 크기, 이 기기에만 저장)).
+                        왼쪽 위: 대화 목록 패널(왼쪽에서 밀려 나옴, 새 대화·날짜별 목록·⋯로 이름 바꾸기·지우기, 아래 대화방 설정(글자 크기·답 알림, 이 기기에만)).
+                        화면이 보이는지 서버에 알림(presence, sendBeacon). /hunbis/?c=<대화> 로 열면 그 대화(알림을 눌렀을 때).
                         오른쪽 위: 돋보기(이 대화 검색, 이전 글까지 불러와 칠해 보여줌), 서랍(이 대화의 사진·파일·링크), 새 대화.
                         탭을 처음 열면 새 대화, 단 30분 안에 이어지던 대화·답하는 중인 대화가 있으면 그 대화 (다른 탭에 다녀오면 보던 대화, sessionStorage).
                         말풍선 길게 누르기(컴퓨터는 오른쪽 클릭) → 복사 시트(전체 복사, 시트 안 글은 골라서 복사). 손가락 화면에선 말풍선 기본 선택을 끔
@@ -154,6 +159,14 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   보관본은 `session.maintenance.resetArchiveRetention: "1d"`(훈비스 동기화가 유지)로 하루 뒤 게이트웨이가 지움(1분마다 확인, 기본값은 디스크 한도까지 보관).
   드리밍(오픈클로가 밤마다 대화를 정리해 쌓는 장기 기억: 작업 폴더 memory/·DREAMS.md, 비서 DB 기억 색인)은 사용자 결정으로 그대로 둠 → 지운 대화에서 나온 기억 조각은 남을 수 있음
   (지우는 `openclaw memory forget`은 게이트웨이를 멈춰야 돌아감). 답하는 중인 대화는 못 지움(409). 답은 계정 전체에서 한 번에 하나.
+  답 알림: 답이 끝났을 때 요청 연결이 끊겼거나(앱 닫음) 훈비스 화면이 안 보이면(presence, 10분 지나면 안 보는 것으로) notifyUser로 휴대폰 알림
+  (제목 '훈비스 · <대화 제목>', 본문은 마크다운을 걷어 낸 답 앞 120자, 누르면 그 대화). 알림을 켠 기기가 없으면 아무것도 안 함.
+- 시리 단축어: 단축어가 `POST /api/hunbis/ask {text}`(Authorization: Bearer 시리 토큰, scopes `siri`만 — MCP용 `hunbis` 토큰과 서로 못 씀, 쿠키 로그인 안 받음)
+  → {answer, next}. 시리 대화 모드: 단축어가 반복 안에서 받아쓰기 → 묻기 → 읽기를 되풀이하다 next가 `stop`이면 멈춤(정상 답은 `listen`,
+  끝내는 말만 하면 훈비스에게 묻지 않고 인사 후 `stop`, 오류·'준비 중'도 `stop`). 훈비스에게는 VOICE_HINT(두세 문장, 목록·링크·마크다운 없이)를 앞에 붙여 보내고
+  대화 기록엔 사용자 말만 저장. 45초 안에 안 끝나면 '준비 중'이라고 먼저 답하고 다 되면 알림. 10분 안에 다시 물으면 같은 시리 대화(source `siri`)에 이어짐.
+  실시간 음성(끼어들기·바로 대답)은 오픈클로가 음성 모델을 지원하게 되면 다시 검토(사용자 결정, 2026-12-06).
+  오류도 answer에 사람 말로 담음(단축어가 그대로 읽음). 토큰은 설정 › 시리 단축어에서 계정당 5개까지, 원문은 만들 때 한 번만. 아이폰에서 테일스케일이 켜져 있어야 닿음.
   첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
@@ -162,6 +175,13 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 답 속도(훈비스 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
+
+## 백그라운드 알림(웹 푸시) 규칙
+- 표준만 씀(외부 라이브러리 없음): 브라우저가 준 구독(endpoint·p256dh·auth)으로 내용을 RFC 8291(aes128gcm)로 암호화, VAPID(ES256 JWT, 12시간)로 서버 증명.
+  서버 키는 `data/push-keys.json`(위치는 `HARU_PUSH_KEYS_FILE`), 바꾸면 모든 기기가 다시 켜야 함. VAPID sub는 `HARU_PUSH_SUBJECT` 또는 https://<ALLOWED_HOSTS 첫 주소>.
+- 구독 주소는 브라우저 회사 푸시 서버만 받음(애플·구글 FCM·모질라·윈도우). 푸시 서버가 404·410이면 구독을 지움. 로그엔 호스트만(구독 주소 전체 안 남김). 계정당 기기 10개.
+- 아이폰: Safari '홈 화면에 추가'한 앱(iOS 16.4+)에서만, 권한 요청은 사용자가 누른 스위치 안에서, 받은 푸시마다 알림을 꼭 띄움(sw.js).
+- 다른 기능이 알림을 보내려면 `push.notifyUser(userId, {title, body, url, tag})` (같은 tag는 알림 하나로 바뀜).
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.

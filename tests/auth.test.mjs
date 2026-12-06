@@ -5,6 +5,7 @@ import {createAuth} from '../core/auth/routes.mjs';
 import {safeNext} from '../core/auth/session.mjs';
 import {openDb} from '../core/db.mjs';
 import {createMessengerStore} from '../core/messenger-store.mjs';
+import {createPushStore} from '../core/push-store.mjs';
 import {createSettingsStore} from '../core/settings-store.mjs';
 
 // 가짜 구글과 가짜 브라우저(쿠키 보관)로 로그인 흐름 전체를 시험합니다. 실제 구글에는 연결하지 않습니다.
@@ -28,8 +29,9 @@ function setup(env = ENV) {
   const changed = []; // 관리자가 바꾼 계정 (훈비스 자동 동기화 신호)
   const deleted = []; // 지운 계정 (첨부 폴더 삭제 신호)
   const messenger = createMessengerStore(db);
+  const pushes = createPushStore(db);
   const auth = createAuth({db, env, moduleIds: ['transit', 'weather'], post, onAccountChange: account => changed.push(account.id),
-    accountCleanup: [messenger.removeUser], onAccountDelete: account => deleted.push(account.id)});
+    accountCleanup: [messenger.removeUser, pushes.removeUser], onAccountDelete: account => deleted.push(account.id)});
   const app = createApp({modules, env, auth});
   return {db, auth, app, google, changed, deleted, messenger};
 }
@@ -284,6 +286,7 @@ test('an admin can delete a disabled account with its chats, saved data and logi
   createSettingsStore(env.db).set(partnerId, 'theme', '"dark"');
   env.messenger.addMessage({userId: partnerId, conversationId: env.messenger.createConversation({userId: partnerId}).id, role: 'user', text: '안녕'});
   env.messenger.addFile({userId: partnerId, name: 'a.txt', mime: 'text/plain', size: 1});
+  createPushStore(env.db).save({userId: partnerId, endpoint: 'https://web.push.apple.com/x', p256dh: 'p', auth: 'a'});
 
   assert.equal((await partner.post('/api/admin/account/delete', {id: ownerId})).status, 403, '관리자만');
   assert.equal((await owner.post('/api/admin/account/delete', {id: ownerId})).status, 400, '자기 계정은 못 지움');
@@ -297,7 +300,7 @@ test('an admin can delete a disabled account with its chats, saved data and logi
   assert.equal(env.changed.at(-1), partnerId, '지운 뒤 훈비스 동기화를 부름(오픈클로 비서 삭제)');
   assert.deepEqual(env.auth.store.deletedAccounts(), [{id: partnerId, name: PARTNER.name}]);
   const count = sql => env.db.prepare(sql).get(partnerId).n;
-  for (const table of ['chat_conversations', 'chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {
+  for (const table of ['push_subscriptions', 'chat_conversations', 'chat_messages', 'chat_files', 'user_settings', 'sessions', 'login_methods', 'user_features', 'device_tokens', 'audit_log']) {
     assert.equal(count(`SELECT count(*) n FROM ${table} WHERE user_id = ?`), 0, table);
   }
   assert.equal(env.db.prepare('SELECT count(*) n FROM invites WHERE email = ?').get(PARTNER.email).n, 0, '초대도 지워서 다시 초대해야 들어옴');

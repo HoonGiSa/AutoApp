@@ -11,6 +11,7 @@ import {openDb} from '../core/db.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
+import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
 
 // 하루 메신저(훈비스 탭): 권한, 첨부 올리기·보기, 보내기와 답 흘려보내기·저장, 오픈클로 실패 처리
 
@@ -24,29 +25,31 @@ const sse = events => new Response(new ReadableStream({
   },
 }), {status: 200, headers: {'Content-Type': 'text/event-stream'}});
 
-function setup(gateway) {
+function setup(gateway, {siriWaitMs = 1000} = {}) {
   const forgotten = [];
+  const notices = [];
   const db = openDb(':memory:');
   const dir = mkdtempSync(join(tmpdir(), 'haru-uploads-'));
   const calls = [];
   const fetchImpl = async (url, options) => { calls.push({url, options, body: JSON.parse(options.body)}); return gateway(); };
   const auth = createAuth({db, env: ENV, moduleIds: ['transit']});
-  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push({agentId, session})});
-  const app = createApp({modules: [], env: ENV, auth, routes: messenger.routes});
+  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push({agentId, session}), notify: async (userId, message) => { notices.push({userId, ...message}); }});
+  const siri = createSiriRoutes({db, messenger, waitMs: siriWaitMs});
+  const app = createApp({modules: [], env: ENV, auth, routes: [...messenger.routes, ...siri]});
   const store = createAccountStore(db);
   const owner = store.createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
   const kid = store.createAccount({email: 'kid@example.com', name: '아이', role: 'member', features: ['transit'], provider: 'google', subject: 'g1'});
   for (const a of [owner, kid]) db.prepare('UPDATE users SET welcomed_at = 1 WHERE id = ?').run(a.id);
   const cookie = account => `haru_session=${store.createSession(account.id)}`;
-  return {db, app, store, owner, kid, cookie, calls, messenger, dir, forgotten, done: () => rmSync(dir, {recursive: true, force: true})};
+  return {db, app, store, owner, kid, cookie, calls, messenger, dir, forgotten, notices, done: () => rmSync(dir, {recursive: true, force: true})};
 }
 
 // 앱에 요청을 보내고 응답(상태·헤더·본문)을 모읍니다.
-async function request(app, {method = 'GET', path, cookie, body, type = 'application/json'}) {
+async function request(app, {method = 'GET', path, cookie, body, type = 'application/json', bearer}) {
   const raw = body === undefined ? [] : [Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body))];
   const req = {
     url: path, method,
-    headers: {host: HOST, 'content-type': type, ...(cookie ? {cookie} : {})},
+    headers: {host: HOST, 'content-type': type, ...(cookie ? {cookie} : {}), ...(bearer ? {authorization: `Bearer ${bearer}`} : {})},
     async *[Symbol.asyncIterator]() { yield* raw; },
   };
   const chunks = [];
@@ -281,4 +284,110 @@ test('old single-chat messages move into one conversation that keeps the old ass
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ?').get(rows[0].id).n, 3);
   db.close();
   rmSync(dir, {recursive: true, force: true});
+});
+
+test('a finished reply notifies the phone only when the hunbis screen is not in front', async () => {
+  const t = setup(() => sse([
+    {type: 'response.output_text.delta', delta: '**내일**은 [맑아요](https://x.example).'},
+    {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text: '**내일**은 [맑아요](https://x.example).'}]}]}},
+    '[DONE]',
+  ]));
+  const cookie = t.cookie(t.owner);
+  const presence = visible => request(t.app, {method: 'POST', path: '/api/hunbis/presence', cookie, body: {visible}});
+
+  await presence(true);
+  const first = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '내일 날씨'}});
+  assert.equal(t.notices.length, 0, '화면을 보는 중이면 알림 없음');
+
+  await presence(false);
+  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '모레는?', conversation: first.lines[0].conversation.id}});
+  assert.equal(t.notices.length, 1);
+  const notice = t.notices[0];
+  assert.equal(notice.userId, t.owner.id);
+  assert.equal(notice.title, '훈비스 · 내일 날씨');
+  assert.equal(notice.body, '내일은 맑아요.', '마크다운 기호는 걷어 냄');
+  assert.equal(notice.url, '/hunbis/?c=' + first.lines[0].conversation.id);
+  assert.equal(notice.tag, 'hunbis-' + first.lines[0].conversation.id);
+  t.done();
+});
+
+const answerOnce = (text, gate = Promise.resolve()) => async () => { await gate; return sse([
+  {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text}]}]}}, '[DONE]',
+]); };
+
+test('siri asks with its own token and continues the recent siri conversation', async () => {
+  const t = setup(answerOnce('## 내일\n**맑아요**'));
+  const cookie = t.cookie(t.owner);
+  const made = await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie, body: {name: '내 아이폰'}});
+  assert.match(made.body.token, /^haru_/);
+  const listed = await request(t.app, {path: '/api/hunbis/siri/tokens', cookie});
+  assert.deepEqual(listed.body.tokens.map(x => x.name), ['내 아이폰']);
+  assert.equal(listed.body.tokens[0].token, undefined, '원문은 다시 안 보임');
+
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', body: {text: '날씨'}})).status, 401);
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', cookie, body: {text: '날씨'}})).status, 401, '쿠키 로그인은 안 받음');
+  const mcpToken = t.store.createDeviceToken(t.owner.id, {name: 'mcp', scopes: ['hunbis']}).token;
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: mcpToken, body: {text: '날씨'}})).status, 401, '훈비스 도구 토큰은 안 됨');
+
+  const first = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '내일 날씨 어때?'}});
+  assert.equal(first.status, 200);
+  assert.equal(first.body.answer, '내일 맑아요', '읽어 주기 좋게 마크다운 기호를 걷어 냄');
+  assert.equal(first.body.next, 'listen', '대화 모드: 다시 듣기');
+  const sentText = t.calls.at(-1).body.input[0].content[0].text;
+  assert.ok(sentText.startsWith(VOICE_HINT), '훈비스에게 음성용 짧은 답 안내');
+  assert.ok(sentText.endsWith('내일 날씨 어때?'));
+  const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + first.body.conversation, cookie})).body.messages;
+  assert.equal(saved[0].text, '내일 날씨 어때?', '대화 기록엔 사용자 말만');
+  const calls = t.calls.length;
+  const bye = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '고마워!'}});
+  assert.deepEqual(bye.body, {answer: BYE_ANSWER, next: 'stop'});
+  assert.equal(t.calls.length, calls, '끝내는 말은 훈비스에게 안 물음');
+  const again = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
+  assert.equal(again.body.conversation, first.body.conversation, '방금 대화에 이어서');
+  const list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
+  assert.deepEqual(list.map(c => [c.title, c.source]), [['내일 날씨 어때?', 'siri']]);
+  assert.equal(t.notices.length, 0, '시리가 답을 읽었으면 알림 없음');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: ' '}})).body.answer, '보낼 내용을 적어 주세요.');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', body: {text: 'x'}})).body.next, 'stop', '오류면 멈춤');
+
+  // 다른 사람 권한이 꺼지면 토큰도 못 씀
+  t.store.updateAccount(t.kid.id, {features: ['hunbis']}, {by: t.owner.id});
+  const kidToken = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.kid), body: {}})).body;
+  assert.equal(kidToken.name, '시리 단축어');
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/siri/revoke', cookie, body: {id: kidToken.id}})).status, 404, '남의 토큰은 못 끊음');
+  t.store.updateAccount(t.kid.id, {features: []}, {by: t.owner.id});
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: kidToken.token, body: {text: '안녕'}})).status, 403);
+
+  assert.deepEqual((await request(t.app, {method: 'POST', path: '/api/hunbis/siri/revoke', cookie, body: {id: made.body.id}})).body, {ok: true});
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '날씨'}})).status, 401, '끊은 토큰');
+  t.done();
+});
+
+test('a slow siri answer says it will notify, then notifies when done', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const t = setup(answerOnce('긴 답이에요', gate), {siriWaitMs: 20});
+  const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;
+  const reply = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: token, body: {text: '보고서 정리해 줘'}});
+  assert.equal(reply.body.answer, LATER_ANSWER);
+  assert.equal(reply.body.pending, true);
+  assert.equal(reply.body.next, 'stop');
+  assert.equal(t.notices.length, 0);
+  release();
+  for (let i = 0; i < 50 && !t.notices.length; i += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(t.notices.length, 1);
+  assert.equal(t.notices[0].body, '긴 답이에요');
+  assert.equal(t.notices[0].url, '/hunbis/?c=' + reply.body.conversation);
+  t.done();
+});
+
+test('plain text for notifications and siri drops markdown marks', async () => {
+  const {plainText} = await import('../core/hunbis/messenger.mjs');
+  assert.equal(plainText('광명은 **흐림** 8°C예요.\n\n- 비 소식 없음\n1. 미세먼지 보통\n\n[출처](https://x.example)\n```js\nx()\n```'), '광명은 흐림 8°C예요. 비 소식 없음 미세먼지 보통 출처 (코드)');
+  assert.equal(plainText('기온 -3°C'), '기온 -3°C', '글 중간의 빼기는 그대로');
+});
+
+test('only a bare closing phrase ends the siri conversation', () => {
+  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝']) assert.ok(isEndWord(text), text);
+  for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '']) assert.ok(!isEndWord(text), text);
 });

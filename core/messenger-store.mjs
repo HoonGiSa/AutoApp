@@ -10,7 +10,7 @@ export const TITLE_MAX = 40;
 
 const toFile = row => ({id: row.id, name: row.name, mime: row.mime, size: row.size});
 const toMessage = (row, files = []) => ({id: row.id, role: row.role, text: row.text, status: row.status, createdAt: row.created_at, files});
-const toConversation = row => ({id: row.id, title: row.title, session: row.session, createdAt: row.created_at, updatedAt: row.updated_at, pending: Boolean(row.pending)});
+const toConversation = row => ({id: row.id, title: row.title, session: row.session, source: row.source || 'app', createdAt: row.created_at, updatedAt: row.updated_at, pending: Boolean(row.pending)});
 
 // 대화 제목: 첫 줄 앞부분 (글이 없으면 첨부 이름)
 export function titleFrom(text, files = []) {
@@ -34,11 +34,18 @@ export function createMessengerStore(db) {
 
   const store = {
     // ── 대화 ──
-    createConversation({userId, title = '새 대화', now = Date.now()}) {
+    // source: app | siri (시리 단축어로 시작한 대화)
+    createConversation({userId, title = '새 대화', source = 'app', now = Date.now()}) {
       const id = newId();
       const session = `haru-c-${randomBytes(8).toString('hex')}`; // 오픈클로 대화 이름 (소문자만)
-      run('INSERT INTO chat_conversations (id, user_id, title, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', id, userId, title, session, now, now);
-      return toConversation({id, title, session, created_at: now, updated_at: now});
+      run('INSERT INTO chat_conversations (id, user_id, title, session, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, userId, title, session, source, now, now);
+      return toConversation({id, title, session, source, created_at: now, updated_at: now});
+    },
+
+    // 그 출처(source)로 시작한 대화 중 가장 최근에 글이 오간 것
+    latestConversation(userId, source) {
+      const row = one('SELECT * FROM chat_conversations WHERE user_id = ? AND source = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1', userId, source);
+      return row ? toConversation(row) : null;
     },
 
     getConversation(userId, id) {
