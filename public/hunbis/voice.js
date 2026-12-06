@@ -63,7 +63,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       const silentCheck = setTimeout(() => { if (!started && active) status.textContent = '소리가 나지 않아요 · 무음 모드·음량을 확인해 주세요'; }, 2500);
       // 끝 알림이 안 오는 기기가 있어서 글 길이만큼 지나면 넘어감
       const limit = setTimeout(done, 4000 + text.length * 300);
-      function done() { clearTimeout(limit); clearTimeout(silentCheck); resolve(); }
+      function done() { clearTimeout(limit); clearTimeout(silentCheck); micStale = true; resolve(); }
       utterance.onend = utterance.onerror = done;
       usePlaybackAudio();
       speechSynthesis.speak(utterance);
@@ -108,6 +108,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
         const limit = setTimeout(() => finish(true), 4000 + text.length * 300); // 끝 알림이 안 와도 넘어감
         function finish(played) {
           trace(`played:${played}`);
+          micStale = true;
           clearTimeout(limit);
           player.onended = player.onerror = null;
           skipPlaying = null;
@@ -163,12 +164,46 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   const NO_SPEECH_MS = 8000; // 이만큼 아무 말이 없으면 기다림 상태로
   const END_WAIT_MS = 1000; // 끝내라고 한 뒤 끝 알림을 기다리는 시간
   let finishListening = null; // 동그라미를 눌러 지금까지 들은 말로 보내기
-  // 아이폰·아이패드: 하루가 소리를 낸 뒤 '누르지 않고' 받아쓰기를 다시 켜면 마이크는 켜졌다고 하지만(audiostart) 소리가 하나도 안 들어옴
-  // (진단 기록으로 확인: 누르고 켜면 됨). 그래서 대답 뒤엔 동그라미를 눌러 다음 질문. 갤럭시 등은 저절로 다시 들음.
-  const tapToListen = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // 아이폰·아이패드: 하루가 소리를 낸 뒤 '처음' 켜는 받아쓰기는 마이크가 켜졌다고 하지만(audiostart) 소리가 하나도 안 들어옴.
+  // 누르든 저절로든 상관없고, 그다음 받아쓰기부터는 들림 (진단 기록으로 확인).
+  // → 소리를 낸 뒤엔 버리는 받아쓰기를 한 번 켰다 끄고(예열) 진짜로 들음. 갤럭시 등은 예열 없이.
+  const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let micStale = false; // 소리를 낸 뒤 아직 예열 안 함
+
+  function warmUpMic() {
+    return new Promise(resolve => {
+      const rec = new Recognition();
+      rec.lang = 'ko-KR';
+      let timer = null;
+      let over = false;
+      const done = () => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        try { rec.abort(); } catch { /* 이미 끝남 */ }
+        trace('warm:done');
+        setTimeout(resolve, 300);
+      };
+      rec.onaudiostart = () => { trace('warm:audio'); clearTimeout(timer); timer = setTimeout(done, 500); };
+      rec.onend = done;
+      timer = setTimeout(done, 2000);
+      try {
+        rec.start();
+        trace('warm');
+      } catch {
+        done();
+      }
+    });
+  }
 
   function listen() {
     if (!active) return;
+    if (isApple && micStale) {
+      micStale = false;
+      setPhase('listening');
+      warmUpMic().then(listen);
+      return;
+    }
     useRecordingAudio();
     trace(`listen:session=${navigator.audioSession?.type ?? 'none'}`);
     setPhase('listening');
@@ -246,7 +281,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     setPhase('speaking', answer);
     await speak(answer);
     if (!active) return;
-    if (!result.ok || tapToListen) {
+    if (!result.ok) {
       setPhase('paused', answer); // 답은 화면에 남겨 두고, 동그라미를 누르면 다음 질문
       return;
     }
