@@ -122,14 +122,15 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   }
 
   // 아이폰 Safari 16.4+: 재생과 녹음을 함께 쓰는 오디오로 지정 (소리를 낸 뒤에도 마이크가 들리도록). 없는 브라우저는 그냥 넘어감
-  // 단, 녹음 겸용 오디오는 소리가 통화 스피커(귀에 대는 쪽)로 작게 나와서, 말할 때는 재생 전용으로 바꿔 아래 스피커로 크게
+  // 단, 녹음 겸용 오디오는 소리가 통화 스피커(귀에 대는 쪽)로 작게 나옴. 재생 전용('playback')으로 바꾸면 크게 나오지만
+  // 그 뒤 마이크가 안 켜져서(17b187e), 말할 때는 브라우저에 맡김('auto': 마이크를 안 쓰는 동안은 아래 스피커)
   function setAudioMode(type) {
     try {
       if (navigator.audioSession) navigator.audioSession.type = type;
     } catch { /* 지원 안 함 */ }
   }
   const useRecordingAudio = () => setAudioMode('play-and-record');
-  const usePlaybackAudio = () => setAudioMode('playback');
+  const usePlaybackAudio = () => setAudioMode('auto');
 
   async function speak(text) {
     await sleep(300); // 받아쓰기가 마이크를 놓을 시간
@@ -149,6 +150,10 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   const NO_SPEECH_MS = 8000; // 이만큼 아무 말이 없으면 기다림 상태로
   const END_WAIT_MS = 1000; // 끝내라고 한 뒤 끝 알림을 기다리는 시간
   let finishListening = null; // 동그라미를 눌러 지금까지 들은 말로 보내기
+  // 마이크가 실제로 켜졌는지(onaudiostart): 대답 뒤 저절로 다시 들을 때 마이크가 안 켜지는 기기가 있어서,
+  // 켜지지 않으면 '듣고 있어요'로 멈춰 있지 않고 눌러 달라고 알림. 이 알림을 한 번이라도 받은 브라우저에서만 검사함
+  const MIC_WAIT_MS = 2500;
+  let micEventSeen = false;
 
   function listen() {
     if (!active) return;
@@ -158,6 +163,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     let failed = '';
     let done = false;
     let quietTimer = null;
+    let micOn = false;
+    let micDead = false;
     const rec = new Recognition();
     recognition = rec;
 
@@ -166,6 +173,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       done = true;
       clearTimeout(quietTimer);
       clearTimeout(noSpeechTimer);
+      clearTimeout(micTimer);
       finishListening = null;
       try { rec.abort(); } catch { /* 이미 끝남 */ }
       if (recognition === rec) recognition = null;
@@ -176,6 +184,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
       }
       const text = heard.trim();
       if (text) handle(text);
+      else if (micDead) setPhase('paused', '마이크가 켜지지 않았어요 · 동그라미를 누르고 말씀해 주세요');
       else setPhase('paused'); // 아무 말이 없으면 기다림 (누르면 다시 들음)
     };
     const endSoon = () => {
@@ -184,6 +193,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     };
     finishListening = endSoon;
     const noSpeechTimer = setTimeout(() => { if (!heard.trim()) finish(); }, NO_SPEECH_MS);
+    const micTimer = micEventSeen ? setTimeout(() => { if (!micOn && !heard) { micDead = true; finish(); } }, MIC_WAIT_MS) : null;
+    rec.onaudiostart = () => { micOn = true; micEventSeen = true; };
 
     rec.lang = 'ko-KR';
     rec.interimResults = true;
