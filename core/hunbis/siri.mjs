@@ -85,7 +85,8 @@ export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_W
   const routes = [
     {method: 'POST', path: '/api/hunbis/ask', access: 'public', handle: ask},
 
-    {method: 'POST', path: '/api/hunbis/siri/wake', access: 'public', handle: ({req}) => {
+    // 본문을 읽지 않음(rawBody): 단축어에서 본문 없이 보내면 Content-Type도 없어서 JSON 검사를 건너뜀. 시리 토큰으로만 동작.
+    {method: 'POST', path: '/api/hunbis/siri/wake', access: 'public', rawBody: true, handle: ({req}) => {
       const account = who(req);
       if (!account) return fail(401, '하루 시리 토큰이 맞지 않아요.');
       if (!canUse(account, HUNBIS)) return fail(403, '이 계정은 하루를 쓸 수 없어요.');
