@@ -400,6 +400,9 @@ button.row-plain:active { background: var(--fill); }
 /* 역할 '관리자' 표기 (관리자 목록·계정 정보) */
 .role-admin { color: var(--accent); font-weight: 700; }
 
+/* 편집 모드에서 살짝 흔들림 (홈 위젯·기능 카드) */
+@keyframes jiggle { from { transform: rotate(-.35deg); } to { transform: rotate(.35deg); } }
+
 /* 하위 화면 머리: 제목 위 '‹ 설정' 뒤로 (shell.js가 눌림·오른쪽으로 밀기를 처리)
    화살표는 글자가 아니라 선으로 그려 글자 높이 가운데에 맞춥니다. */
 .back-link {

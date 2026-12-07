@@ -59,7 +59,7 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512)
   fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
-public/apps/            기능 선택 화면 + apps.css
+public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
   account/ display/ notifications/ siri/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
                         화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
@@ -140,7 +140,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 세션: 쿠키 `haru_session`(HttpOnly·SameSite=Lax·HTTPS면 Secure), DB에는 SHA-256 해시만, 마지막 사용 후 90일.
 - 로컬에서 실제 구글 로그인은 `http://localhost:4317`로 접속해야 합니다 (구글 콘솔에 등록된 주소. 127.0.0.1은 안 됨).
 
-## 계정별 저장 (설정·위젯·저장한 길·날씨 지역)
+## 계정별 저장 (설정·위젯·저장한 길·날씨 지역·기능 순서)
 - 화면은 기기의 localStorage에서 바로 읽고, 바꿀 때는 `/sync.js`의 `syncedStorage`로 씁니다 → 기기에 저장 + 서버(`/api/account/data`)로 보냄.
 - 화면을 열 때·앱으로 돌아올 때 서버 값을 받아, 다른 기기에서 바뀐 값이 있으면 기기에 넣고 화면을 한 번 새로 엽니다. 아직 못 보낸 이 기기 변경은 덮지 않습니다.
 - 이 기기에 다른 계정 값이 남아 있으면 지우고 받습니다. 로그인 전에 쓰던 값은 처음 로그인한 계정으로 옮깁니다. 로그아웃하면 기기 값을 지웁니다.

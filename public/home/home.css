@@ -45,7 +45,6 @@
 .widget.editing .widget-head .icon-button { display: none; }
 .widget.editing .widget-body { pointer-events: none; }
 .widget.dragging { z-index: 5; animation: none; transform: scale(1.03); box-shadow: var(--shadow-lift); }
-@keyframes jiggle { from { transform: rotate(-.35deg); } to { transform: rotate(.35deg); } }
 .remove-badge {
   position: absolute;
   top: -8px;

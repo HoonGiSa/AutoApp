@@ -10,6 +10,7 @@ export const USER_DATA_KEYS = [
   'haru-home-widgets-v1', // 홈 위젯 배치 (public/home/layout.js)
   'commute-pilot-trips-v2', // 대중교통 저장한 길 (public/transit/storage.js)
   'haru-weather-places-v1', // 날씨 지역 목록 (public/weather/my-places.js)
+  'haru-apps-order-v1', // 기능 탭 기능 순서 (public/apps/order.js)
 ];
 export const USER_DATA_MAX = 60 * 1024; // 값 하나 최대 크기 (글자 수). 화면이 keepalive로 보낼 수 있는 64KB 안쪽
 

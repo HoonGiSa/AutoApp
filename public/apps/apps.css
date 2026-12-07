@@ -27,6 +27,17 @@
 .module-card strong { font-size: 17px; }
 .module-card p { margin: 0; font-size: 13px; color: var(--text-2); }
 
+/* 제목 아래 한 줄: 왼쪽 안내, 오른쪽 편집·완료 (오른쪽 위는 하루 로고 자리라 제목 줄에 두지 않음) */
+.apps-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 4px 10px; }
+.apps-tools[hidden] { display: none; }
+.apps-tools span { color: var(--text-3); font-size: 13px; }
+.module-card { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+
+/* 편집: 흔들리고, 누른 카드를 끌어서 옮김 (끄는 동안 화면이 스크롤되지 않게) */
+.module-grid.editing .module-card { touch-action: none; cursor: grab; animation: jiggle .32s ease-in-out infinite alternate; }
+.module-grid.editing .module-card:nth-child(even) { animation-delay: -.16s; }
+.module-grid.editing .module-card.dragging { z-index: 5; animation: none; transform: scale(1.05); box-shadow: var(--shadow-lift); }
+
 @media (min-width: 720px) {
   .module-grid { grid-template-columns: repeat(3, 1fr); }
 }
