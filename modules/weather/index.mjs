@@ -2,6 +2,7 @@ import {ApiError} from '../../core/errors.mjs';
 import {requireEnv} from '../../core/env.mjs';
 import {findPlace, searchPlaces} from '../../core/places.mjs';
 import {createAirService} from './air.mjs';
+import {createPastService, nearestStation} from './past.mjs';
 import {ForecastError, itemsOf, minMaxBase, ncstBase, nextHourKey, summarize, todayKst, ultraFcstBase, villageBase} from './forecast.mjs';
 import {inKorea, toGrid} from './grid.mjs';
 import {LAND_CAPITAL, midBase, nearestCity, parseMid, previousRelease} from './mid.mjs';
@@ -17,6 +18,7 @@ import {weatherTools} from './tools.mjs';
 //   선택  기상청_중기예보 조회서비스                       (4~10일 뒤)
 //   선택  한국환경공단_에어코리아_대기오염정보 + 측정소정보 (미세먼지)
 //   선택  기상청_생활기상지수 조회서비스                   (자외선, 지역 코드는 카카오 KAKAO_REST_API_KEY로 찾음)
+//   선택  기상청_지상(종관, ASOS) 일자료 조회서비스         (지난 날씨, 하루 도구 weather_past만 씀 — 날씨 화면엔 안 보임)
 // 선택 서비스가 승인 전이면 그 칸만 안내 문구를 보여주고 나머지는 그대로 동작합니다.
 
 const BASE_URL = 'https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/';
@@ -31,6 +33,7 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
   const midCache = new Map();
   const air = createAirService({fetchJson, now});
   const uv = createUvService({fetchJson, now});
+  const pastService = createPastService({fetchJson, now});
 
   function decodeKey(key) {
     try {
@@ -232,7 +235,13 @@ export function createWeatherModule({env = process.env, fetchJson, now = () => D
       {type: 'today', name: '오늘 날씨', description: '지역 또는 현재 위치의 지금 날씨와 최저·최고'},
     ],
     // 하루(AI 비서) 도구: modules/weather/tools.mjs
-    tools: weatherTools({findPlace: query => findPlace(query, {env, fetchJson}), current}),
+    tools: weatherTools({
+      findPlace: query => findPlace(query, {env, fetchJson}), current, now,
+      past: async ({lat, lon, from, to}) => {
+        const station = nearestStation(lat, lon);
+        return {station: `${station.name} 관측소 (약 ${station.km}km)`, days: await pastService.days(serviceKey(), station.id, from, to)};
+      },
+    }),
     routes: [
       {method: 'GET', path: 'status', handle: status},
       {method: 'GET', path: 'regions', handle: regions},
