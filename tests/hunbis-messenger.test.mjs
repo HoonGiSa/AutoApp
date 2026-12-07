@@ -455,3 +455,36 @@ test('prefetched app data goes between the voice hint and the question, but is n
   assert.ok(saved.every(m => !m.text.includes('하루 앱 자료')), '기록엔 앱 자료가 안 남음');
   t.done();
 });
+
+test('wake warms the assistant in its own session, but skips one that was just used', async () => {
+  const t = setup(answerOnce('네'));
+  const cookie = t.cookie(t.owner);
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/wake', cookie: t.cookie(t.kid)})).status, 403, '하루 꺼진 계정');
+
+  const woke = await request(t.app, {method: 'POST', path: '/api/hunbis/wake', cookie});
+  assert.deepEqual(woke.body, {woke: true});
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].body.user, 'haru-wake', '대화와 섞이지 않는 깨우기 전용 세션');
+  assert.equal(t.calls[0].body.model, `openclaw/${agentIdFor(t.owner.id)}`);
+  assert.ok(t.calls[0].options.signal, '모델에 가기 전에 끊을 수 있게');
+  assert.deepEqual((await request(t.app, {method: 'POST', path: '/api/hunbis/wake', cookie})).body, {woke: false}, '방금 깨움');
+  assert.equal(t.calls.length, 1);
+
+  // 시리 단축어: 시리 토큰으로 (쿠키는 안 받음). 방금 대화한 비서는 아직 깨어 있으니 건너뜀
+  const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie, body: {}})).body.token;
+  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/siri/wake', cookie})).status, 401);
+  await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: token, body: {text: '안녕'}});
+  const calls = t.calls.length;
+  const siri = await request(t.app, {method: 'POST', path: '/api/hunbis/siri/wake', bearer: token});
+  assert.deepEqual(siri.body, {ok: true, woke: false});
+  assert.equal(t.calls.length, calls);
+  t.done();
+});
+
+test('siri wake reaches a resting assistant', async () => {
+  const t = setup(answerOnce('네'));
+  const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;
+  assert.deepEqual((await request(t.app, {method: 'POST', path: '/api/hunbis/siri/wake', bearer: token})).body, {ok: true, woke: true});
+  assert.equal(t.calls.at(-1).body.user, 'haru-wake');
+  t.done();
+});

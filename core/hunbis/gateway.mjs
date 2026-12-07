@@ -66,6 +66,32 @@ const finalText = response => (response?.output || [])
   .map(item => (item.content || []).map(part => part.text || '').join(''))
   .join('\n\n');
 
+// 미리 깨우기: 오픈클로는 몇 분 쉬면 내부 준비(작업 스레드·DB 연결)를 정리해서, 쉰 뒤 첫 질문은 모델에 보내기까지 약 3초 더 걸립니다.
+// 사용자가 말하거나 글을 쓰기 시작할 때 이 요청을 보내 준비를 미리 시키고, 모델에 보내기 전에(WAKE_HOLD_MS) 끊습니다.
+// 끊은 요청은 모델을 부르지 않아 ChatGPT 사용량이 없고 대화 기록도 남지 않습니다(세션 이름만 WAKE_SESSION 하나).
+// 이미 깨어 있으면 준비가 금방 끝나 모델 호출까지 갈 수 있으므로, 부르는 쪽이 최근에 쓴 비서는 깨우지 않습니다.
+export const WAKE_SESSION = 'haru-wake';
+export const WAKE_HOLD_MS = 1500;
+
+export function wakeHunbis({settings, agentId, fetchImpl = fetch, holdMs = WAKE_HOLD_MS}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), holdMs);
+  return fetchImpl(`${settings.url}/v1/responses`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Authorization: `Bearer ${settings.token()}`},
+    body: JSON.stringify({
+      model: `openclaw/${agentId}`,
+      user: WAKE_SESSION,
+      stream: true,
+      input: [{type: 'message', role: 'user', content: '준비 확인이에요. 답하지 않아도 돼요.'}],
+    }),
+    signal: controller.signal,
+  })
+    .then(async response => { for await (const _ of response.body || []) { /* 끊길 때까지 버림 */ } })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
+}
+
 // 하루에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
 export async function askHunbis({settings, agentId, session = SESSION_USER, content, onDelta = () => {}, fetchImpl = fetch}) {
   let response;

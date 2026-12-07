@@ -14,7 +14,8 @@ const PHASE_TEXT = {
 };
 
 // ask(text) → {ok, text, error, end}: 하루에게 보내고 답을 끝까지 받음 (hunbis.js의 sendMessage)
-export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
+// wake(): 미리 깨우기 (시트를 열 때, 사용자가 말하는 동안 하루가 준비)
+export function createVoice({sheet, orb, status, said, endButton, ask, toast, wake = () => {}}) {
   let active = false;
   let recognition = null;
   let phase = 'paused';
@@ -322,6 +323,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   function open() {
     if (active) return;
     active = true;
+    wake();
     sheet.showModal();
     setPhase('paused');
   }

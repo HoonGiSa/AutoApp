@@ -6,7 +6,7 @@ import {createAccountStore} from '../account-store.mjs';
 import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
-import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
+import {askHunbis, gatewaySettings, GatewayError, wakeHunbis} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
 import {plainText, splitEndMark, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
 
@@ -25,6 +25,7 @@ export {plainText};
 //   POST /api/hunbis/send {conversation, text, files, voice} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분, voice면 짧은 음성용 답).
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 //   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
+//   POST /api/hunbis/wake                 미리 깨우기: 글을 쓰기 시작하거나 음성 대화를 열 때 (쉰 뒤 첫 답이 3초쯤 빨라짐, gateway.mjs wakeHunbis)
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -41,6 +42,7 @@ const UNSENT_MAX = 20; // 올리고 아직 안 보낸 파일 최대 개수
 const ORPHAN_MS = 24 * 60 * 60 * 1000;
 const PRESENCE_MS = 10 * 60 * 1000; // 화면이 보인다는 알림이 이보다 오래되면 안 보는 것으로 봄
 const NOTICE_MAX = 120; // 알림에 보일 답 앞부분 길이
+export const WAKE_SKIP_MS = 3 * 60 * 1000; // 이 안에 쓴 비서는 아직 깨어 있으니 미리 깨우기를 건너뜀
 
 // 알림용 글: 마크다운 기호를 걷어 낸 한 줄
 const isImage = mime => IMAGE_TYPES.includes(mime);
@@ -124,6 +126,16 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return Boolean(seen?.visible && now() - seen.at < PRESENCE_MS);
   };
 
+  // 미리 깨우기: 비서마다 마지막으로 쓴 시각 (답하는 중이면 Infinity). 깨어 있는 비서를 깨우면 모델 호출까지 갈 수 있어서 건너뜀.
+  const lastUsed = new Map();
+  function wake(account) {
+    const agentId = agentIdFor(account.id);
+    if (now() - (lastUsed.get(agentId) ?? -Infinity) < WAKE_SKIP_MS) return false;
+    lastUsed.set(agentId, now());
+    wakeHunbis({settings, agentId, fetchImpl});
+    return true;
+  }
+
   // 보내기 전 검사 → {text, files} (send와 시리가 같이 씀)
   function checkSend(account, body) {
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -149,12 +161,14 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     accounts.audit({userId: account.id, via: source === 'siri' ? 'siri' : 'messenger', action: 'chat', detail: {files: files.length}});
     const run = async (onDelta = () => {}) => {
       let partial = '';
+      const agentId = agentIdFor(account.id);
+      lastUsed.set(agentId, Infinity);
       try {
         // 미리 챙기기: 질문과 관련된 하루 기능 자료를 먼저 받아 질문 앞에 붙임 (화면엔 글이 먼저 뜨고 '생각 중'인 동안 진행, 실패해도 그냥 보냄)
         const extra = prefetch && text ? await prefetch.gather(account, text).catch(() => '') : '';
         if (extra) content[0] = {...content[0], text: [hint, extra, text].filter(Boolean).join('\n\n')}; // 안내 → 앱 자료 → 질문
         const answer = await askHunbis({
-          settings, agentId: agentIdFor(account.id), session: conversation.session, content, fetchImpl,
+          settings, agentId, session: conversation.session, content, fetchImpl,
           onDelta: piece => { partial += piece; onDelta(piece); },
         });
         // 음성 대화: 하루가 '대화를 마치려는 말'이라고 판단해 [대화 끝]을 붙였으면 떼고 end로 알림
@@ -165,6 +179,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
         const message = error instanceof GatewayError ? error.message : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
         return {ok: false, error: message, reply: store.getMessage(account.id, reply.id)};
+      } finally {
+        lastUsed.set(agentId, now());
       }
     };
     return {conversation: store.getConversation(account.id, conversation.id), user: store.getMessage(account.id, userMessage.id), reply, run};
@@ -266,6 +282,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       return {ok: true};
     }},
 
+    {method: 'POST', path: '/api/hunbis/wake', access, handle: ({account}) => ({woke: wake(account)})},
+
     {method: 'POST', path: '/api/hunbis/send', access, ownResponse: true, handle: async ({body, res, account}) => {
       const {text, files} = checkSend(account, body);
       const existing = body?.conversation ? conversationOf(account, body.conversation) : null;
@@ -297,5 +315,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake};
 }

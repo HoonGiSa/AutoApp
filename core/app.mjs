@@ -161,6 +161,7 @@ async function readJsonBody(req) {
     chunks.push(Buffer.from(chunk));
   }
   const raw = Buffer.concat(chunks).toString();
+  if (!raw.trim()) return {}; // 본문 없는 POST (시리 단축어의 미리 깨우기 등)
   try {
     return JSON.parse(raw);
   } catch {

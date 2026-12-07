@@ -71,6 +71,9 @@ $('copy-token').onclick = () => copy($('token-value').textContent, '토큰을 �
 const askUrl = `${location.origin}/api/hunbis/ask`;
 $('ask-url').textContent = askUrl;
 $('ask-url').onclick = () => copy(askUrl, '주소를 복사했어요.');
+const wakeUrl = `${location.origin}/api/hunbis/siri/wake`;
+$('wake-url').textContent = wakeUrl;
+$('wake-url').onclick = () => copy(wakeUrl, '주소를 복사했어요.');
 
 loadMe().then(me => {
   const local = me.enabled === false && ['127.0.0.1', 'localhost'].includes(location.hostname);

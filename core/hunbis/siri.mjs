@@ -13,7 +13,9 @@ import {plainText} from './messenger.mjs';
 //        인증: Authorization: Bearer haru_... (시리 전용 토큰, scopes ['siri']). 쿠키 로그인은 받지 않음.
 //        답이 SIRI_WAIT_MS 안에 끝나지 않으면 '준비 중'이라고 먼저 돌려주고, 다 되면 휴대폰 알림으로 알려 줍니다.
 //        시리로 이어서 물으면(SIRI_CONTINUE_MS 안) 같은 대화에 이어집니다. 대화는 앱의 대화 목록에도 보여요.
-//   GET  /api/hunbis/siri/tokens         내 시리 토큰 목록 (원문 없이)
+//   POST /api/hunbis/siri/wake            미리 깨우기 (같은 시리 토큰). 단축어 맨 앞, 받아쓰기 전에 부르면 사용자가 말하는 동안
+//        오픈클로가 준비를 마쳐 쉰 뒤 첫 답이 3초쯤 빨라짐. 바로 {ok} (기다릴 것 없음)
+//   GET  /api/hunbis/siri/tokens        내 시리 토큰 목록 (원문 없이)
 //   POST /api/hunbis/siri/token {name}   토큰 만들기 → {token} (원문은 이때 한 번만)
 //   POST /api/hunbis/siri/revoke {id}    토큰 끊기
 
@@ -82,6 +84,13 @@ export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_W
 
   const routes = [
     {method: 'POST', path: '/api/hunbis/ask', access: 'public', handle: ask},
+
+    {method: 'POST', path: '/api/hunbis/siri/wake', access: 'public', handle: ({req}) => {
+      const account = who(req);
+      if (!account) return fail(401, '하루 시리 토큰이 맞지 않아요.');
+      if (!canUse(account, HUNBIS)) return fail(403, '이 계정은 하루를 쓸 수 없어요.');
+      return {ok: true, woke: messenger.wake(account)};
+    }},
 
     {method: 'GET', path: '/api/hunbis/siri/tokens', access, handle: ({account}) => ({
       tokens: siriTokens(account.id).map(({id, name, prefix, createdAt, lastUsedAt}) => ({id, name, prefix, createdAt, lastUsedAt})),

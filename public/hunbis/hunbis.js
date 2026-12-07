@@ -431,6 +431,16 @@ async function sendMessage({text, files = [], voice = false}) {
   return {sent: true, ...result};
 }
 
+// ── 미리 깨우기: 글을 쓰기 시작하거나 음성 대화를 열면, 그동안 오픈클로가 준비하도록 (쉰 뒤 첫 답이 3초쯤 빨라짐) ──
+// 서버가 최근에 쓴 비서는 건너뛰지만, 요청 자체도 아끼도록 1분에 한 번만.
+let wokeAt = 0;
+function wakeHunbis() {
+  if (Date.now() - wokeAt < 60_000) return;
+  wokeAt = Date.now();
+  fetch('/api/hunbis/wake', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).catch(() => {});
+}
+input.addEventListener('focus', wakeHunbis);
+
 // ── 음성 대화 (voice.js) ─────────────────────────
 const voice = createVoice({
   sheet: document.getElementById('voice-sheet'),
@@ -439,6 +449,7 @@ const voice = createVoice({
   said: document.getElementById('voice-said'),
   endButton: document.getElementById('voice-end'),
   ask: text => sendMessage({text, voice: true}),
+  wake: wakeHunbis,
   toast,
 });
 voiceButton.addEventListener('click', () => {
