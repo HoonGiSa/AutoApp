@@ -18,8 +18,10 @@ const nextStationName = v => stationName(normalize(String(v || '').split(/\s*-\s
 
 const SUBWAY = 1;
 const SEOUL_CITY_CODE = 1000;
-const SEOUL_BUS_PROVIDER = 10;
-const GYEONGGI_BUS_PROVIDER = 2;
+// ODsay 버스 데이터 제공 기관(BIS 코드, ODsay 레퍼런스 '코드정의'): 4 서울, 10 서울마을버스, 2 경기도, 9 경기마을버스.
+// 마을버스도 같은 서울·경기 도착정보 API에 있습니다. (2026-12-07 전엔 서울을 10만 봐서 일반 서울 버스가 '연결 안 함'으로 나왔음)
+const SEOUL_BUS_PROVIDERS = [4, 10];
+const GYEONGGI_BUS_PROVIDERS = [2, 9];
 const CACHE_MS = 30000;
 const CACHE_LIMIT = 300;
 const STALE_MS = 120000;
@@ -43,7 +45,7 @@ export function arrivalTargets(segment) {
     const providerCode = Number(lane.busProviderCode);
     return {
       ...common,
-      provider: providerCode === SEOUL_BUS_PROVIDER ? 'seoulBus' : providerCode === GYEONGGI_BUS_PROVIDER ? 'gyeonggiBus' : 'unsupported',
+      provider: SEOUL_BUS_PROVIDERS.includes(providerCode) ? 'seoulBus' : GYEONGGI_BUS_PROVIDERS.includes(providerCode) ? 'gyeonggiBus' : 'unsupported',
       routeId: String(lane.busLocalBlID || ''),
       stationId: String(segment.startLocalStationID || ''),
       arsId: String(segment.startArsID || '').replace(/-/g, ''),

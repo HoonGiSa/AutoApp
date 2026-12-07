@@ -35,6 +35,9 @@ test('missing keys do not call APIs; repeated requests are coalesced and expire'
 test('provider selection follows bus data provider, not station city; API errors are sanitized',async()=>{
  const [t]=arrivalTargets({trafficType:2,startStationCityCode:1000,startLocalStationID:'117000315',lane:[{busNo:'21',busProviderCode:2,busLocalBlID:'213000002'}]});
  assert.equal(t.provider,'gyeonggiBus');assert.equal(t.stationId,'117000315');
+ // ODsay BIS 코드: 4 서울, 10 서울마을, 2 경기, 9 경기마을, 그 밖(6 인천 등)은 아직 연결 안 함
+ const provider=code=>arrivalTargets({trafficType:2,startLocalStationID:'1',startArsID:'38-112',lane:[{busNo:'1',busProviderCode:code,busLocalBlID:'1'}]})[0].provider;
+ assert.deepEqual([4,10,2,9,6].map(provider),['seoulBus','seoulBus','gyeonggiBus','gyeonggiBus','unsupported']);
  const service=createArrivalService({env:{GYEONGGI_BUS_API_KEY:'secret'},fetchJson:async()=>{throw new Error('secret-bearing URL');}});
  const result=await service.get(t);assert.equal(result.status,'error');assert.ok(!JSON.stringify(result).includes('secret'));
 });
