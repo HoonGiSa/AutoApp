@@ -48,9 +48,14 @@ if ((Test-Path $Log) -and (Get-Item $Log).Length -gt $MaxLogBytes) {
 }
 Start-ScheduledTask -TaskName $Task
 
-# 4. 응답 확인 (최대 15초)
+# 4. 응답 확인 (최대 15초). 작업 스케줄러가 시작 요청을 무시할 때가 있어(2026-12-07),
+#    5초마다 서버 프로세스가 없으면 시작을 다시 요청합니다.
 for ($i = 0; $i -lt 15; $i++) {
   Start-Sleep 1
+  if ($i % 5 -eq 4 -and -not (Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*server.mjs*' })) {
+    Write-Host '서버가 아직 안 켜져 다시 시작을 요청합니다.'
+    Start-ScheduledTask -TaskName $Task
+  }
   try {
     $status = Invoke-RestMethod -Uri 'http://127.0.0.1:4317/api/status' -TimeoutSec 2
     Write-Host "서버 정상 ($after)"
