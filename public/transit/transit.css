@@ -148,7 +148,27 @@
   font-size: 12px;
   font-weight: 800;
 }
+.best.pinned { background: var(--butter-soft); color: var(--butter-ink); }
 .route-card.open .chevron { transform: rotate(90deg); }
+
+/* 경로 즐겨찾기 별: 카드 오른쪽 위 (펼침 표시 ›는 그 왼쪽으로 비켜남) */
+.route-card:has(.pin-route) { position: relative; }
+.route-card:has(.pin-route) .route-top { padding-right: 36px; }
+.pin-route {
+  position: absolute;
+  top: 13px;
+  right: 6px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  font-size: 22px;
+  line-height: 1;
+}
+.pin-route:active { background: var(--card-pressed); }
+.pin-route.on { color: var(--butter-ink); }
 .route-meta { margin-top: 2px; font-size: 13px; color: var(--text-2); }
 
 /* 구간 막대: 구간 시간에 비례한 길이로 도보·버스·지하철을 노선 색으로 보여줍니다. */

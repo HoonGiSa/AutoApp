@@ -1,5 +1,6 @@
 // 저장한 이동(출발지·도착지)을 보관합니다. 기기에 두고, 로그인했으면 계정별 서버에도 저장합니다 (화면이 /sync.js의 syncedStorage를 넘김).
-// 경로나 도착정보 결과는 금방 낡으므로 저장하지 않습니다.
+// 경로나 도착정보 결과는 금방 낡으므로 저장하지 않습니다. 즐겨찾기한 경로는 알아보는 열쇠(route-pins.js)만 pinnedRoutes에 둡니다.
+import {MAX_PINS, pinsOf, validPinKey} from './route-pins.js';
 
 // 기존 사용자의 저장 목록을 잃지 않도록 키 이름은 바꾸지 않습니다.
 const KEY = 'commute-pilot-trips-v2';
@@ -79,10 +80,30 @@ export function createTripRepository(storage) {
         destination: input.destination,
         updatedAt: new Date().toISOString(),
       };
+      // 이름만 바꿀 때 즐겨찾기한 경로를 잃지 않습니다.
+      const pins = index >= 0 ? pinsOf(items[index]) : [];
+      if (pins.length) item.pinnedRoutes = pins;
       if (index >= 0) items[index] = item;
       else items.push(item);
       storage.setItem(KEY, JSON.stringify(items));
       return item;
+    },
+
+    // 경로 즐겨찾기 켜기·끄기. 바뀐 즐겨찾기 목록을 돌려줍니다.
+    async setPinned(id, key, pinned) {
+      if (!validPinKey(key)) throw new Error('즐겨찾기할 경로를 알아보지 못했어요.');
+      const items = read();
+      const trip = items.find(t => t.id === id);
+      if (!trip) throw new Error('저장한 길이 다른 창에서 삭제되었습니다.');
+      let pins = pinsOf(trip).filter(k => k !== key);
+      if (pinned) {
+        if (pins.length >= MAX_PINS) throw new Error(`경로 즐겨찾기는 길 하나에 ${MAX_PINS}개까지예요.`);
+        pins = [...pins, key];
+      }
+      if (pins.length) trip.pinnedRoutes = pins;
+      else delete trip.pinnedRoutes;
+      storage.setItem(KEY, JSON.stringify(items));
+      return pins;
     },
 
     async remove(id) {

@@ -1,4 +1,5 @@
 import {ApiError} from '../../core/errors.mjs';
+import {orderRoutes, pinsOf} from '../../public/transit/route-pins.js'; // 화면과 같은 경로 즐겨찾기 규칙
 
 // 하루(AI 비서)가 쓰는 대중교통 도구. 하루의 MCP 서버(core/hunbis/mcp.mjs)가 모아서 하루에게 보여줍니다.
 // 도구 약속(모든 모듈 공통, AGENTS.md 참고): {name, description, input(JSON Schema), run({args, account, userData})}
@@ -18,6 +19,7 @@ function routeText(route) {
     fare: route.fare,
     transfers: route.transfers,
     walkMinutes: route.walkMinutes,
+    ...(route.isPinned ? {favorite: true} : {}),
     steps: route.segments.map(s => (s.type === 3
       ? `도보 ${s.minutes ?? '?'}분`
       : `${KIND[s.type] || '이동'} ${s.lines.slice(0, 3).join('/')}: ${s.start} → ${s.end} (${s.stops ?? '?'}정거장, ${s.minutes ?? '?'}분)`)),
@@ -76,6 +78,7 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
     {
       name: 'routes',
       description: '대중교통 경로를 찾고, 가장 좋은 경로의 승차 지점 실시간 도착정보를 함께 알려줍니다. '
+        + '저장한 길에 사용자가 즐겨찾기한 경로가 있으면 그 경로가 best(favorite: true)예요. '
         + '저장한 길 이름(trip)이나 출발지·도착지(from, to: 장소 이름이나 주소)를 주세요. 한국 대중교통만 됩니다.',
       input: {
         type: 'object',
@@ -90,17 +93,22 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
       run: async ({args, userData}) => {
         let origin;
         let destination;
+        let pins = [];
         if (args.trip) {
           const trip = savedTrips(userData).find(t => t.name === String(args.trip).trim());
           if (!trip) throw new ApiError(404, `저장한 길 "${args.trip}"이(가) 없어요. saved_trips로 이름을 확인하세요.`);
           ({origin, destination} = trip);
+          pins = pinsOf(trip);
         } else {
           if (!args.from || !args.to) throw new ApiError(400, 'trip 또는 from·to가 필요해요.');
           [origin, destination] = await Promise.all([place(args.from, '출발지'), place(args.to, '도착지')]);
         }
         const url = new URL('http://haru/');
         url.search = new URLSearchParams({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y}).toString();
-        const {routes, fetchedAt} = await searchRoutes({url});
+        const found = await searchRoutes({url});
+        const {fetchedAt} = found;
+        // 사용자가 즐겨찾기한 경로가 있으면 그 경로를 best로 (사용자가 늘 타는 길)
+        const routes = orderRoutes(found.routes, pins);
         if (!routes.length) return {from: origin.name, to: destination.name, routes: [], note: '대중교통 경로가 없어요.'};
         let live;
         try {

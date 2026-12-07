@@ -7,6 +7,7 @@ import {createTripRepository} from '/transit/storage.js';
 import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
+import {orderRoutes, pinsOf} from '/transit/route-pins.js';
 import {shortLine} from '/transit/line-colors.js';
 import {el, clock, durationLine, metaLine, segmentBar, lineChips, isSoon} from '/transit/route-view.js';
 import {hueAt, loadStyle} from '/shell.js';
@@ -94,7 +95,7 @@ const commute = {
       try {
         const data = await searchRoutes({sx: trip.origin.x, sy: trip.origin.y, ex: trip.destination.x, ey: trip.destination.y});
         if (stopped) return;
-        route = data.routes[0];
+        route = orderRoutes(data.routes, pinsOf(trip))[0]; // 즐겨찾기한 경로가 있으면 그 경로
         if (!route) {
           frame.body.replaceChildren(el('p', 'widget-empty', '조회 가능한 경로가 없어요.'));
           return;

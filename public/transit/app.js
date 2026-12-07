@@ -2,6 +2,7 @@ import {createTripRepository} from '/transit/storage.js';
 import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
+import {routeKey, orderRoutes, pinsOf} from '/transit/route-pins.js';
 import {lineColor, shortLine} from '/transit/line-colors.js';
 import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, WALK, SUBWAY} from '/transit/route-view.js';
 import {ICONS, hueAt, toast} from '/shell.js';
@@ -291,9 +292,12 @@ async function findRoutes() {
     $('results-meta').textContent = data.routes.length
       ? `${data.routes.length}개 경로 · ${clock(fetchedAt)} 기준`
       : '조회 가능한 경로가 없어요. 장소를 확인해 주세요.';
-    const cards = data.routes.map(route => routeCard(route, {origin, destination, fetchedAt}));
+    // 저장한 길이면 즐겨찾기한 경로를 맨 위로 올립니다.
+    const trip = matchingTrip();
+    const routes = orderRoutes(data.routes, pinsOf(trip));
+    const cards = routes.map(route => routeCard(route, {origin, destination, fetchedAt, tripId: trip?.id}));
     $('route-list').replaceChildren(...cards);
-    if (cards.length) openRoute(cards[0], data.routes[0], {origin, destination}); // 가장 좋은 경로는 바로 펼칩니다.
+    if (cards.length) openRoute(cards[0], routes[0], {origin, destination}); // 맨 위 경로(즐겨찾기 또는 가장 좋은 경로)는 바로 펼칩니다.
   } catch (error) {
     if (current === routeVersion) {
       $('results-meta').textContent = '경로를 찾지 못했어요.';
@@ -321,12 +325,41 @@ function routeCard(route, context) {
   const detail = el('div', 'route-detail');
   detail.hidden = true;
   card.append(summary, detail);
+  if (context.tripId) card.append(pinButton(route, context.tripId));
 
   summary.onclick = () => {
     if (card.classList.contains('open')) closeRoute(card);
     else openRoute(card, route, context);
   };
   return card;
+}
+
+// 경로 즐겨찾기 별: 저장한 길을 조회했을 때만 보입니다. 누르면 다음 조회부터 맨 위에 나옵니다.
+// 지금 목록 순서는 그대로 둡니다 (누르는 중에 카드가 움직이지 않도록).
+function showPin(button, pinned) {
+  button.textContent = pinned ? '★' : '☆';
+  button.classList.toggle('on', pinned);
+  button.setAttribute('aria-pressed', String(pinned));
+  button.setAttribute('aria-label', pinned ? '경로 즐겨찾기 끄기' : '경로 즐겨찾기 — 다음 조회부터 맨 위에');
+}
+
+function pinButton(route, tripId) {
+  const button = el('button', 'pin-route');
+  button.type = 'button';
+  button.dataset.key = routeKey(route);
+  showPin(button, Boolean(route.isPinned));
+  button.onclick = async () => {
+    const pinned = button.getAttribute('aria-pressed') !== 'true';
+    try {
+      const pins = await repository.setPinned(tripId, button.dataset.key, pinned);
+      // 같은 구간의 다른 카드(버스 번호만 다른 경로)도 함께 바꿉니다.
+      for (const each of document.querySelectorAll('.pin-route')) showPin(each, pins.includes(each.dataset.key));
+      toast(pinned ? '즐겨찾기했어요. 다음에 조회하면 맨 위에 보여요.' : '즐겨찾기를 껐어요.');
+    } catch (error) {
+      toast(error.message || '즐겨찾기를 저장하지 못했어요.');
+    }
+  };
+  return button;
 }
 
 function closeRoute(card) {

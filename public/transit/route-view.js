@@ -22,6 +22,7 @@ export const clock = date => date.toLocaleTimeString('ko-KR', {hour: 'numeric', 
 // "54분  오후 3:31 도착"
 export function durationLine(route, fetchedAt) {
   const top = el('div', 'route-top');
+  if (route.isPinned) top.append(el('span', 'best pinned', '즐겨찾기'));
   if (route.isOptimal) top.append(el('span', 'best', '최적'));
   const minutes = el('strong', 'minutes');
   if (typeof route.minutes === 'number') {
