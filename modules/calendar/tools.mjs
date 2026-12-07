@@ -184,7 +184,7 @@ export function calendarTools({service, now = () => Date.now()}) {
       name: 'add',
       description: '하루 캘린더에 일정을 넣습니다. calendar를 비우면 사용자의 기본 캘린더. 종일이면 start를 비우세요. '
         + 'lunar: true면 date가 음력(YYYY-MM-DD의 월·일만 봄, 다가오는 날로). 음력 기념일은 repeat \'lunar\'(매년 음력). '
-        + `reminders는 알림(시작 몇 분 전, 종일 일정은 첫날 0시 기준: -540 = 당일 오전 9시, 900 = 하루 전 오전 9시). color: ${COLORS.map((c, i) => `${c}(${COLOR_NAMES[i]})`).join(', ')}.`,
+        + `reminders는 알림(사용자가 알림을 말할 때만, 비우면 알림 없음. 시작 몇 분 전, 종일 일정은 첫날 0시 기준: -540 = 당일 오전 9시, 900 = 하루 전 오전 9시). color: ${COLORS.map((c, i) => `${c}(${COLOR_NAMES[i]})`).join(', ')}.`,
       input: {
         type: 'object',
         properties: {
@@ -214,7 +214,7 @@ export function calendarTools({service, now = () => Date.now()}) {
         const input = {
           ...time, calendarId: calendar.id, title: args.title, place: args.place, memo: args.memo, color: args.color,
           repeat: freq ? {freq, until: args.repeatUntil} : null,
-          reminders: Array.isArray(args.reminders) ? args.reminders : (time.allDay ? [] : [30]),
+          reminders: Array.isArray(args.reminders) ? args.reminders : [], // 말하지 않으면 알림 없음 (화면 기본값과 같음)
         };
         const {id} = service.saveEvent(account, input);
         const start = time.allDay ? Date.parse(`${time.start}T00:00:00+09:00`) : Date.parse(`${time.start}:00+09:00`);

@@ -100,6 +100,20 @@ document.addEventListener('click', event => {
   event.preventDefault();
   goBack();
 });
+// 기능 화면(대중교통·날씨·캘린더 등, 기능 탭 안쪽)에는 '‹ 기능' 링크를 자동으로 붙입니다. 화면 HTML에 따로 적지 않아도 됩니다.
+// 제목 머리(.page-head)가 있으면 제목 위에, 없으면(캘린더) 화면 맨 위에.
+function renderModuleBack() {
+  const page = document.querySelector('main.page');
+  // 하단 탭이 없는 화면(로그인·환영)은 어느 탭에도 안 맞아 '기능'으로 셈되므로 제외
+  if (!page || !document.getElementById('tabbar') || backHref() || location.pathname.startsWith('/apps') || visibleTabs()[currentTab()]?.href !== '/apps/') return;
+  const link = document.createElement('a');
+  link.className = 'back-link';
+  link.href = '/apps/';
+  link.textContent = '기능';
+  const head = page.querySelector('.page-head');
+  if (head) head.prepend(link);
+  else page.insertBefore(link, page.querySelector(':scope > :not(.brand-mark)'));
+}
 function markPushed() {
   const page = document.querySelector('main.page');
   if (page && backHref() && cameFrom(backHref())) page.classList.add('pushed');
@@ -341,6 +355,7 @@ function bounce(direction) {
 renderBrand();
 renderTopEdge();
 renderTabbar();
+renderModuleBack();
 markPushed();
 
 // 계정별 서버 저장: 로그인했으면 서버 값을 받아 이 기기와 맞추고, 바꾼 값을 서버로 보냅니다 (/sync.js).

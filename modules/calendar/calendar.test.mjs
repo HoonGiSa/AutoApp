@@ -236,6 +236,8 @@ test('하루 tools add, list, update and delete events', async () => {
   const added = await tool('add').run({args: {title: '치과', date: '2026-12-11', start: '15:00', place: '을지로'}, account: me});
   assert.equal(added.calendar, '내 캘린더');
   assert.equal(added.time, '15:00');
+  // 알림을 말하지 않으면 알림 없음 (화면 기본값과 같음, 2026-12-08)
+  assert.deepEqual((await call('GET', 'events', me, {from: '2026-12-11', to: '2026-12-11'})).events[0].reminders, []);
   await tool('add').run({args: {title: '할머니 생신', date: '2027-03-05', lunar: true, repeat: 'lunar', calendar: '가족'}, account: me});
   const list = await tool('events').run({args: {from: '2026-12-11', to: '2026-12-11'}, account: me});
   assert.equal(list.events[0].title, '치과');

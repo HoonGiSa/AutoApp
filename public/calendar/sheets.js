@@ -172,7 +172,7 @@ export function createSheets({state, refresh, renderPanel, calendarOf}) {
     if (!event && !canEdit) return toast('일정을 넣을 수 있는 캘린더가 없어요.');
     current = {
       event: event || null, canEdit,
-      reminders: event ? [...event.reminders] : [30], color: event ? event.color : null,
+      reminders: event ? [...event.reminders] : [], // 새 일정은 알림 없음이 기본 (2026-12-08 사용자 요청, 전엔 30분 전) color: event ? event.color : null,
       days: event?.repeat?.days ? [...event.repeat.days] : [], interval: event?.repeat?.interval || 1,
     };
     $('event-sheet-title').textContent = event ? (canEdit ? '일정 고치기' : '일정') : '새 일정';
@@ -216,7 +216,7 @@ export function createSheets({state, refresh, renderPanel, calendarOf}) {
   form.calendar.addEventListener('change', renderCalendarDot);
   form.allDay.addEventListener('change', () => {
     showTimes();
-    current.reminders = form.allDay.checked ? [] : [30];
+    current.reminders = [];
     renderReminders();
   });
   // 시작을 바꾸면 끝도 같은 길이만큼 따라감
