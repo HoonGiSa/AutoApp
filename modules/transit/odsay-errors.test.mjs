@@ -9,5 +9,7 @@ test('raw messages or malformed codes never expose upstream credentials',()=>{
  const result=odsayError({error:[{code:'secret-bearing-url',message:'https://api.example/?apiKey=secret'}]});
  assert.equal(result.code,'미상');assert.ok(!JSON.stringify(result).includes('secret'));
  assert.equal(odsayError({error:{code:-8}}).reason,'INVALID_INPUT');
+ assert.equal(odsayError({error:[{code:'429',message:'Daily quota exceeded'}]}).reason,'QUOTA');
+ assert.match(odsayError({error:{code:429,message:'Daily quota exceeded'}}).message,/한도/);
  assert.equal(odsayError({error:[]}),null);assert.equal(odsayError({result:{path:[]}}),null);
 });

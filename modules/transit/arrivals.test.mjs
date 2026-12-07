@@ -49,6 +49,11 @@ test('Incheon bus: XML items for the same route and stop, nearest two, last bus;
  assert.deepEqual(result.map(r=>r.message),['곧 도착 · 1정류장 전','약 9분 후 · 3정류장 전']);
  assert.equal(parseIncheonBus(xml.replace('491','2000'),t)[1].message,'약 15분 후 · 6정류장 전 · 막차');
  assert.deepEqual(parseIncheonBus('<ServiceResult><msgHeader><resultCode>4</resultCode></msgHeader></ServiceResult>',t),[]);
+ // 활용가이드 1.1 예시 응답(comMsgHeader 빈 태그, resultCode 0)·오는 버스 없음·에러 코드(1 APPLICATION_ERROR, 99)
+ const guide='<ServiceResult><comMsgHeader/><msgHeader><numOfRows>2</numOfRows><pageNo>1</pageNo><resultCode>0</resultCode><resultMsg>정상적으로 처리되었습니다.</resultMsg><totalCount>2</totalCount></msgHeader><msgBody>'+item('365000180',491,5)+'</msgBody></ServiceResult>';
+ assert.equal(parseIncheonBus(guide,t)[0].message,'약 9분 후 · 5정류장 전');
+ assert.deepEqual(parseIncheonBus('<ServiceResult><comMsgHeader/><msgHeader><resultCode>0</resultCode><totalCount>0</totalCount></msgHeader><msgBody/></ServiceResult>',t),[]);
+ for(const code of ['1','99'])assert.throws(()=>parseIncheonBus(`<ServiceResult><msgHeader><resultCode>${code}</resultCode></msgHeader></ServiceResult>`,t));
  assert.throws(()=>parseIncheonBus('<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>04</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>',t));
  let asked;const service=createArrivalService({env:{INCHEON_BUS_API_KEY:'secret'},fetchJson:async()=>{throw new Error('json');},fetchText:async url=>{asked=url;return xml;}});
  const ok=await service.get(t);assert.equal(ok.status,'ok');assert.equal(asked.pathname,'/6280000/busArrivalService/getBusArrivalList');

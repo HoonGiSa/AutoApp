@@ -11,6 +11,10 @@ export function odsayError(data) {
   if (descriptions.some(s => /ApiKeyAuthFailed/i.test(s))) {
     return {code, reason: 'AUTH_FAILED', message: `경로 검색 인증에 실패했습니다 (코드 ${code}). 서버용 API 키와 허용 서버 IP 설정을 확인하세요.`};
   }
+  // 하루 호출 수 한도 초과 ("Daily quota exceeded"). 날이 바뀌면 다시 됨
+  if (code === '429' || descriptions.some(s => /quota/i.test(s))) {
+    return {code, reason: 'QUOTA', message: '오늘 경로 검색 한도(ODsay 하루 호출 수)를 다 썼어요. 한도가 다시 채워지면 찾을 수 있어요.'};
+  }
   if (code === '-8' || code === '-9') {
     return {code, reason: 'INVALID_INPUT', message: `경로 검색의 위치 정보가 올바르지 않습니다 (코드 ${code}). 출발지와 도착지를 다시 검색해 선택하세요.`};
   }

@@ -15,7 +15,10 @@ import {combinePaths, TOO_CLOSE_CODE, walkingPath} from './via.mjs';
 const LOCAL_SETTINGS = new URL('../../local-settings.json', import.meta.url);
 const EMPTY_PRESET = {name: '출근', origin: '', destination: ''};
 
-export function createTransitModule({env = process.env, fetchJson}) {
+const PATH_CACHE_MS = 3 * 60 * 1000;
+const PATH_CACHE_LIMIT = 200;
+
+export function createTransitModule({env = process.env, fetchJson, now = () => Date.now()}) {
   const arrivals = createArrivalService({env, fetchJson});
 
   // 경로 토큰은 별도 비밀값이 없으면 ODsay 서버 키에서 용도를 구분해 서명합니다.
@@ -61,15 +64,40 @@ export function createTransitModule({env = process.env, fetchJson}) {
     return {places: await searchPlaces({query: url.searchParams.get('q'), kind, env, fetchJson})};
   }
 
+  // ODsay는 하루 호출 수 한도가 있습니다(넘으면 429, 2026-12-08 한 번 다 씀).
+  // 같은 구간은 PATH_CACHE_MS 동안 받은 경로를 다시 씁니다: 홈 위젯·화면 새로 열기·하루 질문이 겹쳐도 한 번만 부름.
+  // 받는 중인 요청(promise)을 저장해 동시에 온 같은 검색도 이어받고, 실패는 저장하지 않습니다.
+  // 토큰·fetchedAt은 routeResult가 매번 새로 만듭니다.
+  const pathCache = new Map();
+  const usage = {day: '', count: 0};
+  function countCall() {
+    const day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); // KST 날짜
+    if (usage.day !== day) Object.assign(usage, {day, count: 0});
+    usage.count++;
+    if (usage.count % 100 === 0) console.log(`ODsay 호출: 오늘 ${usage.count}회`);
+  }
+
   // 서버가 ODsay 서버 키(IP 인증)로 경로를 검색합니다. allowWalk: 700m 안이라 경로가 없으면 걷기 구간으로.
-  async function odsayPaths(from, to, {allowWalk = false} = {}) {
+  function odsayPaths(from, to, {allowWalk = false} = {}) {
+    const key = `${from.x},${from.y}>${to.x},${to.y}${allowWalk ? ' walk' : ''}`;
+    const cached = pathCache.get(key);
+    if (cached && now() - cached.time < PATH_CACHE_MS) return cached.promise;
+    const promise = fetchPaths(from, to, allowWalk);
+    if (pathCache.size >= PATH_CACHE_LIMIT) pathCache.delete(pathCache.keys().next().value);
+    pathCache.set(key, {time: now(), promise});
+    promise.catch(() => pathCache.delete(key));
+    return promise;
+  }
+
+  async function fetchPaths(from, to, allowWalk) {
     const endpoint = new URL('https://api.odsay.com/v1/api/searchPubTransPathT');
     endpoint.search = new URLSearchParams({SX: from.x, SY: from.y, EX: to.x, EY: to.y, apiKey: requireEnv('ODSAY_API_KEY', env)}).toString();
+    countCall();
     const data = await fetchJson(endpoint);
     const failure = odsayError(data);
     if (failure) {
       if (allowWalk && failure.code === TOO_CLOSE_CODE) return [walkingPath(from, to)];
-      console.warn('Route provider rejected request', JSON.stringify({code: failure.code, reason: failure.reason}));
+      console.warn('Route provider rejected request', JSON.stringify({code: failure.code, reason: failure.reason, today: usage.count}));
       throw new ApiError(502, failure.message);
     }
     return data.result?.path || [];

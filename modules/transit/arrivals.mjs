@@ -130,12 +130,18 @@ const xmlValue = (xml, tag) => {
 };
 
 export function parseIncheonBus(xml, target) {
-  const code = xmlValue(xml, 'resultCode');
-  // 데이터 없음(공공데이터포털 표준 03, 인천 4)은 빈 결과. 게이트웨이 오류(cmmMsgHeader)는 resultCode가 없음
-  if (['3', '03', '4', '04'].includes(code)) return [];
-  if (!['0', '00'].includes(code)) throw new Error('인천 버스 서비스 인증·호출 한도 또는 응답 오류를 확인하세요.');
-  return [...xml.matchAll(/<itemList>([\s\S]*?)<\/itemList>/g)]
-    .map(m => m[1])
+  const error = () => new Error('인천 버스 서비스 인증·호출 한도 또는 응답 오류를 확인하세요.');
+  // 공공데이터포털 게이트웨이 오류(키·승인·기관 서버 실패)는 cmmMsgHeader로 옴
+  if (/<cmmMsgHeader>/.test(xml)) throw error();
+  const items = [...xml.matchAll(/<itemList>([\s\S]*?)<\/itemList>/g)].map(m => m[1]);
+  if (!items.length) {
+    // 활용가이드 1.1: 정상 resultCode 0 '정상적으로 처리되었습니다.'(오는 버스가 없으면 목록만 빔), 1은 APPLICATION_ERROR.
+    // 데이터 없음(공공데이터포털 표준 03, 4)도 빈 결과
+    const code = xmlValue(xml, 'resultCode');
+    if (['0', '00', '3', '03', '4', '04'].includes(code)) return [];
+    throw error();
+  }
+  return items
     .filter(item => xmlValue(item, 'ROUTEID') === target.routeId && xmlValue(item, 'BSTOPID') === target.stationId)
     .map(item => ({seconds: number(xmlValue(item, 'ARRIVALESTIMATETIME')), stops: number(xmlValue(item, 'REST_STOP_COUNT')), last: xmlValue(item, 'LASTBUSYN') === '1'}))
     .filter(bus => bus.seconds !== null)
