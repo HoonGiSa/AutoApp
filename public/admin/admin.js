@@ -181,7 +181,51 @@ async function openAccount(id) {
   if (!$('account-sheet').open) $('account-sheet').showModal();
 }
 
-$('sheet-cancel').onclick = () => $('account-sheet').close();
+// 시트에서 고른 값 (저장할 내용)
+function formValues() {
+  const features = [...$('field-modules').querySelectorAll('input:checked')].map(input => input.value);
+  if ($('field-assistant').checked) features.push(HUNBIS);
+  return {
+    role: document.querySelector('input[name="role"]:checked').value,
+    status: $('field-active').checked ? 'active' : 'disabled',
+    features,
+  };
+}
+
+// 열었을 때와 달라졌는지 (기능 목록을 못 불러왔으면 기능은 비교하지 않음)
+function changed() {
+  if (!editing) return false;
+  const now = formValues();
+  const sameFeatures = (list, other) => [...list].sort().join() === [...other].sort().join();
+  const before = modules.length ? editing.features : editing.features.filter(f => f === HUNBIS);
+  return now.role !== editing.role || now.status !== editing.status || !sameFeatures(now.features, before);
+}
+
+async function save() {
+  await api.updateAccount(editing.id, formValues());
+  editing = null;
+  await renderList();
+  toast('계정 설정을 저장했어요.');
+}
+
+$('sheet-cancel').onclick = () => {
+  editing = null;
+  $('account-sheet').close();
+};
+
+// 끌어내리기·바깥 누르기로 닫았는데 바꾼 게 있으면 저장할지 물음 (저장 버튼이 맨 아래라 놓치기 쉬움)
+$('account-sheet').addEventListener('close', async () => {
+  if (!changed()) return;
+  if (!confirm(`${editing.name}님의 계정 설정을 바꿨어요. 저장할까요?`)) {
+    editing = null;
+    return;
+  }
+  try {
+    await save();
+  } catch (error) {
+    toast(error.message);
+  }
+});
 
 $('delete-account').onclick = async () => {
   const target = editing;
@@ -190,6 +234,7 @@ $('delete-account').onclick = async () => {
   if (typed.trim() !== target.name) return toast('이름이 달라서 지우지 않았어요.');
   try {
     await api.deleteAccount(target.id);
+    editing = null;
     $('account-sheet').close();
     await renderList();
     toast(`${target.name}님의 계정을 지웠어요.`);
@@ -201,17 +246,9 @@ $('delete-account').onclick = async () => {
 
 $('account-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const features = [...$('field-modules').querySelectorAll('input:checked')].map(input => input.value);
-  if ($('field-assistant').checked) features.push(HUNBIS);
   try {
-    await api.updateAccount(editing.id, {
-      role: document.querySelector('input[name="role"]:checked').value,
-      status: $('field-active').checked ? 'active' : 'disabled',
-      features,
-    });
+    await save();
     $('account-sheet').close();
-    await renderList();
-    toast('계정 설정을 저장했어요.');
   } catch (error) {
     $('sheet-error').textContent = error.message;
     $('sheet-error').hidden = false;
