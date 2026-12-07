@@ -42,6 +42,7 @@ const UNSENT_MAX = 20; // 올리고 아직 안 보낸 파일 최대 개수
 const ORPHAN_MS = 24 * 60 * 60 * 1000;
 const PRESENCE_MS = 10 * 60 * 1000; // 화면이 보인다는 알림이 이보다 오래되면 안 보는 것으로 봄
 const NOTICE_MAX = 120; // 알림에 보일 답 앞부분 길이
+export const FOLLOW_UP_MS = 5 * 60 * 1000; // 이 안에 한 앞 질문만 이어 묻기로 봄
 export const WAKE_SKIP_MS = 3 * 60 * 1000; // 이 안에 쓴 비서는 아직 깨어 있으니 미리 깨우기를 건너뜀
 
 // 알림용 글: 마크다운 기호를 걷어 낸 한 줄
@@ -156,6 +157,9 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // run은 답을 끝까지 받아 저장하고 {ok, reply, error}를 돌려줍니다 (실패해도 던지지 않음).
   async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
     const content = await buildContent(account.id, text, files, hint);
+    // 이어 묻기('오늘이랑 비교해줘', '부산은?')를 알아듣도록 같은 대화의 바로 앞 질문 (미리 챙기기가 씀)
+    const before = existing ? store.listMessages(account.id, existing.id, {limit: 4}).messages.filter(m => m.role === 'user').at(-1) : null;
+    const previous = before && now() - before.createdAt < FOLLOW_UP_MS ? before.text : '';
     const conversation = existing || store.createConversation({userId: account.id, title: titleFrom(text, files), source, now: now()});
     const userMessage = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'user', text, now: now()});
     store.attachFiles(userMessage.id, files.map(f => f.id));
@@ -167,7 +171,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       lastUsed.set(agentId, Infinity);
       try {
         // 미리 챙기기: 질문과 관련된 하루 기능 자료를 먼저 받아 질문 앞에 붙임 (화면엔 글이 먼저 뜨고 '생각 중'인 동안 진행, 실패해도 그냥 보냄)
-        const extra = prefetch && text ? await prefetch.gather(account, text).catch(() => '') : '';
+        const extra = prefetch && text ? await prefetch.gather(account, text, {previous}).catch(() => '') : '';
         if (extra) content[0] = {...content[0], text: [hint, extra, text].filter(Boolean).join('\n\n')}; // 안내 → 앱 자료 → 질문
         const answer = await askHunbis({
           settings, agentId, session: conversation.session, content, fetchImpl,

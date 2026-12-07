@@ -18,6 +18,7 @@ import {collectTools, userDataReader} from './mcp.mjs';
 
 export const PREFETCH_TIMEOUT_MS = 3000;
 const RESULT_MAX = 6000; // 도구 하나 결과 최대 글자 수
+const FOLLOW_UP_TEXT_MAX = 30; // 이어 묻기로 볼 이번 질문 길이 (긴 말은 새 이야기일 가능성이 큼)
 
 const kstTime = date => date.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false});
 
@@ -56,10 +57,7 @@ export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, 
     return runs.length;
   }
 
-  // → 질문 앞에 붙일 글 (챙긴 게 없으면 '')
-  async function gather(account, text) {
-    if (!text || !tools.length) return '';
-    const userData = userDataReader(settings, account.id);
+  function planFor(account, text, userData) {
     const plans = [];
     for (const tool of tools) {
       if (!canUse(account, tool.module)) continue;
@@ -67,6 +65,17 @@ export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, 
       try { args = tool.prefetch({text, userData}); } catch { args = null; }
       if (args && typeof args === 'object') plans.push({tool, args});
     }
+    return plans;
+  }
+
+  // → 질문 앞에 붙일 글 (챙긴 게 없으면 '')
+  // previous: 같은 대화의 바로 앞 질문(몇 분 안). 이번 질문에 기능 말이 없고 짧으면 '이번 질문 + 앞 질문'으로 한 번 더 봄
+  //   ('어제 날씨 알려줘' → '오늘이랑 비교해줘', '내일 날씨 어때' → '부산은?'). 이번 질문을 앞에 둬서 지역·날짜는 이번 말이 먼저.
+  async function gather(account, text, {previous = ''} = {}) {
+    if (!text || !tools.length) return '';
+    const userData = userDataReader(settings, account.id);
+    let plans = planFor(account, text, userData);
+    if (!plans.length && previous && text.length <= FOLLOW_UP_TEXT_MAX) plans = planFor(account, `${text} ${previous}`, userData);
     if (!plans.length) return '';
     const started = Date.now();
     const results = await Promise.all(plans.map(async ({tool, args}) => {

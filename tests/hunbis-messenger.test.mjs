@@ -441,7 +441,7 @@ test('the OpenClaw "No response" placeholder counts as a failure, not an answer'
 
 test('prefetched app data goes between the voice hint and the question, but is never saved', async () => {
   const gathered = [];
-  const prefetch = {gather: async (account, text) => { gathered.push({user: account.id, text}); return text.includes('날씨') ? '[하루 앱 자료] 날씨 맑음' : ''; }};
+  const prefetch = {gather: async (account, text, {previous} = {}) => { gathered.push({user: account.id, text, previous}); return text.includes('날씨') ? '[하루 앱 자료] 날씨 맑음' : ''; }};
   const t = setup(() => sse([{type: 'response.output_text.delta', delta: '맑아요.'}, '[DONE]']), {prefetch});
   const cookie = t.cookie(t.owner);
   await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '내일 날씨', voice: true}});
@@ -450,6 +450,7 @@ test('prefetched app data goes between the voice hint and the question, but is n
   assert.equal(plain.status, 200);
   assert.equal(t.calls.at(-1).body.input[0].content[0].text, '안녕', '챙긴 게 없으면 그대로');
   assert.deepEqual(gathered.map(g => g.user), [t.owner.id, t.owner.id]);
+  assert.deepEqual(gathered.map(g => g.previous), ['', '내일 날씨'], '같은 대화의 바로 앞 질문을 함께 넘김 (이어 묻기)');
   const conversation = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations[0];
   const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + conversation.id, cookie})).body.messages;
   assert.ok(saved.every(m => !m.text.includes('하루 앱 자료')), '기록엔 앱 자료가 안 남음');

@@ -78,6 +78,21 @@ test('weather prefetch: weather words, the place right before them, else the sav
   assert.deepEqual(plan('토요일 날씨'), {});
   assert.deepEqual(plan('금요일에 부산 날씨'), {place: '부산'});
   assert.deepEqual(plan('서울하고 부산 날씨 비교해줘'), {place: '부산'}, '두 곳이면 가까운 쪽만 (나머지는 하루가 직접)');
+  // 이어 묻기: '이번 질문 + 앞 질문'으로 붙여 봄 → 부탁하는 말(해줘·알려줘)은 지역이 아님
+  assert.deepEqual(plan('오늘이랑 비교해줘 어제 날씨 알려줘'), {});
+  assert.deepEqual(plan('부산은? 내일 날씨 어때'), {place: '부산'});
+  assert.deepEqual(plan('토요일은? 내일 날씨 어때'), {});
+  assert.deepEqual(plan('동해 날씨'), {place: '동해'});
+});
+
+test('a short follow-up without feature words is read together with the previous question', async () => {
+  const seen = [];
+  const modules = [{id: 'weather', tools: [{name: 'weather', prefetch: ({text}) => { seen.push(text); return text.includes('날씨') ? {} : null; }, run: async () => ({sky: '비'})}]}];
+  const prefetch = createPrefetcher({db: openDb(':memory:'), modules, log: quiet});
+  assert.match(await prefetch.gather(account(), '오늘이랑 비교해줘', {previous: '어제 날씨 알려줘'}), /weather_weather/);
+  assert.deepEqual(seen, ['오늘이랑 비교해줘', '오늘이랑 비교해줘 어제 날씨 알려줘']);
+  assert.equal(await prefetch.gather(account(), '오늘이랑 비교해줘'), '', '앞 질문이 없으면 안 챙김');
+  assert.equal(await prefetch.gather(account(), '그건 그렇고 겨울에 먹기 좋은 제철 과일이랑 채소 좀 추천해 줄래', {previous: '어제 날씨'}), '', '긴 말은 새 이야기');
 });
 
 test('transit prefetch: from and to first, then a saved trip name, else just the saved list', () => {
