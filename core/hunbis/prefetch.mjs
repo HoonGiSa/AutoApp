@@ -10,6 +10,11 @@ import {collectTools, userDataReader} from './mcp.mjs';
 //   - 이 질문에 그 도구를 미리 돌릴지 정해서, 돌릴 거면 도구 인자(args 객체), 아니면 null을 돌려줍니다.
 //   - 글만 보고 빨리 정합니다(네트워크 없이). 실제로 자료를 받는 건 도구의 run입니다.
 // 계정이 쓸 수 없는 기능의 도구는 돌리지 않고, 시간이 넘거나 실패한 도구는 빼고 보냅니다(그때는 하루가 지금처럼 직접 도구를 씀).
+//
+// 깨울 때 미리 받기(warm): 도구에 warm({userData}) → args | null을 적으면, 미리 깨우기(/api/hunbis/wake, 시리 단축어 맨 앞) 때
+// 그 인자로 도구를 한 번 돌려 결과를 버립니다. 모듈의 캐시가 채워져서, 사용자가 말을 마치고 물을 때 미리 챙기기가 바로 끝납니다.
+// 깨우기 요청은 기다리지 않고(뒤에서 동시에), 받는 중에 질문이 오면 모듈 캐시가 같은 요청을 이어받게 만듭니다(날씨는 promise를 캐시).
+// 자주 묻고 몇 분 지나도 쓸 만한 자료만 적습니다(날씨 = 저장한 첫 지역). 실시간 도착 정보처럼 금방 바뀌는 건 적지 않습니다.
 
 export const PREFETCH_TIMEOUT_MS = 3000;
 const RESULT_MAX = 6000; // 도구 하나 결과 최대 글자 수
@@ -23,7 +28,33 @@ function withTimeout(promise, ms) {
 
 export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, now = () => new Date(), log = console}) {
   const settings = createSettingsStore(db);
-  const tools = collectTools(modules).filter(tool => typeof tool.prefetch === 'function');
+  const all = collectTools(modules);
+  const tools = all.filter(tool => typeof tool.prefetch === 'function');
+  const warmTools = all.filter(tool => typeof tool.warm === 'function');
+
+  // 깨울 때 미리 받기 → 끝나면 돌린 도구 수 (실패해도 던지지 않음, 부르는 쪽은 기다리지 않아도 됨)
+  async function warm(account) {
+    const userData = userDataReader(settings, account.id);
+    const runs = [];
+    for (const tool of warmTools) {
+      if (!canUse(account, tool.module)) continue;
+      let args = null;
+      try { args = tool.warm({userData}); } catch { args = null; }
+      if (args && typeof args === 'object') runs.push({tool, args});
+    }
+    if (!runs.length) return 0;
+    const results = await Promise.all(runs.map(async ({tool, args}) => {
+      const t0 = Date.now();
+      try {
+        await withTimeout(Promise.resolve(tool.run({args, account, userData})), timeoutMs * 2);
+        return `${tool.fullName} ${Date.now() - t0}ms`;
+      } catch {
+        return `${tool.fullName} 실패 ${Date.now() - t0}ms`;
+      }
+    }));
+    log.log?.(`깨울 때 미리 받기: ${results.join(', ')}`);
+    return runs.length;
+  }
 
   // → 질문 앞에 붙일 글 (챙긴 게 없으면 '')
   async function gather(account, text) {
@@ -59,5 +90,5 @@ export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, 
     ].join('\n');
   }
 
-  return {gather, enabled: tools.length > 0};
+  return {gather, warm, enabled: tools.length > 0};
 }

@@ -46,6 +46,7 @@ export function weatherTools({findPlace, current}) {
     {
       name: 'weather',
       prefetch: weatherPrefetch,
+      warm: () => ({}), // 깨울 때 저장한 첫 지역 날씨를 받아 둠 (날씨 모듈이 10분 캐시)
       description: '한국 지역의 현재 날씨, 시간별·주간 예보, 미세먼지, 자외선, 일출·일몰을 기상청 자료로 알려줍니다. '
         + 'place를 비우면 사용자가 하루 날씨에 저장한 첫 지역을 씁니다.',
       input: {

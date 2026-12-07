@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {openDb} from '../core/db.mjs';
 import {createPrefetcher} from '../core/hunbis/prefetch.mjs';
 import {routePlan} from '../modules/transit/tools.mjs';
-import {weatherPrefetch} from '../modules/weather/tools.mjs';
+import {weatherPrefetch, weatherTools} from '../modules/weather/tools.mjs';
 
 // 미리 챙기기: 질문에 맞는 하루 기능 자료를 먼저 받아 하루에게 질문과 함께 보냄 (core/hunbis/prefetch.mjs, 도구의 prefetch)
 
@@ -33,6 +33,29 @@ test('tools whose prefetch matches run together; others, forbidden, failed or sl
   assert.ok(!ran.includes('x'), '권한 없는 기능은 돌리지 않음');
   assert.equal(await prefetch.gather(account(['weather']), '버스 언제 와'), '', '교통 권한이 없으면 아무것도 안 챙김');
   assert.equal(await prefetch.gather(account(), '안녕'), '');
+});
+
+test('warm runs the tools that name what to fetch on wake, only for features the account can use', async () => {
+  const ran = [];
+  const modules = [
+    {id: 'weather', tools: [{name: 'weather', warm: () => ({}), run: async ({args}) => { ran.push(['weather', args]); return {}; }}]},
+    {id: 'transit', tools: [
+      {name: 'routes', warm: () => null, run: async () => { ran.push(['routes']); }},
+      {name: 'broken', warm: () => ({}), run: async () => { throw new Error('실패'); }},
+    ]},
+    {id: 'secret', tools: [{name: 'x', warm: () => ({}), run: async () => { ran.push(['x']); }}]},
+  ];
+  const logs = [];
+  const prefetch = createPrefetcher({db: openDb(':memory:'), modules, timeoutMs: 50, log: {log: line => logs.push(line)}});
+  assert.equal(await prefetch.warm(account()), 2, '날씨와 실패하는 도구 (null을 준 도구·권한 없는 기능은 안 돌림)');
+  assert.deepEqual(ran, [['weather', {}]]);
+  assert.match(logs[0], /^깨울 때 미리 받기: weather_weather \d+ms, transit_broken 실패/);
+  assert.equal(await prefetch.warm(account(['transit'])), 1);
+});
+
+test('the weather tool warms the saved place on wake', () => {
+  const [tool] = weatherTools({findPlace: async () => null, current: async () => ({})});
+  assert.deepEqual(tool.warm({userData: () => null}), {});
 });
 
 test('weather prefetch: weather words, the place right before them, else the saved place', () => {

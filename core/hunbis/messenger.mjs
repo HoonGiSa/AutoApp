@@ -129,6 +129,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 미리 깨우기: 비서마다 마지막으로 쓴 시각 (답하는 중이면 Infinity). 깨어 있는 비서를 깨우면 모델 호출까지 갈 수 있어서 건너뜀.
   const lastUsed = new Map();
   function wake(account) {
+    // 기능 자료 미리 받기 (날씨 등, 모듈 캐시라 자주 불러도 외부 호출은 늘지 않음). 기다리지 않음.
+    prefetch?.warm?.(account).catch(() => {});
     const agentId = agentIdFor(account.id);
     if (now() - (lastUsed.get(agentId) ?? -Infinity) < WAKE_SKIP_MS) return false;
     lastUsed.set(agentId, now());

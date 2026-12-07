@@ -481,10 +481,12 @@ test('wake warms the assistant in its own session, but skips one that was just u
   t.done();
 });
 
-test('siri wake reaches a resting assistant', async () => {
-  const t = setup(answerOnce('네'));
+test('siri wake reaches a resting assistant and warms app data', async () => {
+  const warmed = [];
+  const t = setup(answerOnce('네'), {prefetch: {gather: async () => '', warm: async account => { warmed.push(account.id); return 1; }}});
   const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;
   assert.deepEqual((await request(t.app, {method: 'POST', path: '/api/hunbis/siri/wake', bearer: token, type: ''})).body, {ok: true, woke: true});
   assert.equal(t.calls.at(-1).body.user, 'haru-wake');
+  assert.deepEqual(warmed, [t.owner.id], '날씨 같은 기능 자료도 미리 받음');
   t.done();
 });
