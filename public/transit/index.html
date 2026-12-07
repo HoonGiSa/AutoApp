@@ -35,6 +35,12 @@
         <button class="clear" type="button" data-side="origin" aria-label="출발지 지우기" hidden>✕</button>
       </form>
       <div class="field-divider"></div>
+      <form id="via-form" class="place-field via-field" autocomplete="off" hidden>
+        <span class="dot via" aria-hidden="true"></span>
+        <input id="via" placeholder="경유지 검색 (예: 강남역)" aria-label="경유지" maxlength="150" enterkeyhint="search">
+        <button class="clear" type="button" data-side="via" aria-label="경유지 빼기">✕</button>
+      </form>
+      <div id="via-divider" class="field-divider" hidden></div>
       <form id="destination-form" class="place-field" autocomplete="off">
         <span class="dot end" aria-hidden="true"></span>
         <input id="destination" placeholder="도착지 검색" aria-label="도착지" maxlength="150" enterkeyhint="search">
@@ -42,6 +48,7 @@
       </form>
       <button id="swap" class="swap" type="button" aria-label="출발지와 도착지 바꾸기"></button>
     </section>
+    <button id="add-via" class="text-button via-toggle" type="button">+ 경유지</button>
 
     <section id="suggestions" class="card suggestions" aria-label="장소 검색 결과" hidden></section>
 

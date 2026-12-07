@@ -72,20 +72,22 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
       input: {type: 'object', properties: {}, additionalProperties: false},
       prefetch: ({text, userData}) => (TRANSIT_WORDS.test(text) && !routePlan({text, userData}) ? {} : null),
       run: async ({userData}) => ({
-        trips: savedTrips(userData).map(t => ({name: t.name, from: t.origin.name, to: t.destination.name})),
+        trips: savedTrips(userData).map(t => ({name: t.name, from: t.origin.name, to: t.destination.name, ...(t.via ? {via: t.via.name} : {})})),
       }),
     },
     {
       name: 'routes',
       description: '대중교통 경로를 찾고, 가장 좋은 경로의 승차 지점 실시간 도착정보를 함께 알려줍니다. '
         + '저장한 길에 사용자가 즐겨찾기한 경로가 있으면 그 경로가 best(favorite: true)예요. '
-        + '저장한 길 이름(trip)이나 출발지·도착지(from, to: 장소 이름이나 주소)를 주세요. 한국 대중교통만 됩니다.',
+        + '저장한 길 이름(trip)이나 출발지·도착지(from, to: 장소 이름이나 주소)를 주세요. 저장한 길에 경유지가 있으면 그곳을 거치는 경로만, '
+        + 'via를 주면 그곳을 거쳐 가는 경로를 찾아요(예: 강남역). 한국 대중교통만 됩니다.',
       input: {
         type: 'object',
         properties: {
           trip: {type: 'string', description: '저장한 길 이름 (예: 출근)'},
           from: {type: 'string', description: '출발지 장소 이름이나 주소'},
           to: {type: 'string', description: '도착지 장소 이름이나 주소'},
+          via: {type: 'string', description: '거쳐 갈 곳 (선택, 예: 강남역)'},
         },
         additionalProperties: false,
       },
@@ -93,23 +95,27 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
       run: async ({args, userData}) => {
         let origin;
         let destination;
+        let via = null;
         let pins = [];
         if (args.trip) {
           const trip = savedTrips(userData).find(t => t.name === String(args.trip).trim());
           if (!trip) throw new ApiError(404, `저장한 길 "${args.trip}"이(가) 없어요. saved_trips로 이름을 확인하세요.`);
           ({origin, destination} = trip);
+          via = trip.via || null;
           pins = pinsOf(trip);
         } else {
           if (!args.from || !args.to) throw new ApiError(400, 'trip 또는 from·to가 필요해요.');
           [origin, destination] = await Promise.all([place(args.from, '출발지'), place(args.to, '도착지')]);
         }
+        if (args.via) via = await place(args.via, '경유지');
         const url = new URL('http://haru/');
-        url.search = new URLSearchParams({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y}).toString();
+        url.search = new URLSearchParams({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y, ...(via ? {vx: via.x, vy: via.y} : {})}).toString();
         const found = await searchRoutes({url});
         const {fetchedAt} = found;
         // 사용자가 즐겨찾기한 경로가 있으면 그 경로를 best로 (사용자가 늘 타는 길)
         const routes = orderRoutes(found.routes, pins);
-        if (!routes.length) return {from: origin.name, to: destination.name, routes: [], note: '대중교통 경로가 없어요.'};
+        const where = {from: origin.name, to: destination.name, ...(via ? {via: via.name} : {})};
+        if (!routes.length) return {...where, routes: [], note: '대중교통 경로가 없어요.'};
         let live;
         try {
           const liveUrl = new URL('http://haru/');
@@ -118,7 +124,7 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
         } catch {
           live = '실시간 도착정보를 가져오지 못했어요.';
         }
-        return {from: origin.name, to: destination.name, fetchedAt, best: routeText(routes[0]), bestLiveArrivals: live, others: routes.slice(1, 3).map(routeText)};
+        return {...where, fetchedAt, best: routeText(routes[0]), bestLiveArrivals: live, others: routes.slice(1, 3).map(routeText)};
       },
     },
   ];

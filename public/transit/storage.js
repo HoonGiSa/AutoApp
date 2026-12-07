@@ -1,4 +1,5 @@
 // 저장한 이동(출발지·도착지)을 보관합니다. 기기에 두고, 로그인했으면 계정별 서버에도 저장합니다 (화면이 /sync.js의 syncedStorage를 넘김).
+// 경유지(via)는 선택: 있으면 그곳을 거치는 경로만 찾습니다 (서버 modules/transit/via.mjs).
 // 경로나 도착정보 결과는 금방 낡으므로 저장하지 않습니다. 즐겨찾기한 경로는 알아보는 열쇠(route-pins.js)만 pinnedRoutes에 둡니다.
 import {MAX_PINS, pinsOf, validPinKey} from './route-pins.js';
 
@@ -21,8 +22,12 @@ function validTrip(t) {
     && t.name.trim().length > 0
     && t.name.length <= 40
     && validPlace(t.origin)
-    && validPlace(t.destination);
+    && validPlace(t.destination)
+    && (t.via == null || validPlace(t.via));
 }
+
+// 'A → 경유지 → B' (목록·위젯에 보이는 길 설명)
+export const tripPath = trip => [trip.origin, trip.via, trip.destination].filter(Boolean).map(p => p.name).join(' → ');
 
 export function createTripRepository(storage) {
   function read() {
@@ -65,7 +70,7 @@ export function createTripRepository(storage) {
     },
 
     async save(input) {
-      if (!validTrip(input)) throw new Error('이름과 선택한 출발지·도착지를 확인하세요.');
+      if (!validTrip(input)) throw new Error('이름과 선택한 출발지·경유지·도착지를 확인하세요.');
       const items = read();
       const index = items.findIndex(t => t.id === input.id);
       if (input.id && index < 0) throw new Error('이동 정보가 다른 창에서 삭제되었습니다. 새 이동으로 저장하세요.');
@@ -78,6 +83,7 @@ export function createTripRepository(storage) {
         name,
         origin: input.origin,
         destination: input.destination,
+        ...(input.via ? {via: input.via} : {}),
         updatedAt: new Date().toISOString(),
       };
       // 이름만 바꿀 때 즐겨찾기한 경로를 잃지 않습니다.

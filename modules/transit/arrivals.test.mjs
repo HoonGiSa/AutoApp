@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {arrivalTargets,parseSubway,parseSeoulBus,parseGyeonggiBus,createArrivalService} from './arrivals.mjs';
+import {arrivalTargets,parseSubway,parseSeoulBus,parseGyeonggiBus,parseIncheonBus,createArrivalService} from './arrivals.mjs';
 const target={provider:'subway',station:'가산디지털단지',lineId:'1001',nextStation:'구로'};
 test('City Hall southbound matches Seoul alias without admitting northbound or other lines',()=>{
  const t={provider:'subway',station:'시청',lineId:'1001',nextStation:'서울역'};
@@ -35,9 +35,23 @@ test('missing keys do not call APIs; repeated requests are coalesced and expire'
 test('provider selection follows bus data provider, not station city; API errors are sanitized',async()=>{
  const [t]=arrivalTargets({trafficType:2,startStationCityCode:1000,startLocalStationID:'117000315',lane:[{busNo:'21',busProviderCode:2,busLocalBlID:'213000002'}]});
  assert.equal(t.provider,'gyeonggiBus');assert.equal(t.stationId,'117000315');
- // ODsay BIS 코드: 4 서울, 10 서울마을, 2 경기, 9 경기마을, 그 밖(6 인천 등)은 아직 연결 안 함
+ // ODsay BIS 코드: 4 서울, 10 서울마을, 2 경기, 9 경기마을, 6 인천, 그 밖(3 대전 등)은 아직 연결 안 함
  const provider=code=>arrivalTargets({trafficType:2,startLocalStationID:'1',startArsID:'38-112',lane:[{busNo:'1',busProviderCode:code,busLocalBlID:'1'}]})[0].provider;
- assert.deepEqual([4,10,2,9,6].map(provider),['seoulBus','seoulBus','gyeonggiBus','gyeonggiBus','unsupported']);
+ assert.deepEqual([4,10,2,9,6,3].map(provider),['seoulBus','seoulBus','gyeonggiBus','gyeonggiBus','incheonBus','unsupported']);
  const service=createArrivalService({env:{GYEONGGI_BUS_API_KEY:'secret'},fetchJson:async()=>{throw new Error('secret-bearing URL');}});
  const result=await service.get(t);assert.equal(result.status,'error');assert.ok(!JSON.stringify(result).includes('secret'));
+});
+test('Incheon bus: XML items for the same route and stop, nearest two, last bus; gateway errors are errors',async()=>{
+ const t={provider:'incheonBus',routeId:'365000180',stationId:'366000197',label:'111-2'};
+ const item=(route,sec,stops,last='0')=>`<itemList><BSTOPID>366000197</BSTOPID><ROUTEID>${route}</ROUTEID><ARRIVALESTIMATETIME>${sec}</ARRIVALESTIMATETIME><REST_STOP_COUNT>${stops}</REST_STOP_COUNT><LASTBUSYN>${last}</LASTBUSYN></itemList>`;
+ const xml=`<?xml version="1.0"?><ServiceResult><msgHeader><resultCode>0</resultCode></msgHeader><msgBody>${item('365000180',900,6,'1')}${item('365000180',40,1)}${item('365000180',491,3)}${item('365000041',10,1)}</msgBody></ServiceResult>`;
+ const result=parseIncheonBus(xml,t);
+ assert.deepEqual(result.map(r=>r.message),['곧 도착 · 1정류장 전','약 9분 후 · 3정류장 전']);
+ assert.equal(parseIncheonBus(xml.replace('491','2000'),t)[1].message,'약 15분 후 · 6정류장 전 · 막차');
+ assert.deepEqual(parseIncheonBus('<ServiceResult><msgHeader><resultCode>4</resultCode></msgHeader></ServiceResult>',t),[]);
+ assert.throws(()=>parseIncheonBus('<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>04</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>',t));
+ let asked;const service=createArrivalService({env:{INCHEON_BUS_API_KEY:'secret'},fetchJson:async()=>{throw new Error('json');},fetchText:async url=>{asked=url;return xml;}});
+ const ok=await service.get(t);assert.equal(ok.status,'ok');assert.equal(asked.pathname,'/6280000/busArrivalService/getBusArrivalList');
+ assert.equal(asked.searchParams.get('bstopId'),'366000197');assert.equal(asked.searchParams.get('routeId'),'365000180');
+ assert.equal((await createArrivalService({env:{},fetchJson:async()=>({})}).get(t)).status,'needs_setup');
 });

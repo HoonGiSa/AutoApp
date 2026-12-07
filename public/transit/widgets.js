@@ -3,7 +3,7 @@
 //   options()  : 추가할 때 고를 설정 목록 {choices: [{label, detail, settings}], empty}. 없으면 생략.
 //   render(frame, settings) : frame.body에 내용을 그리고, 멈출 때 부를 정리 함수를 돌려줍니다.
 //     frame = {body, setTitle(text), setLink(href), onRefresh(fn)}
-import {createTripRepository} from '/transit/storage.js';
+import {createTripRepository, tripPath} from '/transit/storage.js';
 import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
@@ -37,7 +37,7 @@ const commute = {
     return {
       choices: items.map(trip => ({
         label: trip.name,
-        detail: `${trip.origin.name} → ${trip.destination.name}`,
+        detail: tripPath(trip),
         settings: {tripId: trip.id},
       })),
       empty: '대중교통 기능에서 자주 가는 길을 먼저 저장해 주세요.',
@@ -93,7 +93,7 @@ const commute = {
       frame.setLink(tripLink(trip));
       frame.body.replaceChildren(el('p', 'widget-empty', '경로를 확인하고 있어요…'));
       try {
-        const data = await searchRoutes({sx: trip.origin.x, sy: trip.origin.y, ex: trip.destination.x, ey: trip.destination.y});
+        const data = await searchRoutes({sx: trip.origin.x, sy: trip.origin.y, ex: trip.destination.x, ey: trip.destination.y, ...(trip.via ? {vx: trip.via.x, vy: trip.via.y} : {})});
         if (stopped) return;
         route = orderRoutes(data.routes, pinsOf(trip))[0]; // 즐겨찾기한 경로가 있으면 그 경로
         if (!route) {
@@ -146,7 +146,7 @@ const shortcuts = {
       list.append(...items.map((trip, index) => {
         const link = el('a', 'favorite ' + hueAt(index));
         link.href = tripLink(trip);
-        link.append(el('strong', '', trip.name), el('span', '', `${trip.origin.name} → ${trip.destination.name}`));
+        link.append(el('strong', '', trip.name), el('span', '', tripPath(trip)));
         return link;
       }));
       frame.body.replaceChildren(list);

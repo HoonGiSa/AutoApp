@@ -39,7 +39,8 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
 data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더), push-keys.json (알림 서버 키, 처음 쓸 때 생성),
                         calendar-holidays.json (공휴일 캐시)
 modules/index.mjs       기능 모듈 목록
-modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
+modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구). 경유지는 via.mjs: 두 구간을 따로 검색해 이어 붙임
+                        (ODsay는 경로를 20개 남짓만 줘서 환승 많은 길이 빠지기 때문, 700m 안이면 도보로 대신)
 modules/calendar/       캘린더 모듈: store(SQL)·service(권한·공유·일정 저장)·recur(반복·KST 날짜)·lunar(음력, lunar-data.mjs 1990~2050 표)·
                         holidays(천문연 공휴일)·reminders(일정 알림, 1분마다)·tools(하루 도구, 날짜 말 알아듣기)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)

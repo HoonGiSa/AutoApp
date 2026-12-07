@@ -1,4 +1,4 @@
-import {createTripRepository} from '/transit/storage.js';
+import {createTripRepository, tripPath} from '/transit/storage.js';
 import {syncedStorage} from '/sync.js';
 import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
@@ -11,16 +11,17 @@ import {TRANSIT_ICONS} from '/transit/icons.js';
 // 대중교통 화면.
 // 흐름: 자주 가는 길을 누르거나 출발지·도착지를 고르면 → 바로 경로를 찾고
 //       → 가장 좋은 경로를 펼쳐 승차 지점의 실시간 도착정보를 보여줍니다.
+// 경유지(선택): '+ 경유지'로 칸을 열고 고르면 그곳을 거치는 경로만 찾습니다 (늘 타는 환승 길이 목록에 안 나올 때).
 
 const API = '/api/transit';
-const SIDES = ['origin', 'destination'];
+const SIDES = ['origin', 'via', 'destination'];
 const LIVE_REFRESH_MS = 30000;
 const SEARCH_DELAY_MS = 350;
 
 const repository = createTripRepository(syncedStorage);
 
 const $ = id => document.getElementById(id);
-const state = {origin: null, destination: null};
+const state = {origin: null, via: null, destination: null};
 let trips = []; // 저장한 이동 (화면 표시용 사본)
 let activeTripId = null;
 let editing = false;
@@ -50,7 +51,19 @@ async function get(path) {
 }
 
 const samePlace = (a, b) => a && b && String(a.x) === String(b.x) && String(a.y) === String(b.y);
-const matchingTrip = () => trips.find(t => samePlace(t.origin, state.origin) && samePlace(t.destination, state.destination));
+const sameVia = (a, b) => (!a && !b) || samePlace(a, b);
+const matchingTrip = () => trips.find(t => samePlace(t.origin, state.origin) && samePlace(t.destination, state.destination) && sameVia(t.via, state.via));
+
+// 경유지 칸: 열려 있으면 경유지를 골라야 경로를 찾습니다.
+const viaOpen = () => !$('via-form').hidden;
+function showVia(open) {
+  $('via-form').hidden = !open;
+  $('via-divider').hidden = !open;
+  $('add-via').hidden = open;
+  if (!open) setPlace('via', null);
+}
+// 아직 안 고른 칸 (출발 → 경유지 → 도착 순)
+const missingSide = () => ['origin', ...(viaOpen() ? ['via'] : []), 'destination'].find(side => !state[side]);
 
 function stopLive() {
   live.version++;
@@ -122,8 +135,8 @@ function choosePlace(side, place) {
   setPlace(side, place);
   activeTripId = matchingTrip()?.id ?? null;
   renderFavorites();
-  const other = side === 'origin' ? 'destination' : 'origin';
-  if (!state[other]) $(other).focus();
+  const missing = missingSide();
+  if (missing) $(missing).focus();
   else {
     $(side).blur();
     findRoutes();
@@ -149,6 +162,14 @@ for (const side of SIDES) {
   });
   $(side + '-form').querySelector('.clear').onclick = () => {
     hideSuggestions();
+    if (side === 'via') {
+      // 경유지 빼기: 칸을 닫고, 출발·도착이 있으면 바로 다시 찾음
+      showVia(false);
+      activeTripId = matchingTrip()?.id ?? null;
+      renderFavorites();
+      if (state.origin && state.destination) findRoutes();
+      return;
+    }
     setPlace(side, null);
     activeTripId = null;
     clearRoutes();
@@ -157,6 +178,13 @@ for (const side of SIDES) {
   };
 }
 
+$('add-via').onclick = () => {
+  showVia(true);
+  clearRoutes();
+  $('via').focus();
+};
+
+// 출발·도착만 바꿈 (경유지는 돌아오는 길에도 그대로)
 $('swap').onclick = () => {
   hideSuggestions();
   const before = {origin: {place: state.origin, text: $('origin').value}, destination: {place: state.destination, text: $('destination').value}};
@@ -168,7 +196,7 @@ $('swap').onclick = () => {
   }
   activeTripId = matchingTrip()?.id ?? null;
   renderFavorites();
-  if (state.origin && state.destination) findRoutes();
+  if (!missingSide()) findRoutes();
   else clearRoutes();
 };
 
@@ -192,7 +220,7 @@ async function renderFavorites() {
     box.replaceChildren(...trips.map((trip, index) => {
       const chip = el('button', `card favorite ${hueAt(index)}` + (trip.id === activeTripId ? ' active' : ''));
       chip.type = 'button';
-      chip.append(el('strong', '', trip.name), el('span', '', `${trip.origin.name} → ${trip.destination.name}`));
+      chip.append(el('strong', '', trip.name), el('span', '', tripPath(trip)));
       if (editing) {
         chip.append(el('span', 'remove', '−'));
         chip.setAttribute('aria-label', trip.name + ' 삭제');
@@ -210,6 +238,8 @@ function loadTrip(trip) {
   hideSuggestions();
   activeTripId = trip.id;
   setPlace('origin', trip.origin);
+  showVia(Boolean(trip.via));
+  if (trip.via) setPlace('via', trip.via);
   setPlace('destination', trip.destination);
   renderFavorites();
   findRoutes();
@@ -239,9 +269,9 @@ function updateSaveButton() {
 }
 
 $('save-trip').onclick = () => {
-  if (!state.origin || !state.destination) return;
+  if (missingSide()) return;
   const match = matchingTrip();
-  $('save-summary').textContent = `${state.origin.name} → ${state.destination.name}`;
+  $('save-summary').textContent = tripPath(state);
   $('trip-name').value = match?.name || '';
   $('save-error').hidden = true;
   $('save-dialog').showModal();
@@ -258,6 +288,7 @@ $('save-form').addEventListener('submit', async event => {
       name: $('trip-name').value,
       origin: state.origin,
       destination: state.destination,
+      via: state.via,
     });
     activeTripId = trip.id;
     $('save-dialog').close();
@@ -275,22 +306,23 @@ window.addEventListener('storage', () => renderFavorites());
 // ── 경로 찾기 ─────────────────────────────
 
 async function findRoutes() {
-  if (!state.origin || !state.destination) return;
+  if (missingSide()) return;
   stopLive();
   const current = ++routeVersion;
   const origin = state.origin;
   const destination = state.destination;
+  const via = state.via;
   $('results').hidden = false;
   $('results-meta').textContent = '경로를 찾고 있어요…';
   $('refresh-routes').classList.add('spinning');
   $('refresh-routes').disabled = true;
   $('route-list').replaceChildren();
   try {
-    const data = await searchRoutes({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y});
+    const data = await searchRoutes({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y, ...(via ? {vx: via.x, vy: via.y} : {})});
     if (current !== routeVersion) return;
     const fetchedAt = new Date(data.fetchedAt);
     $('results-meta').textContent = data.routes.length
-      ? `${data.routes.length}개 경로 · ${clock(fetchedAt)} 기준`
+      ? `${via ? `${via.name} 경유 · ` : ''}${data.routes.length}개 경로 · ${clock(fetchedAt)} 기준`
       : '조회 가능한 경로가 없어요. 장소를 확인해 주세요.';
     // 저장한 길이면 즐겨찾기한 경로를 맨 위로 올립니다.
     const trip = matchingTrip();

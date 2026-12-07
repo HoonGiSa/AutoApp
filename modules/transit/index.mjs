@@ -7,6 +7,7 @@ import {odsayError} from './odsay-errors.mjs';
 import {createRouteTokens} from './route-token.mjs';
 import {summarizeRoutes} from './routes.mjs';
 import {transitTools} from './tools.mjs';
+import {combinePaths, TOO_CLOSE_CODE, walkingPath} from './via.mjs';
 
 // 대중교통 모듈: 장소 검색, 경로 검색, 승차 지점 실시간 도착정보.
 // API 주소는 /api/transit/<path> 입니다.
@@ -60,24 +61,29 @@ export function createTransitModule({env = process.env, fetchJson}) {
     return {places: await searchPlaces({query: url.searchParams.get('q'), kind, env, fetchJson})};
   }
 
-  // 서버가 ODsay 서버 키(IP 인증)로 경로를 검색합니다.
-  async function searchRoutes({url}) {
-    const params = {
-      SX: coordinate(url.searchParams.get('sx'), -180, 180),
-      SY: coordinate(url.searchParams.get('sy'), -90, 90),
-      EX: coordinate(url.searchParams.get('ex'), -180, 180),
-      EY: coordinate(url.searchParams.get('ey'), -90, 90),
-      apiKey: requireEnv('ODSAY_API_KEY', env),
-    };
+  // 서버가 ODsay 서버 키(IP 인증)로 경로를 검색합니다. allowWalk: 700m 안이라 경로가 없으면 걷기 구간으로.
+  async function odsayPaths(from, to, {allowWalk = false} = {}) {
     const endpoint = new URL('https://api.odsay.com/v1/api/searchPubTransPathT');
-    endpoint.search = new URLSearchParams(params).toString();
+    endpoint.search = new URLSearchParams({SX: from.x, SY: from.y, EX: to.x, EY: to.y, apiKey: requireEnv('ODSAY_API_KEY', env)}).toString();
     const data = await fetchJson(endpoint);
     const failure = odsayError(data);
     if (failure) {
+      if (allowWalk && failure.code === TOO_CLOSE_CODE) return [walkingPath(from, to)];
       console.warn('Route provider rejected request', JSON.stringify({code: failure.code, reason: failure.reason}));
       throw new ApiError(502, failure.message);
     }
-    return routeResult(data.result?.path || []);
+    return data.result?.path || [];
+  }
+
+  // 경유지(vx·vy)가 있으면 앞·뒤 구간을 따로 찾아 이어 붙입니다 (via.mjs).
+  async function searchRoutes({url}) {
+    const point = (x, y) => ({x: coordinate(url.searchParams.get(x), -180, 180), y: coordinate(url.searchParams.get(y), -90, 90)});
+    const origin = point('sx', 'sy');
+    const destination = point('ex', 'ey');
+    if (!url.searchParams.has('vx') && !url.searchParams.has('vy')) return routeResult(await odsayPaths(origin, destination));
+    const via = point('vx', 'vy');
+    const [first, second] = await Promise.all([odsayPaths(origin, via, {allowWalk: true}), odsayPaths(via, destination, {allowWalk: true})]);
+    return routeResult(combinePaths(first, second));
   }
 
   async function liveArrivals({url}) {

@@ -1,4 +1,4 @@
-// 승차 지점의 실시간 도착정보: 서울 지하철, 서울 버스, 경기 버스.
+// 승차 지점의 실시간 도착정보: 서울 지하철, 서울 버스, 경기 버스, 인천 버스.
 // 1) arrivalTargets: ODsay 경로 구간에서 조회 대상을 만듭니다.
 // 2) parse*: 각 기관 응답에서 같은 노선·같은 방향의 도착정보만 골라냅니다.
 // 3) createArrivalService: 키 확인, 30초 캐시, 오류 정리를 맡습니다.
@@ -22,6 +22,7 @@ const SEOUL_CITY_CODE = 1000;
 // 마을버스도 같은 서울·경기 도착정보 API에 있습니다. (2026-12-07 전엔 서울을 10만 봐서 일반 서울 버스가 '연결 안 함'으로 나왔음)
 const SEOUL_BUS_PROVIDERS = [4, 10];
 const GYEONGGI_BUS_PROVIDERS = [2, 9];
+const INCHEON_BUS_PROVIDERS = [6];
 const CACHE_MS = 30000;
 const CACHE_LIMIT = 300;
 const STALE_MS = 120000;
@@ -45,7 +46,9 @@ export function arrivalTargets(segment) {
     const providerCode = Number(lane.busProviderCode);
     return {
       ...common,
-      provider: SEOUL_BUS_PROVIDERS.includes(providerCode) ? 'seoulBus' : GYEONGGI_BUS_PROVIDERS.includes(providerCode) ? 'gyeonggiBus' : 'unsupported',
+      provider: SEOUL_BUS_PROVIDERS.includes(providerCode) ? 'seoulBus'
+        : GYEONGGI_BUS_PROVIDERS.includes(providerCode) ? 'gyeonggiBus'
+          : INCHEON_BUS_PROVIDERS.includes(providerCode) ? 'incheonBus' : 'unsupported',
       routeId: String(lane.busLocalBlID || ''),
       stationId: String(segment.startLocalStationID || ''),
       arsId: String(segment.startArsID || '').replace(/-/g, ''),
@@ -119,7 +122,34 @@ export function parseGyeonggiBus(data, target) {
   });
 }
 
-const KEY_NAMES = {subway: 'SEOUL_SUBWAY_API_KEY', seoulBus: 'SEOUL_BUS_API_KEY', gyeonggiBus: 'GYEONGGI_BUS_API_KEY'};
+// 인천 버스(data.go.kr '인천광역시_도착정보 조회')는 XML만 줍니다. 태그 이름이 정해져 있어 작은 파서로 읽습니다.
+// 버스 한 대가 itemList 하나: ARRIVALESTIMATETIME(도착까지 초), REST_STOP_COUNT(몇 정류장 전), LASTBUSYN(1 막차).
+const xmlValue = (xml, tag) => {
+  const value = xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1];
+  return value == null ? null : value.trim();
+};
+
+export function parseIncheonBus(xml, target) {
+  const code = xmlValue(xml, 'resultCode');
+  // 데이터 없음(공공데이터포털 표준 03, 인천 4)은 빈 결과. 게이트웨이 오류(cmmMsgHeader)는 resultCode가 없음
+  if (['3', '03', '4', '04'].includes(code)) return [];
+  if (!['0', '00'].includes(code)) throw new Error('인천 버스 서비스 인증·호출 한도 또는 응답 오류를 확인하세요.');
+  return [...xml.matchAll(/<itemList>([\s\S]*?)<\/itemList>/g)]
+    .map(m => m[1])
+    .filter(item => xmlValue(item, 'ROUTEID') === target.routeId && xmlValue(item, 'BSTOPID') === target.stationId)
+    .map(item => ({seconds: number(xmlValue(item, 'ARRIVALESTIMATETIME')), stops: number(xmlValue(item, 'REST_STOP_COUNT')), last: xmlValue(item, 'LASTBUSYN') === '1'}))
+    .filter(bus => bus.seconds !== null)
+    .sort((a, b) => a.seconds - b.seconds)
+    .slice(0, 2)
+    .map(bus => ({
+      message: `${bus.seconds < 60 ? '곧 도착' : `약 ${Math.ceil(bus.seconds / 60)}분 후`}${bus.stops !== null ? ' · ' + bus.stops + '정류장 전' : ''}${bus.last ? ' · 막차' : ''}`,
+      seconds: bus.seconds,
+      destination: '',
+      sourceTime: null,
+    }));
+}
+
+const KEY_NAMES = {subway: 'SEOUL_SUBWAY_API_KEY', seoulBus: 'SEOUL_BUS_API_KEY', gyeonggiBus: 'GYEONGGI_BUS_API_KEY', incheonBus: 'INCHEON_BUS_API_KEY'};
 
 function requestFor(target, secret) {
   if (target.provider === 'subway') {
@@ -132,6 +162,12 @@ function requestFor(target, secret) {
     const url = new URL('http://ws.bus.go.kr/api/rest/stationinfo/getStationByUid');
     url.search = new URLSearchParams({serviceKey: secret, arsId: target.arsId, resultType: 'json'});
     return {url, parse: parseSeoulBus};
+  }
+  if (target.provider === 'incheonBus') {
+    // 정류소 + 노선을 지정하는 '버스도착정보항목조회'. 정류소·노선 ID는 ODsay가 주는 9자리 그대로
+    const url = new URL('https://apis.data.go.kr/6280000/busArrivalService/getBusArrivalList');
+    url.search = new URLSearchParams({serviceKey: secret, pageNo: '1', numOfRows: '10', bstopId: target.stationId, routeId: target.routeId});
+    return {url, parse: parseIncheonBus, text: true};
   }
   const url = new URL('https://apis.data.go.kr/6410000/busarrivalservice/v2/getBusArrivalListv2');
   url.search = new URLSearchParams({serviceKey: secret, stationId: target.stationId, format: 'json'});
@@ -161,7 +197,14 @@ function markStale(arrivals, now) {
   }
 }
 
-export function createArrivalService({env = process.env, fetchJson, now = () => Date.now()}) {
+// XML을 주는 기관(인천 버스)용. 오류에는 키가 든 주소를 담지 않습니다.
+async function fetchXml(url) {
+  const response = await fetch(url, {signal: AbortSignal.timeout(15000)});
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
+export function createArrivalService({env = process.env, fetchJson, fetchText = fetchXml, now = () => Date.now()}) {
   const cache = new Map();
 
   async function query(target) {
@@ -171,8 +214,8 @@ export function createArrivalService({env = process.env, fetchJson, now = () => 
       try {
         secret = decodeURIComponent(secret); // 공공데이터포털의 인코딩된 키도 받습니다.
       } catch {}
-      const {url, parse} = requestFor(target, secret);
-      const arrivals = parse(await fetchJson(url), target);
+      const {url, parse, text} = requestFor(target, secret);
+      const arrivals = parse(await (text ? fetchText(url) : fetchJson(url)), target);
       markStale(arrivals, now());
       return {
         ...base,
