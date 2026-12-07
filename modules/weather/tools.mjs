@@ -13,10 +13,39 @@ function shorten(data) {
   return out;
 }
 
+// 미리 챙기기(core/hunbis/prefetch.mjs): 날씨를 묻는 말이면 미리 받음. 지역은 '날씨' 바로 앞 낱말(시간·군말은 건너뜀), 없으면 저장한 첫 지역.
+const WEATHER_WORDS = /날씨|기온|온도|예보|강수|미세먼지|초미세|황사|자외선|일출|일몰|해\s?(?:뜨|지)|우산|비\s?(?:와|오|올|내리|소식|예보)|눈\s?(?:와|오|올|내리)|더워|덥|추워|춥|쌀쌀|습해|바람\s?(?:불|세)|태풍|장마/;
+const PLACE_BEFORE = /(?:날씨|기온|온도|예보|강수|미세먼지|초미세|황사|자외선|일출|일몰)/;
+const NOT_PLACE = new Set(['오늘', '내일', '모레', '글피', '어제', '지금', '현재', '요즘', '이번', '이번주', '다음주', '주말', '이번 주말', '아침', '점심', '저녁', '밤', '새벽', '오전', '오후', '낮',
+  '하루', '하루야', '혹시', '그럼', '그러면', '근데', '우리', '여기', '거기', '이곳', '동네', '우리동네', '집', '밖', '바깥', '실시간', '주간', '시간별', '전국', '한국', '오늘의', '내일의', '좀', '요새', '당장']);
+const PARTICLE = /(?:은|는|이|가|의|에|에서|쪽|지역)$/;
+const VERB_END = /(?:는데|인데|려고|하면|가면|가서|갈|가는|하는|할|해서|있는|없는)$/;
+
+export function weatherPrefetch({text, userData}) {
+  if (!WEATHER_WORDS.test(text)) return null;
+  const at = text.search(PLACE_BEFORE);
+  if (at <= 0) return {};
+  const words = text.slice(0, at).trim().split(/\s+/).map(w => w.replace(/[?!.,~]/g, '').replace(PARTICLE, '')).filter(Boolean);
+  const skip = word => NOT_PLACE.has(word) || /^\d/.test(word) || /^(?:이번|다음|지난)/.test(word);
+  const place = [];
+  for (let i = words.length - 1; i >= 0 && place.length < 2; i--) {
+    const word = words[i];
+    if (skip(word)) { if (place.length) break; continue; } // 지역 낱말을 찾은 뒤 시간·군말이 나오면 거기까지
+    if (word.length < 2 || VERB_END.test(word)) break; // '부산 가는데 날씨' 같은 말은 지역을 못 정함 → 저장한 지역
+    place.unshift(word);
+  }
+  if (!place.length) return {};
+  const name = place.join(' ');
+  const saved = userData(PLACES_KEY);
+  if (Array.isArray(saved) && saved[0]?.name?.includes(name)) return {}; // 저장한 첫 지역이면 저장된 위치 그대로
+  return {place: name};
+}
+
 export function weatherTools({findPlace, current}) {
   return [
     {
       name: 'weather',
+      prefetch: weatherPrefetch,
       description: '한국 지역의 현재 날씨, 시간별·주간 예보, 미세먼지, 자외선, 일출·일몰을 기상청 자료로 알려줍니다. '
         + 'place를 비우면 사용자가 하루 날씨에 저장한 첫 지역을 씁니다.',
       input: {

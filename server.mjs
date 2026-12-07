@@ -6,6 +6,7 @@ import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createMcpRoutes} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
+import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
 import {createSpeechRoutes} from './core/hunbis/speech.mjs';
@@ -52,7 +53,9 @@ export function createServerApp(db, env = process.env) {
   const forget = createSessionForget({env});
   // 백그라운드 알림(웹 푸시): 하루 답이 끝났을 때 앱 밖이면 휴대폰에 알림
   const push = createPush({db, env});
-  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser});
+  // 미리 챙기기: 질문에 맞는 하루 기능 자료(날씨·교통…)를 먼저 받아 질문과 함께 보냄 (도구의 prefetch, core/hunbis/prefetch.mjs)
+  const prefetch = createPrefetcher({db, modules});
+  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
   // 하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성으로 읽은 소리 파일 (/api/hunbis/speech)

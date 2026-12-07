@@ -25,7 +25,7 @@ const sse = events => new Response(new ReadableStream({
   },
 }), {status: 200, headers: {'Content-Type': 'text/event-stream'}});
 
-function setup(gateway, {siriWaitMs = 1000} = {}) {
+function setup(gateway, {siriWaitMs = 1000, prefetch = null} = {}) {
   const forgotten = [];
   const notices = [];
   const db = openDb(':memory:');
@@ -33,7 +33,7 @@ function setup(gateway, {siriWaitMs = 1000} = {}) {
   const calls = [];
   const fetchImpl = async (url, options) => { calls.push({url, options, body: JSON.parse(options.body)}); return gateway(); };
   const auth = createAuth({db, env: ENV, moduleIds: ['transit']});
-  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push({agentId, session}), notify: async (userId, message) => { notices.push({userId, ...message}); }});
+  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push({agentId, session}), notify: async (userId, message) => { notices.push({userId, ...message}); }, prefetch});
   const siri = createSiriRoutes({db, messenger, waitMs: siriWaitMs});
   const app = createApp({modules: [], env: ENV, auth, routes: [...messenger.routes, ...siri]});
   const store = createAccountStore(db);
@@ -421,5 +421,22 @@ test('the OpenClaw "No response" placeholder counts as a failure, not an answer'
   assert.equal(reply.body.next, 'stop');
   const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + reply.body.conversation, cookie: t.cookie(t.owner)})).body.messages;
   assert.deepEqual(saved.map(m => [m.role, m.status, m.text]), [['user', 'done', '안녕'], ['assistant', 'error', '']], '영어 문구는 저장하지 않음');
+  t.done();
+});
+
+test('prefetched app data goes between the voice hint and the question, but is never saved', async () => {
+  const gathered = [];
+  const prefetch = {gather: async (account, text) => { gathered.push({user: account.id, text}); return text.includes('날씨') ? '[하루 앱 자료] 날씨 맑음' : ''; }};
+  const t = setup(() => sse([{type: 'response.output_text.delta', delta: '맑아요.'}, '[DONE]']), {prefetch});
+  const cookie = t.cookie(t.owner);
+  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '내일 날씨', voice: true}});
+  assert.equal(t.calls.at(-1).body.input[0].content[0].text, `${VOICE_HINT}\n\n[하루 앱 자료] 날씨 맑음\n\n내일 날씨`, '안내 → 앱 자료 → 질문');
+  const plain = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {conversation: (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations[0].id, text: '안녕'}});
+  assert.equal(plain.status, 200);
+  assert.equal(t.calls.at(-1).body.input[0].content[0].text, '안녕', '챙긴 게 없으면 그대로');
+  assert.deepEqual(gathered.map(g => g.user), [t.owner.id, t.owner.id]);
+  const conversation = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations[0];
+  const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + conversation.id, cookie})).body.messages;
+  assert.ok(saved.every(m => !m.text.includes('하루 앱 자료')), '기록엔 앱 자료가 안 남음');
   t.done();
 });

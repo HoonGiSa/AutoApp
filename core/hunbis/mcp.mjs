@@ -16,11 +16,20 @@ const RESULT_MAX = 12000; // 도구 결과 최대 글자 수 (AI에게 넘기는
 export const MCP_INSTRUCTIONS = [
   '하루(Haru)는 이 사용자의 가족용 생활 앱입니다. 이 서버의 도구는 하루에 있는 기능과 사용자의 저장 정보(저장한 길, 날씨 지역 등)를 씁니다.',
   '대중교통·날씨처럼 하루 도구가 다루는 일은 반드시 하루 도구를 먼저 쓰세요.',
+  '질문 앞에 [하루 앱 자료]가 붙어 있으면 하루 서버가 이 도구로 미리 받아 둔 결과이니, 맞는 자료면 도구를 다시 부르지 말고 그대로 쓰세요.',
   '하루 도구가 없거나, 실패하거나, 답이 부족할 때만 다른 도구(웹 검색 등)를 쓰세요. 그때는 하루가 아닌 다른 출처라고 밝히세요.',
 ].join('\n');
 
 const rpcError = (id, code, message) => ({jsonrpc: '2.0', id: id ?? null, error: {code, message}});
 const rpcResult = (id, result) => ({jsonrpc: '2.0', id, result});
+
+// 도구에 넘기는 userData(key): 그 계정이 하루에 저장한 값 (설정 저장소, JSON). 미리 챙기기(prefetch.mjs)도 같이 씀
+export function userDataReader(settings, userId) {
+  const values = settings.list(userId);
+  return key => {
+    try { return values[key] ? JSON.parse(values[key]) : null; } catch { return null; }
+  };
+}
 
 export function collectTools(modules) {
   return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
@@ -39,12 +48,7 @@ export function createMcpRoutes({db, store, modules}) {
 
   const visible = account => tools.filter(tool => canUse(account, tool.module));
 
-  function userData(userId) {
-    const values = settings.list(userId);
-    return key => {
-      try { return values[key] ? JSON.parse(values[key]) : null; } catch { return null; }
-    };
-  }
+  const userData = userId => userDataReader(settings, userId);
 
   async function callTool(found, params) {
     const tool = visible(found.account).find(t => t.fullName === params?.name);

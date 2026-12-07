@@ -36,6 +36,26 @@ function arrivalText(groups) {
   }));
 }
 
+// 미리 챙기기(core/hunbis/prefetch.mjs) — 순서대로 하나만:
+//   ① 출발지·도착지가 있으면('A에서 B까지/로/가는…') 그 두 곳으로 경로를 새로 찾음
+//   ② 저장한 길 이름(출근·퇴근…)이 있으면 그 길로 찾음
+//   ③ 버스·지하철 같은 말만 있으면 저장한 길 목록
+const TRANSIT_WORDS = /버스|지하철|전철|기차|KTX|SRT|대중교통|환승|정류장|정거장|노선|막차|첫차|배차|몇\s?번|타고|타면|갈아타/;
+const LEAD_WORDS = new Set(['오늘', '내일', '모레', '지금', '이따', '이따가', '아침', '저녁', '밤', '오전', '오후', '하루', '하루야', '혹시', '그럼', '나', '저', '우리', '제가', '내가', '좀', '빨리']);
+const FROM_TO = /(?<!\S)(\S+?(?:\s\S+?){0,3}?)(?:에서|부터)\s+(\S+?(?:\s\S+?){0,3}?)\s*(?:까지|으로|로|가는|가려면|가고|갈|가|방면|행)(?=\s|$|[?!.,])/;
+const clean = words => words.split(/\s+/).filter(w => !LEAD_WORDS.has(w)).join(' ').replace(/[?!.,~]/g, '').trim();
+
+export function routePlan({text, userData}) {
+  const fromTo = text.match(FROM_TO);
+  if (fromTo) {
+    const from = clean(fromTo[1]);
+    const to = clean(fromTo[2]);
+    if (from.length >= 2 && to.length >= 2 && from !== to) return {from, to};
+  }
+  const trip = savedTrips(userData).find(t => t.name?.length >= 2 && text.includes(t.name));
+  return trip ? {trip: trip.name} : null;
+}
+
 export function transitTools({findPlace, searchRoutes, liveArrivals}) {
   async function place(text, label) {
     const found = await findPlace(String(text || '').trim());
@@ -48,6 +68,7 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
       name: 'saved_trips',
       description: '사용자가 하루 대중교통에 저장해 둔 길(예: 출근, 퇴근) 목록을 봅니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},
+      prefetch: ({text, userData}) => (TRANSIT_WORDS.test(text) && !routePlan({text, userData}) ? {} : null),
       run: async ({userData}) => ({
         trips: savedTrips(userData).map(t => ({name: t.name, from: t.origin.name, to: t.destination.name})),
       }),
@@ -65,6 +86,7 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
         },
         additionalProperties: false,
       },
+      prefetch: routePlan,
       run: async ({args, userData}) => {
         let origin;
         let destination;

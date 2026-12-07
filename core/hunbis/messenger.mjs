@@ -70,7 +70,8 @@ const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u
 
 // forgetSession(agentId, session): 지운 대화의 오픈클로 쪽 기억 지우기 (core/hunbis/forget-session.mjs, 서버가 넣어 줌)
 // notify(userId, {title, body, url, tag}): 휴대폰 알림 보내기 (core/push.mjs의 notifyUser, 서버가 넣어 줌)
-export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, notify = null}) {
+// prefetch: 미리 챙기기 (core/hunbis/prefetch.mjs의 createPrefetcher 결과, 서버가 넣어 줌). gather(account, text) → 질문 앞에 붙일 하루 앱 자료
+export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, notify = null, prefetch = null}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
   const settings = gatewaySettings(env);
@@ -149,6 +150,9 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     const run = async (onDelta = () => {}) => {
       let partial = '';
       try {
+        // 미리 챙기기: 질문과 관련된 하루 기능 자료를 먼저 받아 질문 앞에 붙임 (화면엔 글이 먼저 뜨고 '생각 중'인 동안 진행, 실패해도 그냥 보냄)
+        const extra = prefetch && text ? await prefetch.gather(account, text).catch(() => '') : '';
+        if (extra) content[0] = {...content[0], text: [hint, extra, text].filter(Boolean).join('\n\n')}; // 안내 → 앱 자료 → 질문
         const answer = await askHunbis({
           settings, agentId: agentIdFor(account.id), session: conversation.session, content, fetchImpl,
           onDelta: piece => { partial += piece; onDelta(piece); },

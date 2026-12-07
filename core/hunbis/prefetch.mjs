@@ -1,0 +1,63 @@
+import {canUse} from '../auth/access.mjs';
+import {createSettingsStore} from '../settings-store.mjs';
+import {collectTools, userDataReader} from './mcp.mjs';
+
+// 미리 챙기기: 하루(오픈클로)에게 묻기 전에, 질문과 관련된 하루 기능 자료를 하루 서버가 먼저 받아 질문 앞에 붙여 보냅니다.
+// 하루가 도구를 부르고 결과를 받아 다시 답을 쓰는 모델 왕복(한 번에 2~9초)을 줄여서 답이 빨라집니다.
+// 앱 채팅·음성 대화·시리 모두 messenger.startChat을 거치므로 셋 다 적용됩니다.
+//
+// 도구 약속(모든 모듈 공통, AGENTS.md 참고): 도구에 prefetch({text, userData})를 적으면 이 장치가 자동으로 씁니다.
+//   - 이 질문에 그 도구를 미리 돌릴지 정해서, 돌릴 거면 도구 인자(args 객체), 아니면 null을 돌려줍니다.
+//   - 글만 보고 빨리 정합니다(네트워크 없이). 실제로 자료를 받는 건 도구의 run입니다.
+// 계정이 쓸 수 없는 기능의 도구는 돌리지 않고, 시간이 넘거나 실패한 도구는 빼고 보냅니다(그때는 하루가 지금처럼 직접 도구를 씀).
+
+export const PREFETCH_TIMEOUT_MS = 3000;
+const RESULT_MAX = 6000; // 도구 하나 결과 최대 글자 수
+
+const kstTime = date => date.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false});
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
+}
+
+export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, now = () => new Date(), log = console}) {
+  const settings = createSettingsStore(db);
+  const tools = collectTools(modules).filter(tool => typeof tool.prefetch === 'function');
+
+  // → 질문 앞에 붙일 글 (챙긴 게 없으면 '')
+  async function gather(account, text) {
+    if (!text || !tools.length) return '';
+    const userData = userDataReader(settings, account.id);
+    const plans = [];
+    for (const tool of tools) {
+      if (!canUse(account, tool.module)) continue;
+      let args = null;
+      try { args = tool.prefetch({text, userData}); } catch { args = null; }
+      if (args && typeof args === 'object') plans.push({tool, args});
+    }
+    if (!plans.length) return '';
+    const started = Date.now();
+    const results = await Promise.all(plans.map(async ({tool, args}) => {
+      const t0 = Date.now();
+      try {
+        const result = await withTimeout(Promise.resolve(tool.run({args, account, userData})), timeoutMs);
+        const json = JSON.stringify(result);
+        return {ok: true, name: tool.fullName, args, ms: Date.now() - t0, json: json.length > RESULT_MAX ? `${json.slice(0, RESULT_MAX)}…(생략)` : json};
+      } catch (error) {
+        return {ok: false, name: tool.fullName, ms: Date.now() - t0, why: error.message === 'timeout' ? 'timeout' : 'fail'};
+      }
+    }));
+    // 어떤 도구를 얼마나 걸려 챙겼는지만 남김 (질문·장소는 남기지 않음)
+    log.log?.(`미리 챙기기: ${results.map(r => `${r.name} ${r.ok ? '' : `${r.why} `}${r.ms}ms`).join(', ')} (모두 ${Date.now() - started}ms)`);
+    const found = results.filter(r => r.ok);
+    if (!found.length) return '';
+    return [
+      `[하루 앱 자료] 질문과 관련해 하루 서버가 하루 도구로 미리 받아 둔 자료예요 (${kstTime(now())} 기준, 사용자에겐 안 보임).`,
+      '이 자료로 답할 수 있으면 같은 도구를 다시 부르지 말고 바로 답하세요. 질문이 다른 장소·다른 길·다른 날을 묻거나 자료가 부족하면 그때 하루 도구를 쓰세요.',
+      ...found.map(r => `- ${r.name} ${JSON.stringify(r.args)} → ${r.json}`),
+    ].join('\n');
+  }
+
+  return {gather, enabled: tools.length > 0};
+}
