@@ -50,7 +50,7 @@ export function createCalendarStore(db) {
     calendarsOf: userId => all(`SELECT c.id, c.name, c.created_by, c.created_at, m.* FROM calendar_members m JOIN calendars c ON c.id = m.calendar_id
       WHERE m.user_id = ? ORDER BY m.joined_at, c.created_at, c.rowid`, userId)
       .map(row => ({calendar: {id: row.id, name: row.name, createdBy: row.created_by, createdAt: row.created_at}, member: toMember(row)})),
-    membersOf: calendarId => all("SELECT * FROM calendar_members WHERE calendar_id = ? ORDER BY role = 'owner' DESC, joined_at", calendarId).map(toMember),
+    membersOf: calendarId => all("SELECT * FROM calendar_members WHERE calendar_id = ? ORDER BY role = 'owner' DESC, role = 'editor' DESC, joined_at, user_id", calendarId).map(toMember),
     member: (calendarId, userId) => {
       const row = one('SELECT * FROM calendar_members WHERE calendar_id = ? AND user_id = ?', calendarId, userId);
       return row ? toMember(row) : null;
@@ -166,7 +166,7 @@ export function createCalendarStore(db) {
       run('UPDATE calendar_members SET invited_by = NULL WHERE invited_by = ?', userId);
       run('UPDATE calendars SET created_by = NULL WHERE created_by = ?', userId);
     },
-    // 누가 나간 뒤 정리: 보는 사람이 없으면 캘린더 삭제, 관리자가 없으면 가장 오래된 사람이 관리자
+    // 누가 나간 뒤 정리: 보는 사람이 없으면 캘린더 삭제, 관리자가 없으면 편집자 먼저·오래된 사람 순으로 관리자
     settleCalendar(calendarId) {
       const members = store.membersOf(calendarId).filter(m => m.status === 'active');
       if (!members.length) return run('DELETE FROM calendars WHERE id = ?', calendarId);
