@@ -44,6 +44,9 @@ export function metaLine(route) {
   ].filter(Boolean).join(' · '));
 }
 
+// 탈 노선 이름표: 같은 정류장에서 탈 수 있는 버스가 여럿이면 '040 외 1' (막대와 칩이 같이 씀)
+export const lineLabel = segment => shortLine(segment.lines[0]) + (segment.lines.length > 1 ? ` 외 ${segment.lines.length - 1}` : '');
+
 // 구간 막대: 구간 시간에 비례한 길이로 도보·버스·지하철을 노선 색으로 보여줍니다.
 export function segmentBar(route) {
   const bar = el('div', 'segbar');
@@ -54,7 +57,7 @@ export function segmentBar(route) {
     seg.style.flexGrow = String(Math.max(s.minutes || 1, 1));
     if (s.type !== WALK) {
       colored(seg, lineColor(s.type, s.lines[0]));
-      if ((s.minutes || 0) >= 8) seg.textContent = shortLine(s.lines[0]);
+      if ((s.minutes || 0) >= 8) seg.append(el('span', 'seg-label', lineLabel(s))); // 칸이 좁으면 끝이 …로 줄어듦
     }
     bar.append(seg);
   }
@@ -66,8 +69,7 @@ export function lineChips(route) {
   const chips = el('div', 'line-chips');
   route.segments.filter(s => s.type !== WALK).forEach((s, index) => {
     if (index) chips.append('›');
-    const extra = s.lines.length > 1 ? ` 외 ${s.lines.length - 1}` : '';
-    chips.append(colored(el('span', 'line-chip', shortLine(s.lines[0]) + extra), lineColor(s.type, s.lines[0])));
+    chips.append(colored(el('span', 'line-chip', lineLabel(s)), lineColor(s.type, s.lines[0])));
   });
   return chips;
 }

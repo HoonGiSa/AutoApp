@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTransitModule} from './index.mjs';
 import {createTripRepository, tripPath} from '../../public/transit/storage.js';
-import {COMBINED_LIMIT, combinePaths, joinPaths, walkingPath} from './via.mjs';
+import {COMBINED_LIMIT, FIRST_REPEAT, SECOND_REPEAT, combinePaths, joinPaths, walkingPath} from './via.mjs';
 
 // 경유지 경로: 앞·뒤 구간을 따로 찾아 이어 붙임 (늘 타는 환승 길이 ODsay 한 번 검색에 안 나올 때)
 
@@ -26,15 +26,22 @@ test('two legs join into one route; the walks at the stop-over become one transf
   assert.equal(joinPaths(path(null, [walk(1)]), path(5, [walk(1)])).info.totalTime, null);
 });
 
-test('the five fastest of each leg are paired and the fastest pairs are kept', () => {
-  const first = [30, 10, 50, 20, 40, 60, 70].map(t => path(t, [walk(1), ride(1, 'L' + t, 'a', 'v'), walk(1)]));
-  const second = [5, 15, 25, 35, 45, 55].map(t => path(t, [walk(1), ride(2, 'B' + t, 'v', 'z'), walk(1)]));
+test('the five fastest of each leg are paired, fastest first, without the same leg repeating card after card', () => {
+  const first = [30, 10, 50, 20, 40, 60, 70].map(t => path(t, [walk(1), ride(1, 'L' + t, 'a' + t, 'v'), walk(1)]));
+  const second = [5, 15, 25, 35, 45, 55].map(t => path(t, [walk(1), ride(2, 'B' + t, 'v', 'z' + t), walk(1)]));
   const combined = combinePaths(first, second);
   assert.equal(combined.length, COMBINED_LIMIT);
   assert.equal(combined[0].info.totalTime, 15);
   assert.ok(combined.every((p, i) => i === 0 || p.info.totalTime >= combined[i - 1].info.totalTime));
-  assert.ok(!combined.some(p => p.subPath.some(s => s.lane?.[0].name === 'L60' || s.lane?.[0].busNo === 'B55')), '각 구간 빠른 5개만');
+  const names = combined.map(p => p.subPath.filter(s => s.lane).map(s => s.lane[0].name || s.lane[0].busNo));
+  assert.ok(!names.flat().some(n => n === 'L60' || n === 'B55'), '각 구간 빠른 5개만');
+  const most = index => Math.max(...Object.values(Object.groupBy(names, n => n[index])).map(list => list.length));
+  assert.ok(most(0) <= FIRST_REPEAT, '같은 앞 구간은 2번까지');
+  assert.ok(most(1) <= SECOND_REPEAT, '같은 뒷 구간은 3번까지');
   assert.deepEqual(combinePaths([], second), []);
+  // 타는 구간이 같고 걷는 길만 다르면 빠른 것 하나만
+  const twin = [path(20, [walk(1), ride(1, '7호선', '철산', '강남'), walk(1)]), path(22, [walk(3), ride(1, '7호선', '철산', '강남'), walk(1)])];
+  assert.equal(combinePaths(twin, [path(5, [walk(1), ride(2, '서초03', '강남', '회사'), walk(1)])]).length, 1);
 });
 
 test('a leg within 700m is a short walk', () => {

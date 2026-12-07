@@ -53,6 +53,8 @@ async function get(path) {
 const samePlace = (a, b) => a && b && String(a.x) === String(b.x) && String(a.y) === String(b.y);
 const sameVia = (a, b) => (!a && !b) || samePlace(a, b);
 const matchingTrip = () => trips.find(t => samePlace(t.origin, state.origin) && samePlace(t.destination, state.destination) && sameVia(t.via, state.via));
+// 경유지만 다른 저장한 길: 경유지를 넣거나 빼고 저장하면 이 길을 고칩니다 (같은 이름이라 새로 저장이 막히던 것)
+const sameEndsTrip = () => trips.find(t => samePlace(t.origin, state.origin) && samePlace(t.destination, state.destination));
 
 // 경유지 칸: 열려 있으면 경유지를 골라야 경로를 찾습니다.
 const viaOpen = () => !$('via-form').hidden;
@@ -264,15 +266,17 @@ $('edit-favorites').onclick = () => {
 
 function updateSaveButton() {
   const match = matchingTrip();
-  $('save-trip').textContent = match ? `★ ${match.name}` : '☆ 저장';
-  $('save-trip').setAttribute('aria-label', match ? `저장한 길 ‘${match.name}’ 이름 바꾸기` : '자주 가는 길에 저장');
+  const ends = match ? null : sameEndsTrip();
+  $('save-trip').textContent = match ? `★ ${match.name}` : ends ? `☆ ${ends.name}에 저장` : '☆ 저장';
+  $('save-trip').setAttribute('aria-label', match ? `저장한 길 ‘${match.name}’ 이름 바꾸기`
+    : ends ? `바꾼 경유지를 ‘${ends.name}’에 저장` : '자주 가는 길에 저장');
 }
 
 $('save-trip').onclick = () => {
   if (missingSide()) return;
   const match = matchingTrip();
   $('save-summary').textContent = tripPath(state);
-  $('trip-name').value = match?.name || '';
+  $('trip-name').value = (match || sameEndsTrip())?.name || '';
   $('save-error').hidden = true;
   $('save-dialog').showModal();
   $('trip-name').focus();
@@ -283,8 +287,11 @@ $('save-cancel').onclick = () => $('save-dialog').close();
 $('save-form').addEventListener('submit', async event => {
   event.preventDefault();
   try {
+    // 같은 길이면 그 길을, 경유지만 다른 길은 이름이 같을 때 그 길을 고칩니다 (이름을 바꾸면 새 길)
+    const ends = sameEndsTrip();
+    const id = matchingTrip()?.id ?? (ends && $('trip-name').value.trim() === ends.name ? ends.id : null);
     const trip = await repository.save({
-      id: matchingTrip()?.id ?? null,
+      id,
       name: $('trip-name').value,
       origin: state.origin,
       destination: state.destination,
@@ -293,6 +300,7 @@ $('save-form').addEventListener('submit', async event => {
     activeTripId = trip.id;
     $('save-dialog').close();
     await renderFavorites();
+    addPinButtons(trip);
     toast(`‘${trip.name}’(으)로 저장했어요.`);
   } catch (error) {
     $('save-error').textContent = error.message || '저장하지 못했습니다.';
@@ -357,6 +365,7 @@ function routeCard(route, context) {
   const detail = el('div', 'route-detail');
   detail.hidden = true;
   card.append(summary, detail);
+  card.route = route;
   if (context.tripId) card.append(pinButton(route, context.tripId));
 
   summary.onclick = () => {
@@ -364,6 +373,16 @@ function routeCard(route, context) {
     else openRoute(card, route, context);
   };
   return card;
+}
+
+// 방금 저장한 길이면 다시 찾지 않고 보이는 경로 카드에 별을 붙입니다 (있던 별은 이 길 기준으로 다시 붙임).
+function addPinButtons(trip) {
+  const pins = pinsOf(trip);
+  for (const card of document.querySelectorAll('#route-list .route-card')) {
+    if (!card.route) continue;
+    card.querySelector('.pin-route')?.remove();
+    card.append(pinButton({...card.route, isPinned: pins.includes(routeKey(card.route))}, trip.id));
+  }
 }
 
 // 경로 즐겨찾기 별: 저장한 길을 조회했을 때만 보입니다. 누르면 다음 조회부터 맨 위에 나옵니다.

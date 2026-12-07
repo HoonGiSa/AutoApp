@@ -192,6 +192,7 @@
   white-space: nowrap;
 }
 .seg.walk { background: var(--walk); color: var(--text-2); }
+.seg-label { min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
 
 .line-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; font-size: 13px; color: var(--text-3); }
 .line-chip {
