@@ -413,6 +413,21 @@ test('a closing phrase ends the siri conversation, even with filler words', () =
   for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '', '네', '응 그래', '안녕', '중단된 작업 다시 해 줘', '알겠어 그럼 내일 일정은?', '고생했어 내일 일정 알려 줘', '잘했어 다음 거 해 줘']) assert.ok(!isEndWord(text), text);
 });
 
+test('haru ends the voice conversation itself when it hears a farewell the word list misses', async () => {
+  const t = setup(answerOnce('천만에요, 좋은 하루 보내세요. [대화 끝]'));
+  const token = t.store.createDeviceToken(t.owner.id, {name: '폰', scopes: ['siri']}).token;
+  const text = '오케이 이 정도면 충분해 땡스';
+  assert.ok(!isEndWord(text), '목록엔 없는 끝인사');
+  const reply = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: token, body: {text}});
+  assert.equal(reply.body.next, 'stop', '하루가 [대화 끝]을 붙이면 멈춤');
+  assert.equal(reply.body.answer, '천만에요, 좋은 하루 보내세요.', '표시는 읽지 않음');
+  const saved = (await request(t.app, {path: '/api/hunbis/messages?conversation=' + reply.body.conversation, cookie: t.cookie(t.owner)})).body.messages;
+  assert.equal(saved.at(-1).text, '천만에요, 좋은 하루 보내세요.', '기록에도 표시 없음');
+  const {splitEndMark} = await import('../public/hunbis/voice-rules.js');
+  assert.deepEqual(splitEndMark('내일은 [대화 끝]이라는 책이 나와요.'), {text: '내일은 [대화 끝]이라는 책이 나와요.', end: false}, '끝에 있을 때만');
+  t.done();
+});
+
 test('the OpenClaw "No response" placeholder counts as a failure, not an answer', async () => {
   const t = setup(answerOnce('No response from OpenClaw.'));
   const token = (await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie: t.cookie(t.owner), body: {}})).body.token;

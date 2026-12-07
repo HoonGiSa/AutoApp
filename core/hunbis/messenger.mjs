@@ -8,7 +8,7 @@ import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
-import {plainText, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
+import {plainText, splitEndMark, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
 
 export {plainText};
 
@@ -157,8 +157,10 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
           settings, agentId: agentIdFor(account.id), session: conversation.session, content, fetchImpl,
           onDelta: piece => { partial += piece; onDelta(piece); },
         });
-        store.finishMessage(reply.id, {text: answer, status: 'done'});
-        return {ok: true, reply: store.getMessage(account.id, reply.id)};
+        // 음성 대화: 하루가 '대화를 마치려는 말'이라고 판단해 [대화 끝]을 붙였으면 떼고 end로 알림
+        const {text: saved, end} = hint ? splitEndMark(answer) : {text: answer, end: false};
+        store.finishMessage(reply.id, {text: saved, status: 'done'});
+        return {ok: true, end, reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
         store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
         const message = error instanceof GatewayError ? error.message : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
@@ -275,7 +277,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const send = line => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
       send({type: 'start', conversation: publicConversation(chat.conversation), user: withUrls(chat.user), reply: withUrls(chat.reply)});
       const result = await chat.run(piece => send({type: 'delta', text: piece}));
-      if (result.ok) send({type: 'done', reply: withUrls(result.reply)});
+      if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined});
       else send({type: 'error', error: result.error, reply: withUrls(result.reply)});
       // 앱을 닫았거나(연결 끊김) 다른 화면·다른 앱을 보는 중이면 휴대폰 알림
       if (res.destroyed || !isWatching(account.id)) notifyReply(account, chat.conversation, result);

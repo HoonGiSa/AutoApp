@@ -486,7 +486,7 @@ async function readReply(response, mine, {quiet = false} = {}) {
           if (bubble) fillBubble(bubble, reply);
           keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
-          outcome = event.type === 'done' ? {ok: true, text: event.reply.text} : {ok: false, text: '', error: event.error};
+          outcome = event.type === 'done' ? {ok: true, text: event.reply.text, end: event.end === true} : {ok: false, text: '', error: event.error};
           if (event.type === 'error' && !quiet) toast(event.error);
           refreshConversations();
           if (mine !== view) continue;

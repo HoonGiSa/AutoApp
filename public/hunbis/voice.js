@@ -13,7 +13,7 @@ const PHASE_TEXT = {
   paused: '동그라미를 누르면 들어요',
 };
 
-// ask(text) → {ok, text, error}: 하루에게 보내고 답을 끝까지 받음 (hunbis.js의 sendMessage)
+// ask(text) → {ok, text, error, end}: 하루에게 보내고 답을 끝까지 받음 (hunbis.js의 sendMessage)
 export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
   let active = false;
   let recognition = null;
@@ -277,10 +277,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast}) {
     setPhase('thinking', text);
     const result = await ask(text);
     if (!active) return;
-    const answer = result.ok ? plainText(result.text) || '답이 비어 있어요.' : result.error;
+    const answer = result.ok ? plainText(result.text) || (result.end ? BYE_ANSWER : '답이 비어 있어요.') : result.error;
     setPhase('speaking', answer);
     await speak(answer);
     if (!active) return;
+    if (result.end) { stop(); return; } // 하루가 끝인사로 판단함
     if (!result.ok) {
       setPhase('paused', answer); // 답은 화면에 남겨 두고, 동그라미를 누르면 다음 질문
       return;

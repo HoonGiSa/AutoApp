@@ -77,7 +77,7 @@ export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_W
       return {answer: LATER_ANSWER, next: 'stop', conversation: chat.conversation.id, pending: true};
     }
     if (!result.ok) return {answer: result.error, next: 'stop', conversation: chat.conversation.id};
-    return {answer: plainText(result.reply.text) || '답이 비어 있어요.', next: 'listen', conversation: chat.conversation.id};
+    return {answer: plainText(result.reply.text) || BYE_ANSWER, next: result.end ? 'stop' : 'listen', conversation: chat.conversation.id};
   }
 
   const routes = [
