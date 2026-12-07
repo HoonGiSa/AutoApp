@@ -71,6 +71,13 @@ test('weather prefetch: weather words, the place right before them, else the sav
   assert.deepEqual(plan('하루야 날씨'), {});
   assert.deepEqual(plan('부산 가는데 날씨 어때'), {}, '지역을 확실히 못 정하면 저장한 지역');
   assert.deepEqual(plan('광명동굴 날씨'), {}, '저장한 첫 지역이면 저장된 위치 그대로');
+  // 시리 실제 질문(12-07): 잇는 말·요일을 지역으로 알아들으면 엉뚱한 곳을 찾고 깨울 때 받아 둔 날씨도 못 씀
+  assert.deepEqual(plan('오늘 하고 내일 날씨 비교해줘'), {});
+  assert.deepEqual(plan('오늘이랑 내일 날씨'), {});
+  assert.deepEqual(plan('그럼 수요일날 날씨는 어때'), {});
+  assert.deepEqual(plan('토요일 날씨'), {});
+  assert.deepEqual(plan('금요일에 부산 날씨'), {place: '부산'});
+  assert.deepEqual(plan('서울하고 부산 날씨 비교해줘'), {place: '부산'}, '두 곳이면 가까운 쪽만 (나머지는 하루가 직접)');
 });
 
 test('transit prefetch: from and to first, then a saved trip name, else just the saved list', () => {
