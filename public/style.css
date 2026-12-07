@@ -61,6 +61,17 @@
   --butter-soft:   light-dark(#fdf0c6, #3a3120);  --butter-ink:   light-dark(#85650c, #f2d88a);
   --rose-soft:     light-dark(#fde1e8, #42232f);  --rose-ink:     light-dark(#b03d5d, #f6adc0);
 
+  /* 캘린더 12색: 일정 막대·캘린더 색 (이름은 modules/calendar/service.mjs COLORS), 그 위 글자는 --cal-on */
+  --cal-red:    light-dark(#e5534b, #ff8a80);  --cal-orange: light-dark(#ee8a2f, #ffb36b);
+  --cal-yellow: light-dark(#d9a800, #f5d25c);  --cal-lime:   light-dark(#86b83b, #b9e27a);
+  --cal-green:  light-dark(#3a9f66, #7fd6a3);  --cal-teal:   light-dark(#2a9d93, #7fd9d0);
+  --cal-sky:    light-dark(#3d9be0, #8cc8f5);  --cal-blue:   light-dark(#4a6fe3, #9db2fb);
+  --cal-navy:   light-dark(#3b4a8f, #a4b0ea);  --cal-purple: light-dark(#8f5fd6, #c9aef5);
+  --cal-pink:   light-dark(#df5f9b, #f7a8cb);  --cal-gray:   light-dark(#8c8580, #b8b0aa);
+  --cal-on:     light-dark(#ffffff, #1c1815);
+  --sun:        light-dark(#d24b4b, #ff9a8f);   /* 일요일·공휴일 날짜 */
+  --sat:        light-dark(#3f6fd1, #9bb6f5);   /* 토요일 날짜 */
+
   /* 그림자·모서리 (색이 아닌 값은 light-dark를 쓸 수 없어 다크 값을 아래 블록에 둡니다) */
   --shadow: 0 1px 2px rgba(120, 90, 60, .05), 0 6px 20px rgba(120, 90, 60, .06);
   --shadow-lift: 0 12px 32px rgba(0, 0, 0, .25);
@@ -502,6 +513,37 @@ dialog.sheet[open] { animation: sheet-up .25s ease-out; }
 .sheet-actions .secondary { border: 0; border-radius: 12px; background: var(--fill); font-weight: 600; }
 .sheet-actions.single { grid-template-columns: 1fr; } /* 버튼 하나짜리 (확인·닫기) */
 .sheet-actions .secondary { padding: 13px 18px; }
+
+/* 왼쪽에서 밀려 나오는 패널 (하루 대화 목록·캘린더 목록): <dialog class="side-panel"><div class="side-panel-body">
+   화면 전체를 덮는 dialog 안에서 몸통만 왼쪽에서 나오고 나머지는 어둡게. 열기·닫기·밀어 닫기는 shell.js sidePanel() */
+.side-panel {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transition: background-color .2s ease;
+}
+.side-panel::backdrop { background: transparent; }
+.side-panel.open { background: var(--backdrop); }
+.side-panel-body {
+  display: flex;
+  flex-direction: column;
+  width: min(84vw, 320px);
+  height: 100%;
+  padding: calc(env(safe-area-inset-top) + 14px) 12px calc(env(safe-area-inset-bottom) + 10px);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  transform: translateX(-100%);
+  transition: transform .22s ease;
+}
+.side-panel.open .side-panel-body { transform: none; }
 
 /* ── 날씨·계절 효과 (effects.js가 그림, theme.js의 data-fx·data-season·data-windy로 정해짐) ──
    카드 뒤 바탕에만 보이고, 터치를 막지 않습니다. */

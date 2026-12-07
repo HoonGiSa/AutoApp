@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>캘린더 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/calendar/calendar.css">
+</head>
+<body>
+  <main class="page cal-page">
+    <header class="cal-top">
+      <button type="button" id="open-list" class="icon-button" aria-label="캘린더 목록">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      </button>
+      <button type="button" id="month-title" class="month-title" aria-label="달 고르기"></button>
+      <button type="button" id="go-today" class="pill-button small">오늘</button>
+      <button type="button" id="open-search" class="icon-button" aria-label="일정 찾기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4-4"/></svg>
+      </button>
+    </header>
+    <div class="segmented view-switch" role="radiogroup" aria-label="보기">
+      <label><input type="radio" name="view" value="month" checked><span>월</span></label>
+      <label><input type="radio" name="view" value="list"><span>목록</span></label>
+    </div>
+
+    <section id="month-view">
+      <div id="month" class="card month-card swipe-own" aria-label="달력"></div>
+      <div class="day-head" id="day-head"></div>
+      <div id="day-events"></div>
+    </section>
+
+    <section id="list-view" hidden>
+      <label class="cal-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4-4"/></svg>
+        <input id="search" type="search" placeholder="일정 찾기 (제목·장소·메모)" autocomplete="off" enterkeyhint="search">
+      </label>
+      <div id="list"></div>
+      <button type="button" id="list-more" class="text-button block-button" hidden>더 보기</button>
+    </section>
+
+    <button type="button" id="add-event" class="cal-fab" aria-label="일정 넣기">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </main>
+  <p id="toast" class="toast"></p>
+  <nav id="tabbar" class="tabbar"></nav>
+
+  <!-- 캘린더 목록 (왼쪽 위 버튼): 체크로 여러 개를 함께 보기, 길게 누르면 그것만 -->
+  <dialog id="panel" class="side-panel" aria-label="캘린더 목록">
+    <div class="side-panel-body cal-panel">
+      <h2 class="panel-title">캘린더</h2>
+      <div id="invites"></div>
+      <div id="calendar-groups"></div>
+      <div class="cal-panel-foot">
+        <button type="button" id="new-calendar" class="pill-button">＋ 새 캘린더</button>
+        <button type="button" id="show-all" class="pill-button">모두 보기</button>
+      </div>
+      <p class="panel-hint">체크로 여러 캘린더를 겹쳐 봐요. 이름을 길게 누르면 그 캘린더만 보여요.</p>
+    </div>
+  </dialog>
+
+  <!-- 일정 넣기·고치기 -->
+  <dialog id="event-sheet" class="sheet event-sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="event-sheet-title" tabindex="-1" autofocus>새 일정</h2>
+    <form id="event-form" novalidate>
+      <input id="ev-title" class="ev-title" placeholder="제목" maxlength="100" autocomplete="off" enterkeyhint="done">
+      <p id="ev-by" class="ev-by" hidden></p>
+      <div class="ev-rows">
+        <label class="ev-row"><span class="ev-label">캘린더</span><span class="ev-cal-dot" id="ev-cal-dot"></span><select id="ev-calendar"></select></label>
+        <label class="ev-row"><span class="ev-label">종일</span><input id="ev-allday" type="checkbox" class="switch ev-end-item"></label>
+        <div class="ev-row"><span class="ev-label">시작</span><span class="ev-when"><input id="ev-start-date" type="date"><input id="ev-start-time" type="time" step="300"></span></div>
+        <div class="ev-row"><span class="ev-label">끝</span><span class="ev-when"><input id="ev-end-date" type="date"><input id="ev-end-time" type="time" step="300"></span></div>
+        <label class="ev-row"><span class="ev-label">반복</span><select id="ev-repeat">
+          <option value="none">안 함</option><option value="daily">매일</option><option value="weekly">매주</option>
+          <option value="monthly">매월</option><option value="yearly">매년</option><option value="lunar">매년 (음력)</option>
+        </select></label>
+        <div class="ev-row" id="ev-days-row" hidden><span class="ev-label">요일</span><span id="ev-days" class="ev-days"></span></div>
+        <label class="ev-row" id="ev-until-row" hidden><span class="ev-label">반복 끝</span><input id="ev-until" type="date"><button type="button" id="ev-until-clear" class="text-button">없음</button></label>
+        <p id="ev-repeat-note" class="ev-note" hidden></p>
+        <div class="ev-row"><span class="ev-label">알림</span><span id="ev-reminders" class="ev-chips"></span></div>
+        <label class="ev-row"><span class="ev-label">장소</span><input id="ev-place" placeholder="장소 (선택)" maxlength="200" autocomplete="off"></label>
+        <label class="ev-row ev-memo-row"><span class="ev-label">메모</span><textarea id="ev-memo" rows="2" placeholder="메모 (선택)" maxlength="2000"></textarea></label>
+      </div>
+      <div class="ev-rows">
+        <div class="ev-row ev-color-head"><span class="ev-label">색</span><span id="ev-color-note" class="ev-note-inline"></span></div>
+        <div id="ev-colors" class="palette" role="radiogroup" aria-label="일정 색"></div>
+      </div>
+      <p id="ev-error" class="error" hidden></p>
+      <div class="sheet-actions" id="ev-actions">
+        <button type="button" class="secondary" id="ev-cancel">취소</button>
+        <button type="submit" class="primary-button" id="ev-save">저장</button>
+      </div>
+      <button type="button" id="ev-delete" class="text-button ev-delete" hidden>일정 지우기</button>
+    </form>
+  </dialog>
+
+  <!-- 반복 일정: 어느 일정에 할지 -->
+  <dialog id="scope-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="scope-title" tabindex="-1" autofocus>반복 일정이에요</h2>
+    <p>어느 일정에 적용할까요?</p>
+    <div class="card group scope-list">
+      <button type="button" class="row row-plain" data-scope="one">이 일정만</button>
+      <button type="button" class="row row-plain" data-scope="after">이 일정과 이후 일정</button>
+      <button type="button" class="row row-plain" data-scope="all">모든 일정</button>
+    </div>
+    <div class="sheet-actions single"><button type="button" class="secondary" data-scope="">취소</button></div>
+  </dialog>
+
+  <!-- 캘린더 설정 (이름·내 색·알림·함께 보는 사람) -->
+  <dialog id="calendar-sheet" class="sheet calendar-sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="cal-sheet-title" tabindex="-1" autofocus></h2>
+    <div id="cal-sheet-body"></div>
+    <div class="sheet-actions single"><button type="button" class="secondary" id="cal-sheet-close">닫기</button></div>
+  </dialog>
+
+  <!-- 새 캘린더 -->
+  <dialog id="new-calendar-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>새 캘린더</h2>
+    <form id="new-calendar-form" novalidate>
+      <input id="new-cal-name" placeholder="이름 (예: 운동, 가족)" maxlength="20" autocomplete="off">
+      <div id="new-cal-colors" class="palette" role="radiogroup" aria-label="색"></div>
+      <p class="sheet-hint">만든 뒤 ⋯에서 하루 계정을 초대하면 공유 캘린더가 돼요.</p>
+      <p id="new-cal-error" class="error" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" id="new-cal-cancel">취소</button>
+        <button type="submit" class="primary-button">만들기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 하루 계정 초대 -->
+  <dialog id="people-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>초대하기</h2>
+    <p>캘린더 기능을 쓰는 하루 계정만 보여요. 상대가 수락하면 함께 봐요.</p>
+    <div class="segmented invite-role" role="radiogroup" aria-label="권한">
+      <label><input type="radio" name="invite-role" value="editor" checked><span>편집</span></label>
+      <label><input type="radio" name="invite-role" value="viewer"><span>보기만</span></label>
+    </div>
+    <div id="people-list" class="card group people-list"></div>
+    <div class="sheet-actions single"><button type="button" class="secondary" id="people-close">닫기</button></div>
+  </dialog>
+
+  <!-- 달 고르기 -->
+  <dialog id="month-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>달 고르기</h2>
+    <div class="month-pick-head">
+      <button type="button" class="icon-button small" id="year-prev" aria-label="이전 해">‹</button>
+      <strong id="pick-year"></strong>
+      <button type="button" class="icon-button small" id="year-next" aria-label="다음 해">›</button>
+    </div>
+    <div id="month-buttons" class="month-buttons"></div>
+  </dialog>
+
+  <!-- 확인 -->
+  <dialog id="confirm-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="confirm-title" tabindex="-1" autofocus></h2>
+    <p id="confirm-text"></p>
+    <div class="sheet-actions">
+      <button type="button" class="secondary" id="confirm-no">취소</button>
+      <button type="button" class="primary-button" id="confirm-yes">확인</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/calendar/calendar.js"></script>
+</body>
+</html>

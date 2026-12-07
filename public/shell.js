@@ -254,6 +254,36 @@ document.addEventListener('click', event => {
   if (outside) closeSheet(sheet);
 });
 
+// ── 왼쪽 패널 (공통 부품 .side-panel) ─────────
+// dialog를 왼쪽에서 밀려 나오게 열고 닫습니다. 바깥(어두운 곳) 누르기·Esc·왼쪽으로 밀기로 닫힘.
+export function sidePanel(dialog) {
+  function open() {
+    if (!dialog.open) dialog.showModal();
+    requestAnimationFrame(() => dialog.classList.add('open'));
+  }
+  function close() {
+    if (!dialog.open) return;
+    dialog.classList.remove('open');
+    setTimeout(() => { if (!dialog.classList.contains('open')) dialog.close(); }, 220);
+  }
+  dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  let start = null;
+  dialog.addEventListener('touchstart', event => {
+    const touch = event.touches[0];
+    start = event.touches.length === 1 ? {x: touch.clientX, y: touch.clientY} : null;
+  }, {passive: true});
+  dialog.addEventListener('touchend', event => {
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    start = null;
+    if (dx < -60 && Math.abs(dy) < Math.abs(dx) * 0.6) close();
+  }, {passive: true});
+  return {open, close};
+}
+
 // ── 탭 넘기기 제스처 ─────────────────────────
 // 화면을 왼쪽·오른쪽으로 밀면 옆 탭으로 갑니다: 홈 ↔ 기능 (↔ 하루) ↔ 설정 (↔ 관리자).
 // 기능 안의 화면(대중교통·날씨 등)은 '기능' 탭 자리로 봅니다.
@@ -277,8 +307,8 @@ document.addEventListener('touchstart', event => {
   swipe = null;
   if (event.touches.length !== 1 || document.querySelector('dialog[open]')) return;
   const touch = event.touches[0];
-  // 옆으로 스크롤되는 곳(자주 가는 길·지역 칩·시간별 그래프 등)·입력칸·위젯 편집 중에는 탭을 넘기지 않습니다.
-  if (event.target.closest('.tone-picker, .segmented, input, textarea, select, .widget.editing, .drag-handle') || inSideScroller(event.target)) return;
+  // 옆으로 스크롤되는 곳(자주 가는 길·지역 칩·시간별 그래프 등)·입력칸·위젯 편집 중·자체로 좌우 밀기를 쓰는 곳(.swipe-own, 캘린더 달 넘기기)에는 탭을 넘기지 않습니다.
+  if (event.target.closest('.tone-picker, .segmented, input, textarea, select, .widget.editing, .drag-handle, .swipe-own') || inSideScroller(event.target)) return;
   swipe = {x: touch.clientX, y: touch.clientY, time: performance.now()};
 }, {passive: true});
 

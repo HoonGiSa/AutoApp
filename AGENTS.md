@@ -36,13 +36,17 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
   migrations/           표 구조 변경 파일 NNN-이름.sql (번호 순서대로 한 번씩 적용)
-data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더), push-keys.json (알림 서버 키, 처음 쓸 때 생성)
+data/                   (git 제외) 미니서버의 DB 파일 haru.db, backups/ (14일치), uploads/ (메신저 첨부, 계정별 폴더), push-keys.json (알림 서버 키, 처음 쓸 때 생성),
+                        calendar-holidays.json (공휴일 캐시)
 modules/index.mjs       기능 모듈 목록
 modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ 실서비스 진단 도구)
+modules/calendar/       캘린더 모듈: store(SQL)·service(권한·공유·일정 저장)·recur(반복·KST 날짜)·lunar(음력, lunar-data.mjs 1990~2050 표)·
+                        holidays(천문연 공휴일)·reminders(일정 알림, 1분마다)·tools(하루 도구, 날짜 말 알아듣기)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)
   style.css             공통 스타일: ① 디자인 값(색·그림자) ② 공통 부품(카드·버튼·탭·시트·목록 행·스위치)
   shell.js              앱 틀: 하단 탭(홈·기능·하루·설정·관리자 — 하루는 하루 권한 계정, 관리자는 관리자만), 로고, 공통 아이콘, 기능 색(hueFor), 토스트, loadStyle,
-                        시트 끌어내려 닫기, 좌우로 밀어 탭 넘기기,
+                        시트 끌어내려 닫기, 좌우로 밀어 탭 넘기기(.swipe-own 안에서는 안 넘김 — 그 화면이 밀기를 직접 씀),
+                        옆 패널 sidePanel(dialog) (왼쪽에서 밀려 나옴, 바깥·Esc·왼쪽 밀기로 닫힘),
                         맨 위 바탕색 고정 띠(.top-edge — 없으면 아이폰 홈 화면 앱에서 상태 표시줄 경계가 뿌옇게 번짐, 지우지 말 것)
   theme.js              테마·분위기·효과 표시 (모든 화면 <head>에서 일반 스크립트로 불러옴)
   effects.js            날씨·계절 효과 층 (비·눈·햇살·바람·벚꽃·단풍), shell.js가 불러옴
@@ -77,8 +81,11 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
+public/calendar/        캘린더 화면: 월(밀어서 달 넘기기, 날 길게 눌러 새 일정)·목록·검색, 왼쪽 캘린더 패널(체크로 겹쳐 보기, 길게 눌러 이것만 보기, 초대),
+                        sheets.js(일정·캘린더 설정·공유·월 고르기 시트), dates.js(날짜 계산), 홈 위젯 '다가오는 일정'
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
+scripts/calendar-lunar-data.mjs  음력 표 만들기 (천문연 API, 한 번만: node scripts/calendar-lunar-data.mjs 1990 2050)
 scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
 scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
@@ -93,7 +100,8 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
    - 색은 **`light-dark(라이트, 다크)`로 한 줄에 짝지어** 적습니다. 다크 블록(`:root[data-theme='dark']`)에는 그림자처럼 색이 아닌 값만 둡니다.
    - 파스텔 6색(peach·mint·sky·lavender·butter·rose)은 `-soft`(바탕)와 `-ink`(글자·아이콘) 짝입니다. 요소에 `hue-<색>` 클래스를 붙이면 `--hue-soft/--hue-ink`로 씁니다.
    - 시간대·날씨에 따라 바뀔 바탕 빛은 `--glow-1~3`입니다.
-2. **공통 부품** (`public/style.css` 아래쪽): 카드, 버튼, 아이콘 버튼, 탭 바, 토스트, 시트, 묶음 목록 행, 들어가는 목록 행(`a.row.row-link`, 오른쪽 ›), 하위 화면 뒤로 링크(`.back-link`), 스위치, 여러 개 중 하나 고르기.
+   - 캘린더 12색은 `--cal-<색>`, 일요일·토요일 글자는 `--sun`·`--sat`.
+2. **공통 부품** (`public/style.css` 아래쪽): 카드, 버튼, 아이콘 버튼, 탭 바, 토스트, 시트, 묶음 목록 행, 들어가는 목록 행(`a.row.row-link`, 오른쪽 ›), 하위 화면 뒤로 링크(`.back-link`), 스위치, 여러 개 중 하나 고르기, 옆 패널(`.side-panel` + `sidePanel()`).
    **두 화면 이상에서 쓰면 공통 부품**으로 올립니다.
 3. **화면별 배치** (`public/<화면>/<화면>.css`): 그 화면에만 있는 모양. **색·그림자 값을 직접 적지 않고 변수만** 씁니다 (`tests/style-rules.test.mjs`가 검사).
 - 기능 모듈의 CSS(`public/<id>/<id>.css`)는 그 기능 화면이 불러오고, 홈 위젯용으로는 `widgets.js`가 `loadStyle()`로 불러옵니다.
@@ -202,6 +210,18 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 구독 주소는 브라우저 회사 푸시 서버만 받음(애플·구글 FCM·모질라·윈도우). 푸시 서버가 404·410이면 구독을 지움. 로그엔 호스트만(구독 주소 전체 안 남김). 계정당 기기 10개.
 - 아이폰: Safari '홈 화면에 추가'한 앱(iOS 16.4+)에서만, 권한 요청은 사용자가 누른 스위치 안에서, 받은 푸시마다 알림을 꼭 띄움(sw.js).
 - 다른 기능이 알림을 보내려면 `push.notifyUser(userId, {title, body, url, tag})` (같은 tag는 알림 하나로 바뀜).
+
+## 캘린더 규칙
+- 네이버 캘린더 같은 구조(연동 아님): 캘린더 여러 개, 하루 계정끼리 공유(owner·editor·viewer, 초대하면 받는 사람이 수락), 체크한 캘린더를 겹쳐 봄.
+- 캘린더 색은 사람마다 따로(calendar_members.color), 일정 색은 공유한 모두에게 같음(calendar_events.color, 비면 캘린더 색).
+- 시간은 KST 고정(`recur.mjs`의 날 번호). 일정은 UTC 밀리초 [start, end), 하루 종일은 첫날 0시 ~ 마지막 날 다음 날 0시.
+- 반복은 JSON `{freq: daily|weekly|monthly|yearly|lunar, interval, days?, until?}`, 뺀 날은 exdates, 범위 검색용 last_end_at.
+  고치기·지우기 범위: 이 일정만(one)·이후(after)·전체(all). 음력은 1990~2050 표 안에서만.
+- 공휴일·음력 표는 천문연 API(`KMA_API_KEY` 또는 `KASI_API_KEY`, data.go.kr 같은 키). 공휴일은 12시간+파일 캐시, 실패하면 공휴일 없이 보여줌.
+- 일정 알림: 사람마다 따로(calendar_reminders.minutes, 하루 종일은 그날 0시 기준이라 -540 = 그날 오전 9시), 1분마다 확인, 다시 켜면 10분 안에 놓친 것만 보냄.
+  공유 캘린더의 일정이 바뀌면 알림을 켠 다른 사람에게 알림.
+- 모듈 연결: `createModules({env, db, accounts, notify})`로 DB·계정·알림을 받고, 모듈의 `removeUser(userId)`는 계정 완전 삭제 트랜잭션에서,
+  `start()`는 서버 켤 때 부름. 지운 계정이 나간 캘린더는 남은 사람이 없으면 지우고, 관리자가 없으면 가장 오래된 사람이 관리자.
 
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.

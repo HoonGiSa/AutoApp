@@ -3,7 +3,7 @@
 // - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 글을 더 불러옵니다.
 // - 보내면 답이 오는 대로 조금씩 그립니다. 화면을 닫아도 답은 서버가 받아 저장하고, 다시 열면 보입니다.
 // - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
-import {toast} from '/shell.js';
+import {sidePanel, toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
 import {disablePush, enablePush, pushState} from '/push.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
@@ -993,34 +993,15 @@ function renderPanel() {
   convList.replaceChildren(...nodes);
 }
 
+// 왼쪽 패널 열기·닫기 (바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통 sidePanel)
+const sidebar = sidePanel(panel);
 function openPanel() {
   renderPanel();
-  panel.showModal();
-  requestAnimationFrame(() => panel.classList.add('open'));
+  sidebar.open();
   refreshConversations();
 }
-function closePanel() {
-  if (!panel.open) return;
-  panel.classList.remove('open');
-  setTimeout(() => { if (!panel.classList.contains('open')) panel.close(); }, 220);
-}
+const closePanel = sidebar.close;
 document.getElementById('open-panel').addEventListener('click', openPanel);
-panel.addEventListener('click', event => { if (event.target === panel) closePanel(); }); // 바깥(어두운 곳) 누르기
-panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); }); // Esc
-// 왼쪽으로 밀어 닫기
-let panelTouch = null;
-panel.addEventListener('touchstart', event => {
-  const touch = event.touches[0];
-  panelTouch = event.touches.length === 1 ? {x: touch.clientX, y: touch.clientY} : null;
-}, {passive: true});
-panel.addEventListener('touchend', event => {
-  if (!panelTouch) return;
-  const touch = event.changedTouches[0];
-  const dx = touch.clientX - panelTouch.x;
-  const dy = touch.clientY - panelTouch.y;
-  panelTouch = null;
-  if (dx < -60 && Math.abs(dy) < Math.abs(dx) * 0.6) closePanel();
-}, {passive: true});
 
 function newChat() {
   closePanel();

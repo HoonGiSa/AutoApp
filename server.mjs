@@ -46,13 +46,16 @@ export function startDatabase(path = process.env.HARU_DB_PATH || DEFAULT_DB_PATH
 
 // DB를 붙인 실제 앱: 구글 로그인(.env의 GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET·HARU_ADMIN_EMAIL가 모두 있으면 켜짐)
 export function createServerApp(db, env = process.env) {
-  const modules = createModules({env});
+  // 백그라운드 알림(웹 푸시): 하루 답이 끝났을 때 앱 밖이면 휴대폰에 알림, 캘린더 일정 알림
+  const push = createPush({db, env});
+  // 기능 모듈. 캘린더는 하루 계정 찾기(초대·이름)와 알림을 씀 — auth는 아래에서 만들므로 부를 때 찾음
+  let auth = null;
+  const accounts = {get: id => auth.store.getAccount(id), list: () => auth.store.listAccounts().filter(a => a.status === 'active')};
+  const modules = createModules({env, db, accounts, notify: push.notifyUser});
   // 관리자가 권한을 바꾸면 하루 비서 에이전트·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
   const autoSync = createHunbisAutoSync({env});
   // 하루 메신저(하루 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
   const forget = createSessionForget({env});
-  // 백그라운드 알림(웹 푸시): 하루 답이 끝났을 때 앱 밖이면 휴대폰에 알림
-  const push = createPush({db, env});
   // 미리 챙기기: 질문에 맞는 하루 기능 자료(날씨·교통…)를 먼저 받아 질문과 함께 보냄 (도구의 prefetch, core/hunbis/prefetch.mjs)
   const prefetch = createPrefetcher({db, modules});
   const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
@@ -61,10 +64,10 @@ export function createServerApp(db, env = process.env) {
   // 하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성으로 읽은 소리 파일 (/api/hunbis/speech)
   const speech = createSpeechRoutes({});
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
-  const auth = createAuth({
+  auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
     onAccountChange: () => autoSync.schedule(),
-    accountCleanup: [messenger.store.removeUser, push.store.removeUser],
+    accountCleanup: [messenger.store.removeUser, push.store.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
     onAccountDelete: removed => messenger.removeUploads(removed.id).catch(error => console.error(`첨부 폴더 삭제 실패: ${error.message}`)),
   });
   console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
@@ -75,6 +78,8 @@ export function createServerApp(db, env = process.env) {
   };
   cleanup();
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
+  // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
+  for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech]});
