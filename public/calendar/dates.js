@@ -52,6 +52,19 @@ export function spanDays(event) {
 }
 
 // 하루 목록에 쓰는 시각 두 줄: ['종일', ''] / ['15:00', '16:00'] / 여러 날이면 그날 기준
+// 줄인 달력의 색깔 점: 그날 걸친 일정의 색을 겹치지 않게 순서대로, max개까지
+export function dayDots(events, day, colorOf, max = 3) {
+  const colors = [];
+  for (const event of events) {
+    const [first, last] = spanDays(event);
+    if (day < first || day > last) continue;
+    const color = colorOf(event);
+    if (!colors.includes(color)) colors.push(color);
+    if (colors.length === max) break;
+  }
+  return colors;
+}
+
 export function timeLines(event, day) {
   const [first, last] = spanDays(event);
   if (event.allDay) return ['종일', ''];

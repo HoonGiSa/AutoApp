@@ -238,3 +238,17 @@
 .cal-widget-row i { flex: none; width: 4px; height: 16px; border-radius: 2px; background: var(--c); }
 .cal-widget-row time { flex: none; width: 40px; color: var(--text-2); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .cal-widget-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── 줄인 달력: 날짜를 누르면 일정 제목 대신 색깔 점만 (아래 그날 일정을 넓게) ── */
+.day .dots { display: none; }
+.month-card.compact .week { grid-template-rows: 44px; row-gap: 0; border-top: 0; }
+.month-card.compact .bar, .month-card.compact .more, .month-card.compact .lunar, .month-card.compact .hname { display: none; }
+.month-card.compact .day { align-items: center; justify-content: center; gap: 3px; margin: 0; padding: 0; background: none; }
+.month-card.compact .day .num { width: 28px; height: 28px; font-size: 15px; }
+.month-card.compact .day.selected .num { background: var(--text); color: var(--bg); }
+.month-card.compact .day.today:not(.selected) .num { background: var(--accent-soft); color: var(--accent); }
+.month-card.compact .day .dots { display: flex; justify-content: center; gap: 3px; height: 5px; }
+.dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--c); }
+/* 달력 아래 손잡이 */
+.month-grip { display: grid; place-items: center; width: 100%; height: 26px; margin-bottom: -10px; padding: 0; border: 0; background: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.month-grip span { width: 40px; height: 4px; border-radius: 2px; background: var(--text-3); }

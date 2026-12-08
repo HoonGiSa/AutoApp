@@ -2,7 +2,7 @@
 // 일정 넣기·고치기와 캘린더 설정 시트는 sheets.js. 서버 API: /api/calendar/... (modules/calendar)
 import {getJson, postJson} from '/api.js';
 import {sidePanel, toast} from '/shell.js';
-import {addMonths, dateOfDay, dayLabel, dayOf, dayOfDate, monthGrid, spanDays, timeLines, todayNum, ymOf} from '/calendar/dates.js';
+import {addMonths, dateOfDay, dayDots, dayLabel, dayOf, dayOfDate, monthGrid, spanDays, timeLines, todayNum, ymOf} from '/calendar/dates.js';
 import {createSheets} from '/calendar/sheets.js';
 
 const MAX_LANES = 3; // 한 주 칸에 보이는 일정 줄 수 (넘치면 +n)
@@ -24,6 +24,7 @@ const state = {
   view: 'month',
   month: ymOf(startDay),
   selected: startDay,
+  compact: false, // 날짜를 누르면 달력을 줄여(일정은 색깔 점) 그날 일정을 넓게 봄. 아래 손잡이로 다시 펼침
   calendars: [],
   invites: [],
   colors: [],
@@ -112,6 +113,14 @@ async function renderMonth() {
       if (info.holiday) top.append(el('span', 'hname', info.holiday));
       else if (lunarDay === '1' || lunarDay === '15') top.append(el('span', 'lunar', info.lunar));
       cell.append(top);
+      // 줄인 달력에서만 보이는 색깔 점
+      const dots = el('span', 'dots');
+      for (const color of dayDots(events, day, colorOf)) {
+        const dot = el('i');
+        dot.style.setProperty('--c', `var(--cal-${color})`);
+        dots.append(dot);
+      }
+      cell.append(dots);
       cell.setAttribute('aria-label', `${dayLabel(day)}${info.holiday ? ` ${info.holiday}` : ''}`);
       week.append(cell);
     }
@@ -152,7 +161,21 @@ async function renderMonth() {
     box.append(week);
   }
   $('month').replaceChildren(box);
+  applyCompact();
   renderDay(data);
+}
+
+// 달력 줄이기·펼치기 (다시 그리지 않고 모양만 바꿈)
+function applyCompact() {
+  $('month').classList.toggle('compact', state.compact);
+  const grip = $('month-grip');
+  grip.setAttribute('aria-expanded', String(!state.compact));
+  grip.setAttribute('aria-label', state.compact ? '달력 펼치기' : '달력 줄이기');
+}
+function setCompact(compact) {
+  if (state.compact === compact) return;
+  state.compact = compact;
+  applyCompact();
 }
 
 // 고른 날 일정 (달력 아래)
@@ -464,8 +487,28 @@ month.addEventListener('click', event => {
   state.selected = day;
   for (const node of month.querySelectorAll('.day.selected')) node.classList.remove('selected');
   cell.classList.add('selected');
+  setCompact(true);
   loadRange(grid.start, grid.end).then(renderDay).catch(() => {});
 });
+// 달력 아래 손잡이: 누르면 줄이기·펼치기, 위로 끌면 줄이고 아래로 끌면 펼침
+{
+  const grip = $('month-grip');
+  let from = null;
+  let dragged = false;
+  grip.addEventListener('touchstart', event => { from = event.touches[0].clientY; dragged = false; }, {passive: true});
+  grip.addEventListener('touchend', event => {
+    if (from === null) return;
+    const dy = event.changedTouches[0].clientY - from;
+    from = null;
+    if (Math.abs(dy) < 20) return;
+    dragged = true;
+    setCompact(dy < 0);
+  }, {passive: true});
+  grip.addEventListener('click', () => {
+    if (dragged) { dragged = false; return; }
+    setCompact(!state.compact);
+  });
+}
 let swipe = null;
 month.addEventListener('touchstart', event => {
   const touch = event.touches[0];
