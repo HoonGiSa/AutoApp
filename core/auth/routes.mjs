@@ -18,6 +18,8 @@ export const AUTH_ENV = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'HARU_ADMIN
 const CALLBACK_PATH = '/api/auth/google/callback';
 // 로그인 없이 열 수 있는 화면
 const OPEN_PAGES = ['/login/'];
+// 로그인 없이 열리는 화면: 폰 홈 화면 위젯 앱이 띄우는 화면 (쿠키가 없음). 화면 자체엔 내용이 없고 주소의 위젯 토큰으로 자료를 받음
+const TOKEN_PAGES = ['/widget/calendar/'];
 
 // onAccountChange(account): 관리자가 계정의 역할·상태·기능 권한을 바꾸거나 계정을 지운 뒤 부름 (하루 자동 동기화, server.mjs)
 // accountCleanup: 계정을 지울 때 같은 트랜잭션 안에서 부를 다른 저장소의 지우기 함수들 (메신저 대화 등)
@@ -45,6 +47,7 @@ export function createAuth({db, env = process.env, moduleIds = [], post, onAccou
     if (!enabled) return null;
     const path = url.pathname.replace(/index\.html$/, '');
     const here = encodeURIComponent(url.pathname + url.search);
+    if (TOKEN_PAGES.includes(path)) return null;
     if (OPEN_PAGES.includes(path)) return account ? (account.welcomed ? '/' : '/welcome/') : null;
     if (!account) return `/login/?next=${here}`;
     if (path === '/welcome/') return account.welcomed ? safeNext(url.searchParams.get('next')) : null;

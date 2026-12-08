@@ -61,8 +61,9 @@ if (typeof document !== 'undefined') {
       freshToken = made.token;
       $('token-value').textContent = made.token;
       $('token-card').hidden = false;
-      $('script-note').textContent = '방금 만든 토큰과 하루 주소가 들어간 스크립트를 복사해요. Scriptable에 그대로 붙여 넣으면 돼요.';
+      $('script-note').textContent = '방금 만든 토큰이 들어간 스크립트(아이폰 Scriptable에 붙여 넣기)나 위젯 주소(안드로이드 위젯 앱에 붙여 넣기)를 복사해요.';
       $('copy-script').disabled = !template;
+      $('copy-link').disabled = false;
       $('copy-script').scrollIntoView({behavior: 'smooth', block: 'center'});
       render();
     } catch (error) {
@@ -75,6 +76,17 @@ if (typeof document !== 'undefined') {
     try {
       await navigator.clipboard.writeText(fillScript(template, {origin: location.origin, token: freshToken}));
       toast('스크립트를 복사했어요. Scriptable에 붙여 넣으세요.');
+    } catch {
+      toast('복사하지 못했어요. 다시 눌러 주세요.');
+    }
+  };
+
+  // 안드로이드: 위젯 화면 주소. 토큰은 # 뒤에 둬서 서버 기록에 남지 않음
+  $('copy-link').onclick = async () => {
+    if (!freshToken) return;
+    try {
+      await navigator.clipboard.writeText(`${location.origin}/widget/calendar/#t=${freshToken}`);
+      toast('위젯 주소를 복사했어요. 위젯 앱의 주소 칸에 붙여 넣으세요.');
     } catch {
       toast('복사하지 못했어요. 다시 눌러 주세요.');
     }

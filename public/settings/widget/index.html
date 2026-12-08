@@ -30,7 +30,7 @@
     </div>
 
     <div id="widget-on" hidden>
-      <p class="group-note lead-note">아이폰 홈 화면에 하루 캘린더(월 달력과 다가오는 일정)를 위젯으로 올려요. 무료 앱 ‘Scriptable’이 하루에서 일정을 읽어 그려 줘요.</p>
+      <p class="group-note lead-note">휴대폰 홈 화면에 하루 캘린더(월 달력과 다가오는 일정)를 위젯으로 올려요. 아이폰은 무료 앱 ‘Scriptable’이, 안드로이드는 웹 페이지를 위젯으로 보여 주는 앱이 하루에서 일정을 읽어 그려 줘요.</p>
 
       <h2 class="group-label">1. 위젯 토큰</h2>
       <section id="tokens" class="card group"></section>
@@ -42,10 +42,11 @@
         <code id="token-value" class="token-value"></code>
       </section>
 
-      <h2 class="group-label">2. 스크립트 복사</h2>
+      <h2 class="group-label">2. 복사</h2>
       <section class="card token-card">
-        <p id="script-note">먼저 위에서 새 토큰을 만들어 주세요. 토큰이 들어간 스크립트를 복사할 수 있어요.</p>
-        <button id="copy-script" class="pill-button" type="button" disabled>스크립트 복사</button>
+        <p id="script-note">먼저 위에서 새 토큰을 만들어 주세요. 토큰이 들어간 스크립트(아이폰)나 위젯 주소(안드로이드)를 복사할 수 있어요.</p>
+        <button id="copy-script" class="pill-button" type="button" disabled>아이폰: 스크립트 복사</button>
+        <button id="copy-link" class="pill-button" type="button" disabled>안드로이드: 위젯 주소 복사</button>
       </section>
 
       <h2 class="group-label">3. 아이폰에 올리기</h2>
@@ -53,10 +54,18 @@
         <li>App Store에서 <strong>Scriptable</strong>(무료)을 설치해요.</li>
         <li>Scriptable을 열고 오른쪽 위 <strong>+</strong>를 눌러 새 스크립트를 만든 뒤, 복사한 스크립트를 <strong>붙여 넣어요</strong>. 위쪽 제목을 눌러 이름을 <strong>하루 캘린더</strong>로 바꾸고 <strong>Done</strong>.</li>
         <li>▶을 눌러 한 번 실행해 보세요. 달력이 보이면 잘 된 거예요.</li>
-        <li>홈 화면 빈 곳을 길게 눌러 <strong>편집 › 위젯 추가</strong>에서 <strong>Scriptable</strong>을 골라요. 크기는 <strong>큰 것</strong>(달력 + 일정)을 추천해요. 중간은 작은 달력과 일정, 작은 것은 일정만 보여요.</li>
+        <li>홈 화면 빈 곳을 길게 눌러 <strong>편집 › 위젯 추가</strong>에서 <strong>Scriptable</strong>을 골라요. 크기는 <strong>가장 큰 것</strong>(세로로 긴 것: 일정 제목이 보이는 달력 + 오늘·다가오는 일정)이나 <strong>큰 것</strong>(일정 제목이 보이는 달력)을 추천해요. 중간은 작은 달력과 일정, 작은 것은 일정만 보여요.</li>
         <li>올린 위젯을 길게 눌러 <strong>위젯 편집</strong> › Script에서 <strong>하루 캘린더</strong>를 골라요.</li>
       </ol>
       <p class="group-note">위젯은 아이폰이 정한 때에만 새로 고쳐져서(보통 15분~1시간) 일정을 넣은 직후에는 바로 안 바뀔 수 있어요. 하루 서버는 집 네트워크(테일스케일) 안에 있어서, 새로 고칠 때 테일스케일이 꺼져 있으면 마지막으로 받은 달력이 보여요. 위젯을 누르면 하루 캘린더가 열려요(Scriptable에서 위젯 편집 › When Interacting을 Open URL로 두면 바로 열려요).</p>
+      <h2 class="group-label">4. 안드로이드에 올리기</h2>
+      <ol class="card siri-steps">
+        <li>Play 스토어에서 <strong>웹 페이지를 홈 화면 위젯으로 보여 주는 앱</strong>을 설치해요(‘웹 위젯’, ‘web widget’으로 검색).</li>
+        <li>홈 화면 빈 곳을 길게 눌러 <strong>위젯</strong>에서 그 앱의 위젯을 올리고, 주소(URL) 칸에 위에서 복사한 <strong>위젯 주소</strong>를 붙여 넣어요.</li>
+        <li>위젯 크기는 가로 4칸, 세로 4칸 이상을 추천해요. 세로로 길게 늘리면 달력 아래에 다가오는 일정도 보여요.</li>
+        <li>새로 고침 간격을 정할 수 있으면 15분~1시간으로 두세요. 위젯을 누르면 설치한 하루 앱의 캘린더가 열려요(앱에 따라 브라우저로 열릴 수 있어요).</li>
+      </ol>
+      <p class="group-note">위젯 주소에는 토큰이 들어 있어요. 이 주소를 아는 사람은 내 일정 제목을 볼 수 있으니 남에게 보내지 마세요.</p>
       <p class="group-note">위젯에는 숨기지 않은 캘린더의 일정 제목과 시간만 나와요. 폰을 잃어버렸거나 위젯을 그만 쓰려면 위에서 토큰을 끊으세요.</p>
     </div>
   </main>

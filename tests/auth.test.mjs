@@ -158,6 +158,7 @@ test('pages send signed-out visitors to login; scripts and styles stay public', 
   assert.equal((await client.get('/settings/display/')).location, '/login/?next=%2Fsettings%2Fdisplay%2F');
   assert.equal((await client.get('/')).location, '/login/?next=%2F');
   assert.equal((await client.get('/login/')).status, 200);
+  assert.equal((await client.get('/widget/calendar/')).status, 200, '홈 화면 위젯 화면은 위젯 토큰으로 자료를 받음');
   assert.equal((await client.get('/style.css')).status, 200);
   assert.equal((await client.get('/api/transit/ping')).status, 401);
   assert.equal((await client.get('/api/modules')).status, 401);

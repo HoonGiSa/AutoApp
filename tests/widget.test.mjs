@@ -139,7 +139,7 @@ test('the widget drawing code runs for every size against a fake Scriptable', as
   };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const names = ['HARU_URL', 'TOKEN', 'FileManager', 'Request', 'Color', 'Font', 'Size', 'ListWidget', 'Device', 'Script', 'config'];
-  for (const family of ['small', 'medium', 'large']) {
+  for (const family of ['small', 'medium', 'large', 'extraLarge']) {
     for (const answer of [data, {error: '위젯 토큰이 맞지 않아요.'}]) {
       texts.length = 0;
       let set = null;
@@ -150,17 +150,30 @@ test('the widget drawing code runs for every size against a fake Scriptable', as
         Font: {systemFont: n => n, boldSystemFont: n => n},
         Size: class { constructor(w, h) { assert.ok(w > 0 && h > 0, `크기 ${w}×${h}`); } },
         ListWidget: function ListWidget() { return stack(); },
-        Device: {screenSize: () => ({width: 393, height: 852})},
+        Device: {screenSize: () => ({width: 393, height: 852}), isPad: () => false},
         Script: {setWidget(widget) { set = widget; }, complete() {}},
         config: {widgetFamily: family, runsInWidget: true},
       };
       await new AsyncFunction(...names, draw)('https://haru.test', 'haru_x', ...names.slice(2).map(name => fake[name]));
       assert.ok(set, `${family} 위젯을 넘김`);
       if (answer.error) assert.ok(texts.includes(answer.error));
-      else if (family === 'large') {
+      else if (family === 'large' || family === 'extraLarge') {
+        if (family === 'extraLarge') assert.ok(texts.includes('오늘') || texts.includes('내일'), '달력 아래 오늘·다가오는 일정');
         assert.ok(texts.includes('여행'), '칸 안에 일정 제목');
         assert.ok(texts.some(t => /^\+\d+$/.test(t)), '넘치는 날은 +n');
       } else assert.ok(texts.includes('여행'), '다가오는 일정');
     }
   }
+});
+
+test('the Android widget page reads its token from the address fragment', async () => {
+  const {tokenFromHash} = await import('../public/widget/calendar/widget-page.js');
+  const token = `haru_${'a'.repeat(43)}`;
+  assert.equal(tokenFromHash(`#t=${token}`), token);
+  assert.equal(tokenFromHash(''), '');
+  assert.equal(tokenFromHash('#t=<script>'), '');
+  assert.equal(tokenFromHash('#t=other_token'), '');
+  const html = await readFile(new URL('../public/widget/calendar/index.html', import.meta.url), 'utf8');
+  assert.match(html, /href="\/calendar\/"/, '누르면 하루 캘린더 (안드로이드는 설치한 앱이 엶)');
+  assert.equal(html.includes('shell.js'), false, '하단 탭·로그인 확인 없음');
 });

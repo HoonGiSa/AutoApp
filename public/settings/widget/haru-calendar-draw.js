@@ -1,5 +1,6 @@
 // 하루 캘린더 위젯을 그리는 코드 (아이폰 Scriptable). 붙여 넣은 스크립트(haru-calendar.js)가 하루에서 받아 실행합니다.
 // HARU_URL·TOKEN은 붙여 넣은 쪽이 넘겨 줌. 여기를 고치면 폰에 다시 붙여 넣지 않아도 다음 새로 고침 때 바뀝니다.
+// 아주 큰 위젯(아이폰의 세로로 긴 위젯): 칸 안에 제목이 있는 달력 + 그 아래 오늘·다가오는 일정
 // 큰 위젯: 달력 칸 안에 일정 제목 / 중간: 작은 달력(색깔 점) + 다가오는 일정 / 작은 위젯: 오늘 + 다가오는 일정
 // 테일스케일이 꺼져 서버에 못 닿으면 마지막으로 받은 내용을 보여 줍니다.
 const fm = FileManager.local();
@@ -159,14 +160,15 @@ function drawBigMonth(parent, data, {width, height}) {
 }
 
 // 큰·중간 위젯의 크기 어림 (Scriptable은 위젯 크기를 알려 주지 않아 화면 너비로 계산: 390 → 338×354, 430 → 364×382)
-function widgetSize() {
+// ratio: 높이 ÷ 너비 (큰 위젯 1.047, 아이폰의 세로로 긴 아주 큰 위젯 1.62 — 402 화면에서 348×564)
+function widgetSize(ratio = 1.047) {
   const screen = Device.screenSize();
   const width = Math.round(Math.min(screen.width, screen.height) * 0.855);
-  return {width, height: Math.round(width * 1.047)};
+  return {width, height: Math.round(width * ratio)};
 }
 
 // 다가오는 일정 목록 (날짜가 바뀔 때마다 날짜 줄)
-function drawEvents(parent, data, {max, size = 12}) {
+function drawEvents(parent, data, {max, size = 12, todayLine = false}) {
   const box = parent.addStack();
   box.layoutVertically();
   box.spacing = 3;
@@ -176,6 +178,12 @@ function drawEvents(parent, data, {max, size = 12}) {
   }
   let lastDay = '';
   let used = 0;
+  // 오늘 남은 일정이 없으면 그렇다고 한 줄 (아래 목록이 다른 날부터 시작하므로)
+  if (todayLine && !data.upcoming[0].today) {
+    text(box, '오늘', {size: size - 2, bold: true, color: C.accent});
+    text(box, '남은 일정이 없어요', {size, color: C.sub});
+    used = 2;
+  }
   for (const event of data.upcoming) {
     const needs = event.day === lastDay ? 1 : 2;
     if (used + needs > max) break;
@@ -226,14 +234,23 @@ function build(result, family) {
     widget.addSpacer(6);
     drawEvents(widget, data, {max: 6, size: 12});
     widget.addSpacer();
-  } else if (family === 'large') {
-    // 달력이 위젯을 가득 채움: 칸마다 일정 제목
+  } else if (family !== 'medium') {
+    // 큰 위젯: 달력이 위젯을 가득 채움(칸마다 일정 제목). 아주 큰 위젯(세로로 긴 것): 달력 아래에 오늘·다가오는 일정
+    const tall = family !== 'large' && !Device.isPad();
     const PAD = 10;
-    const size = widgetSize();
+    const size = widgetSize(tall ? 1.62 : 1.047);
+    const room = size.height - PAD * 2 - 2 - 24 - 4;
+    const monthHeight = tall ? Math.round(room * 0.62) : room;
     widget.setPadding(PAD + 2, PAD, PAD, PAD);
     title(widget, data, stale);
     widget.addSpacer(4);
-    drawBigMonth(widget, data, {width: size.width - PAD * 2, height: size.height - PAD * 2 - 2 - 24 - 4});
+    drawBigMonth(widget, data, {width: size.width - PAD * 2, height: monthHeight});
+    if (tall) {
+      widget.addSpacer(8);
+      const list = widget.addStack();
+      list.setPadding(0, 4, 0, 0);
+      drawEvents(list, data, {max: Math.max(3, Math.floor((room - monthHeight - 8) / 18)), size: 13, todayLine: true});
+    }
     widget.addSpacer();
   } else {
     widget.setPadding(10, 10, 10, 12);

@@ -72,6 +72,8 @@ public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, sum
   account/ display/ notifications/ siri/ widget/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
                         화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사. 그 스크립트는 그리는 코드 haru-calendar-draw.js를 하루에서 받아 실행 — 위젯 모양은 이 파일만 고치면 폰에 다시 붙여 넣지 않아도 바뀜) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
+public/widget/calendar/ 안드로이드 홈 화면 위젯용 캘린더 화면(웹 페이지 위젯 앱이 띄움): 로그인 없이 열리고(TOKEN_PAGES) 주소의 #t=<위젯 토큰>으로
+                        /api/widget/calendar 를 읽어 그림, 하단 탭·shell.js 없음, 누르면 /calendar/ (안드로이드는 설치한 앱이 엶)
 public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·하루·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
                         accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
 public/login/           로그인 화면 (하단 탭 없음, 구글 버튼, 실패 이유) + login.css (환영 화면도 사용)
