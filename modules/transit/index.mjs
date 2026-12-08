@@ -4,6 +4,7 @@ import {requireEnv} from '../../core/env.mjs';
 import {findPlace, searchPlaces} from '../../core/places.mjs';
 import {arrivalTargets, createArrivalService} from './arrivals.mjs';
 import {odsayError} from './odsay-errors.mjs';
+import {createPathCache} from './path-cache.mjs';
 import {createRouteTokens} from './route-token.mjs';
 import {summarizeRoutes} from './routes.mjs';
 import {transitTools} from './tools.mjs';
@@ -15,11 +16,10 @@ import {combinePaths, TOO_CLOSE_CODE, walkingPath} from './via.mjs';
 const LOCAL_SETTINGS = new URL('../../local-settings.json', import.meta.url);
 const EMPTY_PRESET = {name: '출근', origin: '', destination: ''};
 
-const PATH_CACHE_MS = 3 * 60 * 1000;
-const PATH_CACHE_LIMIT = 200;
-
-export function createTransitModule({env = process.env, fetchJson, now = () => Date.now()}) {
+// cacheFile: 받은 경로를 서버를 다시 켜도 남게 둘 파일 (modules/index.mjs가 data/route-cache.json을 넘김, 테스트는 메모리만)
+export function createTransitModule({env = process.env, fetchJson, now = () => Date.now(), cacheFile = null}) {
   const arrivals = createArrivalService({env, fetchJson});
+  const pathCache = createPathCache({file: cacheFile, now});
 
   // 경로 토큰은 별도 비밀값이 없으면 ODsay 서버 키에서 용도를 구분해 서명합니다.
   function routeTokens() {
@@ -64,29 +64,20 @@ export function createTransitModule({env = process.env, fetchJson, now = () => D
     return {places: await searchPlaces({query: url.searchParams.get('q'), kind, env, fetchJson})};
   }
 
-  // ODsay는 하루 호출 수 한도가 있습니다(넘으면 429, 2026-12-08 한 번 다 씀).
-  // 같은 구간은 PATH_CACHE_MS 동안 받은 경로를 다시 씁니다: 홈 위젯·화면 새로 열기·하루 질문이 겹쳐도 한 번만 부름.
-  // 받는 중인 요청(promise)을 저장해 동시에 온 같은 검색도 이어받고, 실패는 저장하지 않습니다.
-  // 토큰·fetchedAt은 routeResult가 매번 새로 만듭니다.
-  const pathCache = new Map();
+  // ODsay 서버 키는 하루 30회뿐(0시 초기화, 넘으면 429). 같은 구간은 12시간 다시 씀(path-cache.mjs), ↻ 새로고침(fresh)만 새로.
+  // 토큰·fetchedAt은 routeResult가 매번 새로 만듭니다. 호출할 때마다 오늘 몇 번째인지 로그에 남깁니다(장소·좌표는 안 남김).
   const usage = {day: '', count: 0};
   function countCall() {
-    const day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); // KST 날짜
+    const day = new Date(now() + 9 * 3600000).toISOString().slice(0, 10); // KST 날짜
     if (usage.day !== day) Object.assign(usage, {day, count: 0});
     usage.count++;
-    if (usage.count % 100 === 0) console.log(`ODsay 호출: 오늘 ${usage.count}회`);
+    console.log(`ODsay 호출: 오늘 ${usage.count}회`);
   }
 
   // 서버가 ODsay 서버 키(IP 인증)로 경로를 검색합니다. allowWalk: 700m 안이라 경로가 없으면 걷기 구간으로.
-  function odsayPaths(from, to, {allowWalk = false} = {}) {
+  function odsayPaths(from, to, {allowWalk = false, fresh = false} = {}) {
     const key = `${from.x},${from.y}>${to.x},${to.y}${allowWalk ? ' walk' : ''}`;
-    const cached = pathCache.get(key);
-    if (cached && now() - cached.time < PATH_CACHE_MS) return cached.promise;
-    const promise = fetchPaths(from, to, allowWalk);
-    if (pathCache.size >= PATH_CACHE_LIMIT) pathCache.delete(pathCache.keys().next().value);
-    pathCache.set(key, {time: now(), promise});
-    promise.catch(() => pathCache.delete(key));
-    return promise;
+    return pathCache.get(key, () => fetchPaths(from, to, allowWalk), {fresh});
   }
 
   async function fetchPaths(from, to, allowWalk) {
@@ -108,9 +99,10 @@ export function createTransitModule({env = process.env, fetchJson, now = () => D
     const point = (x, y) => ({x: coordinate(url.searchParams.get(x), -180, 180), y: coordinate(url.searchParams.get(y), -90, 90)});
     const origin = point('sx', 'sy');
     const destination = point('ex', 'ey');
-    if (!url.searchParams.has('vx') && !url.searchParams.has('vy')) return routeResult(await odsayPaths(origin, destination));
+    const fresh = url.searchParams.get('fresh') === '1'; // 화면의 ↻: 저장한 경로 대신 새로 받기
+    if (!url.searchParams.has('vx') && !url.searchParams.has('vy')) return routeResult(await odsayPaths(origin, destination, {fresh}));
     const via = point('vx', 'vy');
-    const [first, second] = await Promise.all([odsayPaths(origin, via, {allowWalk: true}), odsayPaths(via, destination, {allowWalk: true})]);
+    const [first, second] = await Promise.all([odsayPaths(origin, via, {allowWalk: true, fresh}), odsayPaths(via, destination, {allowWalk: true, fresh})]);
     return routeResult(combinePaths(first, second));
   }
 

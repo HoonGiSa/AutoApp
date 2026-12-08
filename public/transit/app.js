@@ -313,7 +313,8 @@ window.addEventListener('storage', () => renderFavorites());
 
 // ── 경로 찾기 ─────────────────────────────
 
-async function findRoutes() {
+// fresh: ↻을 눌렀을 때만 서버가 저장한 경로(12시간, ODsay 하루 30회 아끼기) 대신 새로 받음
+async function findRoutes({fresh = false} = {}) {
   if (missingSide()) return;
   stopLive();
   const current = ++routeVersion;
@@ -326,7 +327,7 @@ async function findRoutes() {
   $('refresh-routes').disabled = true;
   $('route-list').replaceChildren();
   try {
-    const data = await searchRoutes({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y, ...(via ? {vx: via.x, vy: via.y} : {})});
+    const data = await searchRoutes({sx: origin.x, sy: origin.y, ex: destination.x, ey: destination.y, ...(via ? {vx: via.x, vy: via.y} : {}), ...(fresh ? {fresh: 1} : {})});
     if (current !== routeVersion) return;
     const fetchedAt = new Date(data.fetchedAt);
     $('results-meta').textContent = data.routes.length
@@ -351,7 +352,7 @@ async function findRoutes() {
   }
 }
 
-$('refresh-routes').onclick = () => findRoutes();
+$('refresh-routes').onclick = () => findRoutes({fresh: true});
 
 function routeCard(route, context) {
   const card = el('article', 'card route-card');

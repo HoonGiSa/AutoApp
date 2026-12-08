@@ -121,19 +121,3 @@ test('하루 asks the saved stop-over too, or one named in the question', async 
   const saved = await tools.find(t => t.name === 'saved_trips').run({userData: () => trips});
   assert.equal(saved.trips[0].via, '강남역');
 });
-
-test('the same leg within 3 minutes is fetched from ODsay once (daily quota), failures are not kept', async () => {
-  let calls = 0, clock = 0, fail = false;
-  const fetchJson = async () => { calls++; return fail ? {error: [{code: '429', message: 'Daily quota exceeded'}]} : {result: {path: [path(12, [walk(3), ride(2, '서초03', '강남역', '회사앞'), walk(4)])]}}; };
-  const module = createTransitModule({env: {ODSAY_API_KEY: 'test-only'}, fetchJson, now: () => clock});
-  const search = params => module.routes.find(r => r.path === 'routes').handle({url: new URL('http://haru/?' + new URLSearchParams(params))});
-  const trip = {sx: '126.86', sy: '37.47', ex: '127.04', ey: '37.48'};
-  const [a, b] = await Promise.all([search(trip), search(trip)]);
-  assert.equal(calls, 1, '동시에 온 같은 검색도 한 번');
-  assert.notEqual(a.routes[0].arrivalToken, undefined);
-  assert.equal(b.routes.length, 1);
-  clock += 179000; await search(trip); assert.equal(calls, 1);
-  clock += 2000; fail = true;
-  await assert.rejects(search(trip), /한도/);
-  fail = false; await search(trip); assert.equal(calls, 3, '실패는 저장하지 않음');
-});

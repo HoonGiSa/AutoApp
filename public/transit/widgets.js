@@ -80,6 +80,7 @@ const commute = {
       }
     }
 
+    // 경로는 서버가 저장한 것(12시간)을 씀 — 위젯 새로고침은 실시간을 다시 보려고 누르는 일이 많아 ODsay(하루 30회)를 쓰지 않음
     async function load() {
       clearTimeout(timer);
       const trip = await trips().get(settings.tripId).catch(() => null);
