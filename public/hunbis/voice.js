@@ -3,6 +3,7 @@
 // 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜는 게 기본이고, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
 // start({auto: true}): 누르지 않고 시작해 봄(따로 설치하는 '하루 음성' 앱, /voice/). 브라우저가 막으면(아이폰) 시트만 열린 채 기다림.
 import {BYE_ANSWER, isEndWord, plainText} from '/hunbis/voice-rules.js';
+import {boostWav, readVolumeLevel, VOLUME_GAINS} from '/hunbis/voice-volume.js';
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const voiceSupported = Boolean(Recognition && window.speechSynthesis);
@@ -106,7 +107,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     if (response.status === 503) serverVoice = false;
     trace(`voice:${response.status}`);
     if (!response.ok) return false;
-    const url = URL.createObjectURL(await response.blob());
+    // 대화방 설정의 '답 소리 크기'만큼 소리 파일을 키워서 틂
+    const gain = VOLUME_GAINS[readVolumeLevel()];
+    let sound = await response.arrayBuffer();
+    try { sound = boostWav(sound, gain); } catch { /* 못 키우면 받은 그대로 */ }
+    const url = URL.createObjectURL(new Blob([sound], {type: 'audio/wav'}));
     if (!active) { URL.revokeObjectURL(url); return true; }
     try {
       return await new Promise(resolve => {

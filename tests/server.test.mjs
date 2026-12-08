@@ -57,6 +57,8 @@ test('allowed Host gets JSON APIs and screens, unknown paths stay hidden', withE
   const font = await request('/fonts/kaushan-script.woff2');
   assert.equal(font.status, 200);
   assert.equal(font.headers['Content-Type'], 'font/woff2');
+  assert.match(font.headers['Cache-Control'], /max-age=2592000/, '로고 글꼴은 기기에 둠 (매번 받으면 로고가 바뀌며 움직여 보임)');
+  assert.equal((await request('/style.css')).headers['Cache-Control'], 'no-store', '그 밖의 파일은 늘 새로');
 }));
 
 test('module registry drives the home screen list', withEnv({ALLOWED_HOSTS: 'autoapp.example'}, async () => {

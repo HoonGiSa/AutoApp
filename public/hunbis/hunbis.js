@@ -7,6 +7,7 @@ import {sidePanel, toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
 import {disablePush, enablePush, pushState} from '/push.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
+import {readVolumeLevel, VOLUME_KEY, VOLUME_NAMES} from '/hunbis/voice-volume.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -837,6 +838,19 @@ fontRange.addEventListener('input', () => {
   applyFont(level);
   try { localStorage.setItem(FONT_KEY, String(level)); } catch { /* 저장 못 해도 지금 화면엔 적용 */ }
   keepBottomIfNear();
+});
+// 음성 대화 답 소리 크기 (voice-volume.js): 다음에 읽는 답부터 적용
+const volumeRange = document.getElementById('volume-range');
+const volumeLabel = document.getElementById('volume-label');
+function showVolume(level) {
+  volumeRange.value = String(level);
+  volumeLabel.textContent = VOLUME_NAMES[level];
+}
+showVolume(readVolumeLevel());
+volumeRange.addEventListener('input', () => {
+  const level = Number(volumeRange.value);
+  showVolume(level);
+  try { localStorage.setItem(VOLUME_KEY, String(level)); } catch { /* 저장 못 하면 다음에 다시 보통 */ }
 });
 document.getElementById('open-settings').addEventListener('click', () => { closePanel(); showReplyNotify(); settingsSheet.showModal(); });
 

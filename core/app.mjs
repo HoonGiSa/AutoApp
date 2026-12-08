@@ -198,6 +198,8 @@ async function sendStatic(res, pathname) {
     // 글자 파일에만 문자 인코딩을 붙입니다 (글꼴·그림 같은 이진 파일에는 붙이지 않음).
     'Content-Type': /^(text\/|application\/(json|manifest\+json)|image\/svg)/.test(type) ? `${type}; charset=utf-8` : type,
     'Content-Security-Policy': PAGE_POLICY,
+    // 로고 글꼴은 바뀌지 않는 파일이라 기기에 30일 둠: 매번 새로 받으면 느린 폰에서 로고가 다른 글꼴로 먼저 보였다가 바뀜
+    ...(type === 'font/woff2' ? {'Cache-Control': 'public, max-age=2592000'} : {}),
   });
   res.end(content);
 }

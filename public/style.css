@@ -205,7 +205,8 @@ button:disabled { opacity: .4; cursor: default; }
 @font-face {
   font-family: 'Haru Brush';
   src: url('/fonts/kaushan-script.woff2') format('woff2');
-  font-display: swap;
+  /* block: 글꼴을 받기 전엔 로고를 비워 둠 (swap이면 다른 글꼴로 먼저 그렸다가 바뀌며 로고가 움직여 보임) */
+  font-display: block;
 }
 .brand-mark {
   position: absolute;
