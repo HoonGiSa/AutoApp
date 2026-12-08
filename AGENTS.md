@@ -82,6 +82,7 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         말풍선 길게 누르기(컴퓨터는 오른쪽 클릭) → 복사 시트(전체 복사, 시트 안 글은 골라서 복사). 손가락 화면에선 말풍선 기본 선택을 끔
                         음성 대화(voice.js): 입력칸이 비면 보내기 대신 마이크 → 시트에서 듣기(브라우저 SpeechRecognition) → 보내기(voice: true) → 답 읽기 반복.
                         읽기는 하루 목소리(/api/hunbis/speech 소리 파일을 audio로, 아이폰은 받아쓰기 뒤 speechSynthesis가 소리를 못 냄), 못 쓰면 speechSynthesis.
+                        안드로이드는 반대로 폰 목소리(speechSynthesis = 삼성·구글 TTS)가 먼저, 시작을 못 하면 하루 목소리(빅스비 목소리는 앱에 공개 안 됨).
                         페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)

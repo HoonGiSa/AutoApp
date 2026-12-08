@@ -55,8 +55,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
       speechSynthesis.cancel();
       await sleep(150);
     }
-    if (!active) return;
-    await new Promise(resolve => {
+    if (!active) return true;
+    return new Promise(resolve => {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'ko-KR';
       const voice = koreanVoice();
@@ -66,8 +66,10 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
       const silentCheck = setTimeout(() => { if (!started && active) status.textContent = '소리가 나지 않아요 · 무음 모드·음량을 확인해 주세요'; }, 2500);
       // 끝 알림이 안 오는 기기가 있어서 글 길이만큼 지나면 넘어감
       const limit = setTimeout(done, 4000 + text.length * 300);
-      function done() { clearTimeout(limit); clearTimeout(silentCheck); micStale = true; resolve(); }
-      utterance.onend = utterance.onerror = done;
+      function done(ok = true) { clearTimeout(limit); clearTimeout(silentCheck); micStale = true; resolve(ok); }
+      utterance.onend = () => done();
+      // 시작도 못 하고 오류면(손대지 않고 열린 앱에서 브라우저가 막음 등) false → 하루 목소리로
+      utterance.onerror = event => { trace(`tts:${event.error}`); done(started); };
       usePlaybackAudio();
       speechSynthesis.speak(utterance);
       speechSynthesis.resume?.(); // 멈춘 채로 남아 있는 기기 대비
@@ -149,9 +151,18 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   const useRecordingAudio = () => setAudioMode('play-and-record');
   const usePlaybackAudio = () => setAudioMode('auto');
 
+  // 안드로이드는 폰 목소리(삼성·구글 TTS, 설정 › 일반 › 글자 읽어주기)가 먼저: 미니서버 윈도우 목소리보다 자연스럽고 소리 파일을 기다리지 않음.
+  // 폰 목소리가 시작을 못 하면 하루 목소리로. 아이폰은 받아쓰기 뒤 브라우저 읽기가 소리를 못 내서 하루 목소리가 먼저(그대로).
+  const deviceVoiceFirst = /Android/.test(navigator.userAgent);
+
   async function speak(text) {
     await sleep(300); // 받아쓰기가 마이크를 놓을 시간
     if (!active) return;
+    if (deviceVoiceFirst) {
+      if (await speakInBrowser(text) || !active) return;
+      if (serverVoice) await playFromServer(text);
+      return;
+    }
     if (serverVoice && await playFromServer(text)) return;
     if (active) await speakInBrowser(text);
   }
