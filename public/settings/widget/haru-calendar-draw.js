@@ -1,0 +1,267 @@
+// 하루 캘린더 위젯을 그리는 코드 (아이폰 Scriptable). 붙여 넣은 스크립트(haru-calendar.js)가 하루에서 받아 실행합니다.
+// HARU_URL·TOKEN은 붙여 넣은 쪽이 넘겨 줌. 여기를 고치면 폰에 다시 붙여 넣지 않아도 다음 새로 고침 때 바뀝니다.
+// 큰 위젯: 달력 칸 안에 일정 제목 / 중간: 작은 달력(색깔 점) + 다가오는 일정 / 작은 위젯: 오늘 + 다가오는 일정
+// 테일스케일이 꺼져 서버에 못 닿으면 마지막으로 받은 내용을 보여 줍니다.
+const fm = FileManager.local();
+const cachePath = fm.joinPath(fm.cacheDirectory(), 'haru-calendar-widget.json');
+
+async function load() {
+  try {
+    const request = new Request(`${HARU_URL}/api/widget/calendar`);
+    request.headers = {Authorization: `Bearer ${TOKEN}`};
+    request.timeoutInterval = 10;
+    const data = await request.loadJSON();
+    if (!data || !data.weeks) return {error: (data && data.error) || '하루에서 달력을 받지 못했어요.'};
+    fm.writeString(cachePath, JSON.stringify(data));
+    return {data};
+  } catch (error) {
+    if (fm.fileExists(cachePath)) return {data: JSON.parse(fm.readString(cachePath)), stale: true};
+    return {error: '하루 서버에 닿지 못했어요. 테일스케일을 켜 주세요.'};
+  }
+}
+
+const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
+const C = {
+  bg: dyn('#fbf7f2', '#171412'),
+  text: dyn('#2d2926', '#f5efe9'),
+  sub: dyn('#8a8078', '#a39a92'),
+  faint: dyn('#c9c1b9', '#5c544e'),
+  sun: dyn('#d24b4b', '#ff9a8f'),
+  sat: dyn('#3f6fd0', '#8fb4ff'),
+  accent: dyn('#c8603f', '#f0946f'),
+  onAccent: dyn('#ffffff', '#1c1815'),
+};
+
+function eventColor(data, name) {
+  const pair = data.colors[name] || data.colors.gray;
+  return dyn(pair[0], pair[1]);
+}
+
+function text(stack, value, {size = 12, color = C.text, bold = false, lines = 1} = {}) {
+  const node = stack.addText(String(value));
+  node.font = bold ? Font.boldSystemFont(size) : Font.systemFont(size);
+  node.textColor = color;
+  node.lineLimit = lines;
+  return node;
+}
+
+// 달력: 한 칸 = 날짜 숫자 + 그 아래 색깔 점. cell: 칸 너비, row: 한 주 높이
+function drawMonth(parent, data, {cell, row, num}) {
+  const box = parent.addStack();
+  box.layoutVertically();
+  const head = box.addStack();
+  data.weekdays.forEach((name, i) => {
+    const slot = head.addStack();
+    slot.size = new Size(cell, 14);
+    slot.centerAlignContent();
+    text(slot, name, {size: 9, bold: true, color: i === 0 ? C.sun : i === 6 ? C.sat : C.sub});
+  });
+  for (const week of data.weeks) {
+    const line = box.addStack();
+    for (const day of week) {
+      const slot = line.addStack();
+      slot.size = new Size(cell, row);
+      slot.layoutVertically();
+      const top = slot.addStack();
+      top.size = new Size(cell, row - 6);
+      top.centerAlignContent();
+      const badge = top.addStack();
+      badge.size = new Size(Math.min(cell - 2, row - 4), row - 6);
+      badge.centerAlignContent();
+      badge.cornerRadius = (row - 6) / 2;
+      let color = day.tone === 'sun' ? C.sun : day.tone === 'sat' ? C.sat : C.text;
+      if (day.other) color = C.faint;
+      if (day.today) { badge.backgroundColor = C.accent; color = C.onAccent; }
+      text(badge, day.n, {size: num, bold: true, color});
+      const dots = slot.addStack();
+      dots.size = new Size(cell, 5);
+      dots.centerAlignContent();
+      dots.spacing = 2;
+      for (const name of day.other ? [] : day.dots) {
+        const dot = dots.addStack();
+        dot.size = new Size(4, 4);
+        dot.cornerRadius = 2;
+        dot.backgroundColor = eventColor(data, name);
+      }
+    }
+  }
+}
+
+// 큰 위젯의 달력: 칸 안에 날짜와 일정 제목 (하루 캘린더의 펼친 달력처럼). 종일·여러 날은 색 막대, 시간 일정은 왼쪽 색 줄 + 글자
+// width·height: 달력이 쓸 수 있는 크기. 칸 높이에 맞는 만큼만 제목을 넣고 넘치면 +n
+function drawBigMonth(parent, data, {width, height}) {
+  const cell = Math.floor(width / 7);
+  const HEAD = 14;
+  const NUM = 16;
+  const LINE = 12;
+  const row = Math.floor((height - HEAD) / data.weeks.length);
+  const fit = Math.max(1, Math.floor((row - NUM - 2) / LINE));
+  const box = parent.addStack();
+  box.layoutVertically();
+  const head = box.addStack();
+  data.weekdays.forEach((name, i) => {
+    const slot = head.addStack();
+    slot.size = new Size(cell, HEAD);
+    slot.centerAlignContent();
+    text(slot, name, {size: 9, bold: true, color: i === 0 ? C.sun : i === 6 ? C.sat : C.sub});
+  });
+  for (const week of data.weeks) {
+    const line = box.addStack();
+    for (const day of week) {
+      const slot = line.addStack();
+      slot.size = new Size(cell, row);
+      slot.layoutVertically();
+      const top = slot.addStack();
+      top.size = new Size(cell, NUM);
+      top.centerAlignContent();
+      const badge = top.addStack();
+      badge.size = new Size(20, NUM);
+      badge.centerAlignContent();
+      badge.cornerRadius = NUM / 2;
+      let color = day.tone === 'sun' ? C.sun : day.tone === 'sat' ? C.sat : C.text;
+      if (day.other) color = C.faint;
+      if (day.today) { badge.backgroundColor = C.accent; color = C.onAccent; }
+      text(badge, day.n, {size: 11, bold: true, color});
+      const events = day.events || [];
+      const total = events.length + (day.more || 0);
+      // 다 못 넣으면 마지막 줄은 +n
+      const shown = total > fit ? events.slice(0, fit - 1) : events;
+      for (const event of shown) {
+        const chip = slot.addStack();
+        chip.size = new Size(cell - 2, LINE - 1);
+        chip.cornerRadius = 2;
+        chip.centerAlignContent();
+        const paint = eventColor(data, event.c);
+        if (event.bar) {
+          chip.backgroundColor = paint;
+          chip.setPadding(0, 2, 0, 0);
+          text(chip, event.t, {size: 8, bold: true, color: C.onAccent});
+        } else {
+          const stripe = chip.addStack();
+          stripe.size = new Size(2, LINE - 3);
+          stripe.backgroundColor = paint;
+          chip.addSpacer(2);
+          text(chip, event.t, {size: 8, bold: true, color: day.other ? C.faint : C.text});
+        }
+        chip.addSpacer();
+        slot.addSpacer(1);
+      }
+      if (total > shown.length) {
+        const more = slot.addStack();
+        more.size = new Size(cell - 2, LINE - 1);
+        more.setPadding(0, 3, 0, 0);
+        text(more, `+${total - shown.length}`, {size: 8, bold: true, color: C.sub});
+        more.addSpacer();
+      }
+      slot.addSpacer();
+    }
+  }
+}
+
+// 큰·중간 위젯의 크기 어림 (Scriptable은 위젯 크기를 알려 주지 않아 화면 너비로 계산: 390 → 338×354, 430 → 364×382)
+function widgetSize() {
+  const screen = Device.screenSize();
+  const width = Math.round(Math.min(screen.width, screen.height) * 0.855);
+  return {width, height: Math.round(width * 1.047)};
+}
+
+// 다가오는 일정 목록 (날짜가 바뀔 때마다 날짜 줄)
+function drawEvents(parent, data, {max, size = 12}) {
+  const box = parent.addStack();
+  box.layoutVertically();
+  box.spacing = 3;
+  if (!data.upcoming.length) {
+    text(box, '다가오는 일정이 없어요', {size, color: C.sub});
+    return;
+  }
+  let lastDay = '';
+  let used = 0;
+  for (const event of data.upcoming) {
+    const needs = event.day === lastDay ? 1 : 2;
+    if (used + needs > max) break;
+    if (event.day !== lastDay) {
+      text(box, event.day, {size: size - 2, bold: true, color: event.today ? C.accent : C.sub});
+      lastDay = event.day;
+    }
+    const line = box.addStack();
+    line.centerAlignContent();
+    line.spacing = 5;
+    const stripe = line.addStack();
+    stripe.size = new Size(3, size + 2);
+    stripe.cornerRadius = 1.5;
+    stripe.backgroundColor = eventColor(data, event.color);
+    text(line, event.time, {size: size - 2, color: C.sub});
+    text(line, event.title, {size, bold: true});
+    used += needs;
+  }
+}
+
+function title(parent, data, stale) {
+  const line = parent.addStack();
+  line.centerAlignContent();
+  text(line, data.title, {size: 16, bold: true});
+  line.addSpacer(4);
+  text(line, data.year, {size: 11, color: C.sub});
+  line.addSpacer();
+  text(line, stale ? '연결 안 됨' : '하루', {size: 10, color: stale ? C.sun : C.sub});
+}
+
+function build(result, family) {
+  const widget = new ListWidget();
+  widget.backgroundColor = C.bg;
+  widget.url = `${HARU_URL}/calendar/`;
+  // 폰이 정하는 주기로만 새로 고쳐짐 (30분 뒤부터 다시 받아도 된다고 알림)
+  widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
+  if (result.error) {
+    widget.setPadding(14, 14, 14, 14);
+    text(widget, '하루 캘린더', {size: 14, bold: true});
+    widget.addSpacer(6);
+    text(widget, result.error, {size: 12, color: C.sub, lines: 4});
+    return widget;
+  }
+  const {data, stale} = result;
+  if (family === 'small') {
+    widget.setPadding(12, 12, 12, 12);
+    text(widget, data.today.label, {size: 13, bold: true, color: C.accent});
+    widget.addSpacer(6);
+    drawEvents(widget, data, {max: 6, size: 12});
+    widget.addSpacer();
+  } else if (family === 'large') {
+    // 달력이 위젯을 가득 채움: 칸마다 일정 제목
+    const PAD = 10;
+    const size = widgetSize();
+    widget.setPadding(PAD + 2, PAD, PAD, PAD);
+    title(widget, data, stale);
+    widget.addSpacer(4);
+    drawBigMonth(widget, data, {width: size.width - PAD * 2, height: size.height - PAD * 2 - 2 - 24 - 4});
+    widget.addSpacer();
+  } else {
+    widget.setPadding(10, 10, 10, 12);
+    const columns = widget.addStack();
+    columns.spacing = 10;
+    const left = columns.addStack();
+    left.layoutVertically();
+    title(left, data, stale);
+    left.addSpacer(2);
+    drawMonth(left, data, {cell: 22, row: data.weeks.length > 5 ? 17 : 20, num: 9});
+    const right = columns.addStack();
+    right.layoutVertically();
+    drawEvents(right, data, {max: 8, size: 11});
+    right.addSpacer();
+  }
+  return widget;
+}
+
+const result = await load();
+const family = config.widgetFamily || 'large';
+const widget = build(result, family);
+if (config.runsInWidget) {
+  Script.setWidget(widget);
+} else if (family === 'small') {
+  await widget.presentSmall();
+} else if (family === 'medium') {
+  await widget.presentMedium();
+} else {
+  await widget.presentLarge();
+}
+Script.complete();

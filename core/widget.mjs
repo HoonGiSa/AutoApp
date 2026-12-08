@@ -16,6 +16,7 @@ export const WIDGET_SCOPE = 'widget';
 const TOKENS_MAX = 5;
 const UPCOMING_DAYS = 30;
 const UPCOMING_MAX = 8;
+const DAY_EVENTS_MAX = 4; // 달력 한 칸에 보내는 일정 제목 수 (넘는 수는 more)
 const FEATURE = 'calendar';
 
 // 캘린더 12색 [라이트, 다크] — public/style.css의 --cal-<색>과 같아야 함 (tests/widget.test.mjs가 검사)
@@ -50,6 +51,7 @@ export function createWidgetRoutes({db, calendar, now = Date.now}) {
     const shown = new Map(calendars.filter(c => !c.hidden).map(c => [c.id, c]));
     const colorOf = event => event.color || shown.get(event.calendarId)?.color || 'gray';
     const only = data => data.events.filter(e => shown.has(e.calendarId));
+    const isBar = event => { const [first, last] = spanDays(event); return event.allDay || last > first; };
 
     const monthData = await service.events(account, {from: dateOfDay(grid.start), to: dateOfDay(grid.end)});
     const monthEvents = only(monthData);
@@ -58,12 +60,18 @@ export function createWidgetRoutes({db, calendar, now = Date.now}) {
       weeks.push(Array.from({length: 7}, (_, i) => {
         const day = weekStart + i;
         const info = monthData.days[dateOfDay(day)] || {};
+        // 그날 걸친 일정 (종일·여러 날 먼저 — service.events 순서 그대로)
+        const onDay = monthEvents.filter(event => { const [first, last] = spanDays(event); return first <= day && day <= last; })
+          .sort((a, b) => Number(isBar(b)) - Number(isBar(a)));
         return {
           n: Number(dateOfDay(day).slice(8)),
           other: day < grid.first || day > grid.last,
           today: day === today,
           tone: i === 0 || info.holiday ? 'sun' : i === 6 ? 'sat' : '',
           dots: dayDots(monthEvents, day, colorOf),
+          // 큰 위젯의 칸 안 제목: t 제목, c 색, bar 종일·여러 날(색 막대로 그림)
+          events: onDay.slice(0, DAY_EVENTS_MAX).map(event => ({t: event.title, c: colorOf(event), bar: isBar(event)})),
+          more: Math.max(0, onDay.length - DAY_EVENTS_MAX),
         };
       }));
     }

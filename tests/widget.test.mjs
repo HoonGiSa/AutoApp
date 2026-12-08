@@ -62,6 +62,11 @@ test('the widget reads a ready-to-draw month with its own token only', async () 
   assert.equal(day(8).dots.includes('red'), false, '숨긴 캘린더는 뺌');
   assert.ok(day(8).dots.includes('orange'));
   assert.equal(days[0].other, true, '11월 29일');
+  // 큰 위젯의 칸 안 제목: 그날 걸친 일정 (숨긴 캘린더 제외, 이미 끝난 일정도 달력엔 남음)
+  assert.deepEqual(day(8).events.map(e => e.t), ['아침 운동', '점심']);
+  assert.deepEqual(day(10).events, [{t: '출장', c: 'blue', bar: true}]);
+  assert.equal(day(8).events[1].bar, false);
+  assert.equal(day(8).more, 0);
 
   assert.deepEqual(data.upcoming.map(e => [e.day, e.time, e.title]), [['오늘', '12:00', '점심'], ['내일', '~12.11', '출장']]);
   assert.equal(data.upcoming[0].color, 'orange');
@@ -107,6 +112,55 @@ test('the Scriptable script has the address and token slots the settings screen 
   const script = await readFile(new URL('../public/settings/widget/haru-calendar.js', import.meta.url), 'utf8');
   assert.equal(script.split('__HARU_URL__').length, 2);
   assert.equal(script.split('__HARU_TOKEN__').length, 2);
-  assert.match(script, /\/api\/widget\/calendar/);
-  assert.match(script, /Script\.setWidget\(widget\)/);
+  // 붙여 넣는 스크립트는 그리는 코드를 하루에서 받아 실행 → 모양을 고쳐도 다시 붙여 넣지 않음
+  assert.match(script, /haru-calendar-draw\.js/);
+  const draw = await readFile(new URL('../public/settings/widget/haru-calendar-draw.js', import.meta.url), 'utf8');
+  assert.match(draw, /Script\.setWidget\(widget\)/);
+  assert.equal(/__HARU_/.test(draw), false, '그리는 코드에는 주소·토큰 자리가 없음(붙여 넣은 쪽이 넘김)');
+});
+
+// 그리는 코드를 가짜 Scriptable로 돌려 봄 (폰 없이 잡을 수 있는 실수: 없는 함수·빈 자료에서 오류)
+test('the widget drawing code runs for every size against a fake Scriptable', async () => {
+  const draw = await readFile(new URL('../public/settings/widget/haru-calendar-draw.js', import.meta.url), 'utf8');
+  assert.match(draw, /\/api\/widget\/calendar/);
+  const {view, makeToken, me, calendar} = setup();
+  const mine = calendar.service.overview(me).calendars[0].id;
+  for (let i = 0; i < 6; i++) await calendar.service.saveEvent(me, {calendarId: mine, title: `일정 ${i}`, start: `2026-12-09T1${i}:00`, end: `2026-12-09T1${i}:30`});
+  await calendar.service.saveEvent(me, {calendarId: mine, title: '여행', allDay: true, start: '2026-12-09', end: '2026-12-11'});
+  const data = await view(makeToken(me).token);
+
+  const texts = [];
+  const stack = () => {
+    const node = {
+      addStack: () => stack(), addSpacer() {}, setPadding() {}, layoutVertically() {}, layoutHorizontally() {}, centerAlignContent() {},
+      addText(value) { texts.push(value); return {}; },
+    };
+    return node;
+  };
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const names = ['HARU_URL', 'TOKEN', 'FileManager', 'Request', 'Color', 'Font', 'Size', 'ListWidget', 'Device', 'Script', 'config'];
+  for (const family of ['small', 'medium', 'large']) {
+    for (const answer of [data, {error: '위젯 토큰이 맞지 않아요.'}]) {
+      texts.length = 0;
+      let set = null;
+      const fake = {
+        FileManager: {local: () => ({joinPath: (a, b) => `${a}/${b}`, cacheDirectory: () => '/cache', writeString() {}, fileExists: () => false, readString: () => ''})},
+        Request: class { async loadJSON() { return answer; } },
+        Color: class { static dynamic(a, b) { return [a, b]; } },
+        Font: {systemFont: n => n, boldSystemFont: n => n},
+        Size: class { constructor(w, h) { assert.ok(w > 0 && h > 0, `크기 ${w}×${h}`); } },
+        ListWidget: function ListWidget() { return stack(); },
+        Device: {screenSize: () => ({width: 393, height: 852})},
+        Script: {setWidget(widget) { set = widget; }, complete() {}},
+        config: {widgetFamily: family, runsInWidget: true},
+      };
+      await new AsyncFunction(...names, draw)('https://haru.test', 'haru_x', ...names.slice(2).map(name => fake[name]));
+      assert.ok(set, `${family} 위젯을 넘김`);
+      if (answer.error) assert.ok(texts.includes(answer.error));
+      else if (family === 'large') {
+        assert.ok(texts.includes('여행'), '칸 안에 일정 제목');
+        assert.ok(texts.some(t => /^\+\d+$/.test(t)), '넘치는 날은 +n');
+      } else assert.ok(texts.includes('여행'), '다가오는 일정');
+    }
+  }
 });
