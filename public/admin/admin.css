@@ -43,5 +43,8 @@
 .invite-form input[type='email'] { width: 100%; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 16px; }
 .invite-actions { display: flex; gap: 8px; margin-top: 8px; }
 .invite-actions .segmented { flex: 1; }
+/* 초대 링크(하루 주소)와 복사 버튼 */
+.invite-link { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; padding: 10px 14px; }
+.invite-link-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-2); user-select: all; }
 .invite-list { margin-top: 10px; }
 .invite-list:empty { display: none; }

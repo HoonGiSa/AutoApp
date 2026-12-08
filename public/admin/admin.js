@@ -101,6 +101,20 @@ function renderInvites(invites) {
   }));
 }
 
+// 초대 링크 = 지금 접속한 하루 주소(로그인 화면으로 이어짐). 초대마다 다른 링크는 없고, 가입은 허용 목록의 이메일로 막습니다.
+const inviteLink = location.origin + '/';
+$('invite-link').textContent = inviteLink;
+$('copy-invite-link').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(inviteLink);
+    toast('초대 링크를 복사했어요.');
+  } catch {
+    // 클립보드가 막힌 경우(http 접속 등): 주소를 선택해 두어 직접 복사할 수 있게
+    getSelection().selectAllChildren($('invite-link'));
+    toast('복사가 막혀 있어요. 선택된 주소를 길게 눌러 복사해 주세요.');
+  }
+};
+
 $('invite-form').addEventListener('submit', async event => {
   event.preventDefault();
   const email = $('invite-email').value;
