@@ -32,6 +32,9 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
+  widget.mjs            휴대폰 홈 화면 위젯용 읽기 주소(/api/widget/calendar: 그리기 좋게 계산한 월 달력·다가오는 일정, 위젯 전용 토큰 scopes `widget`,
+                        시리·MCP 토큰과 서로 못 씀, 쿠키 로그인 안 받음, 숨긴 캘린더·메모·장소는 안 보냄)와 토큰 만들기·끊기. 웹앱은 폰 위젯을 못 내서
+                        아이폰 Scriptable 앱이 이 주소를 읽어 그림. 색은 WIDGET_COLORS(style.css --cal-<색>과 같게, 테스트가 검사)
   messenger-store.mjs   대화 목록·글·첨부 정보 SQL (chat_conversations·chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
@@ -66,8 +69,8 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  account/ display/ notifications/ siri/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
-                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+  account/ display/ notifications/ siri/ widget/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
 public/admin/           관리자 화면 + admin.css (계정 목록·검색·역할(관리자는 강조색·굵게)·사용·이용 기능·하루·로그인 방법 끊기, 정지한 계정 삭제, 가입 허용 목록).
                         accounts.js가 /api/admin/... 호출. 관리자 계정에게만 탭 표시 (로그인이 꺼져 있으면 로컬에서만)
