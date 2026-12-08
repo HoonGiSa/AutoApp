@@ -1,0 +1,5 @@
+/* 하루 음성 (따로 설치하는 음성 전용 앱 화면) */
+.voice-page { display: flex; flex-direction: column; gap: 12px; }
+.voice-note { margin: 0 4px; color: var(--text-2); font-size: 16px; line-height: 1.6; }
+.voice-again { align-self: stretch; margin-top: 8px; }
+.voice-open-app { align-self: center; text-decoration: none; }

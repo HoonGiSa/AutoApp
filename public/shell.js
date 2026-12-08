@@ -105,7 +105,10 @@ document.addEventListener('click', event => {
 function renderModuleBack() {
   const page = document.querySelector('main.page');
   // 하단 탭이 없는 화면(로그인·환영)은 어느 탭에도 안 맞아 '기능'으로 셈되므로 제외
-  if (!page || !document.getElementById('tabbar') || backHref() || location.pathname.startsWith('/apps') || visibleTabs()[currentTab()]?.href !== '/apps/') return;
+  // 하루·관리자 탭은 계정 정보를 받기 전엔 탭 목록에 없을 수 있어(앱을 켜고 바로 그 화면이 열릴 때) 주소로 직접 가림
+  const path = location.pathname;
+  const ownTab = isHomePath(path) || ['/apps', '/hunbis', '/settings', '/admin'].some(prefix => path.startsWith(prefix));
+  if (!page || !document.getElementById('tabbar') || backHref() || ownTab) return;
   const link = document.createElement('a');
   link.className = 'back-link';
   link.href = '/apps/';

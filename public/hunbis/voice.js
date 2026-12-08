@@ -1,6 +1,7 @@
 // 하루 탭 음성 대화: 듣기(브라우저 받아쓰기) → 하루에게 보내기 → 답 읽기(하루 목소리) → 다시 듣기.
 // 받아쓰기는 브라우저 기능(SpeechRecognition), 읽기는 미니서버가 만든 하루 목소리(/api/hunbis/speech, 못 쓰면 브라우저 speechSynthesis). 외부 서비스 없음. 끝내는 말은 시리 단축어와 같은 규칙(voice-rules.js).
-// 아이폰·갤럭시 모두: 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜야 해서, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
+// 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜는 게 기본이고, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
+// start({auto: true}): 누르지 않고 시작해 봄(따로 설치하는 '하루 음성' 앱, /voice/). 브라우저가 막으면(아이폰) 시트만 열린 채 기다림.
 import {BYE_ANSWER, isEndWord, plainText} from '/hunbis/voice-rules.js';
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -19,6 +20,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   let active = false;
   let recognition = null;
   let phase = 'paused';
+  let autoTry = false; // 누르지 않고 시작한 첫 듣기 (막히면 닫지 않고 기다림)
 
   // 진단 기록: 받아쓰기·소리 알림 순서를 서버 로그로 보냄 (/api/hunbis/voice-log, 들은 말은 글자 수만). 아이폰 마이크 문제 찾기용
   let traceBase = Date.now();
@@ -227,8 +229,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
       try { rec.abort(); } catch { /* 이미 끝남 */ }
       if (recognition === rec) recognition = null;
       if (!active) return;
+      const wasAuto = autoTry;
+      autoTry = false;
       if (failed === 'not-allowed' || failed === 'service-not-allowed') {
-        stop('마이크를 쓸 수 없어요. 브라우저나 기기 설정에서 마이크를 허용해 주세요.');
+        if (wasAuto) setPhase('paused'); // 손대지 않고는 못 켜는 기기: 동그라미를 누르면 시작
+        else stop('마이크를 쓸 수 없어요. 브라우저나 기기 설정에서 마이크를 허용해 주세요.');
         return;
       }
       const text = heard.trim();
@@ -310,10 +315,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   };
 
   // 버튼을 누른 순간에 불러야 아이폰이 소리·마이크를 허락함
-  function start() {
+  function start({auto = false} = {}) {
     if (active) return;
+    autoTry = auto;
     traceBase = Date.now();
-    trace('start');
+    trace(auto ? 'start:auto' : 'start');
     open();
     listen(); // 마이크 먼저
     unlockSound();

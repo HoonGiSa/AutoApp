@@ -1,0 +1,18 @@
+{
+  "id": "/voice/",
+  "name": "하루 음성",
+  "short_name": "하루 음성",
+  "description": "열면 바로 하루와 음성 대화 (말로 열기용: \"하이 빅스비, 하루 음성 열어 줘\")",
+  "lang": "ko",
+  "start_url": "/voice/",
+  "scope": "/voice/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbf7f2",
+  "theme_color": "#fbf7f2",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
