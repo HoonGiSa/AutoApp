@@ -326,14 +326,25 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   };
 
   // 버튼을 누른 순간에 불러야 아이폰이 소리·마이크를 허락함
-  function start({auto = false} = {}) {
+  // greeting: 듣기 전에 먼저 읽을 인사 (말로 연 '하루 음성' 앱이 열렸는지 소리로 알 수 있게, 시리 단축어의 '텍스트 말하기' 같은 것)
+  function start({auto = false, greeting = ''} = {}) {
     if (active) return;
     autoTry = auto;
     traceBase = Date.now();
     trace(auto ? 'start:auto' : 'start');
     open();
+    if (greeting) { greet(greeting); return; }
     listen(); // 마이크 먼저
     unlockSound();
+  }
+
+  async function greet(text) {
+    trace('greet');
+    setPhase('speaking', text);
+    await speak(text);
+    if (!active) return;
+    await sleep(400); // 소리를 놓은 뒤 마이크로 바뀔 시간
+    if (active) listen();
   }
 
   // 시트만 열고 기다림 (앱 바로가기로 열었을 때, 누르기 전엔 마이크를 켤 수 없음)

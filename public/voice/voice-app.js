@@ -6,6 +6,7 @@
 import {toast} from '/shell.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
 
+const GREETING = '네, 말씀하세요.'; // 열렸다는 걸 소리로 알림 (화면을 안 보고 말로 열기 때문)
 const note = document.getElementById('voice-note');
 const again = document.getElementById('voice-again');
 let conversation = null; // 이 앱을 켜 둔 동안은 같은 대화에 이어짐
@@ -63,7 +64,7 @@ if (!voiceSupported) {
   });
   again.addEventListener('click', () => voice.start());
   // 열자마자, 그리고 켜 둔 앱으로 돌아올 때마다(말로 다시 열었을 때) 바로 듣기
-  const auto = () => { if (!document.hidden && !voice.active) voice.start({auto: true}); };
+  const auto = () => { if (!document.hidden && !voice.active) voice.start({auto: true, greeting: GREETING}); };
   document.addEventListener('visibilitychange', auto);
   auto();
 }

@@ -51,7 +51,7 @@ test('the voice app installs separately: its own id, name and scope, opening str
   assert.equal(manifest.display, 'standalone');
   for (const icon of manifest.icons) assert.equal(await pngSize(icon.src), icon.sizes, icon.src);
   const app = await readFile(new URL('voice/voice-app.js', PUBLIC), 'utf8');
-  assert.match(app, /voice\.start\(\{auto: true\}\)/, '열면 누르지 않고 듣기 시작');
+  assert.match(app, /voice\.start\(\{auto: true, greeting: GREETING\}\)/, '열면 누르지 않고 인사 후 듣기 시작');
 });
 
 test('a solid fixed strip at the top keeps the iPhone status bar edge sharp', async () => {
