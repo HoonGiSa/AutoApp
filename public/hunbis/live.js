@@ -80,8 +80,8 @@ export function decodePcm(base64) {
 // 소리 크기 설정용: 키운 뒤 부드럽게 누르는 곡선 (voice-volume.js와 같은 tanh)
 // 아이폰은 마이크를 쓰는 동안 소리가 통화용으로 작게 남(안드로이드보다 하루 목소리가 작다는 사용자 확인, 2026-12-09) → 아이폰만 기본으로 더 키움.
 // 대화방 설정의 '답 소리 크기'와 곱해지고, 너무 키우면 소리가 거칠어져 LOUD_MAX까지만.
-export const IOS_LIVE_BOOST = 2.2;
-export const LOUD_MAX = 6;
+export const IOS_LIVE_BOOST = 3.5;
+export const LOUD_MAX = 8;
 const isIos = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent || '');
 export const liveLoudness = (gain, ios = isIos) => Math.min(LOUD_MAX, Math.max(1, Number(gain) || 1) * (ios ? IOS_LIVE_BOOST : 1));
 
