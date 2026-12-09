@@ -1,8 +1,8 @@
 import {randomBytes} from 'node:crypto';
-import {createReadStream, existsSync} from 'node:fs';
+import {createReadStream, existsSync, readFileSync} from 'node:fs';
 import {stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {titleFrom} from '../messenger-store.mjs';
@@ -112,7 +112,33 @@ export function createGatewayLink({env = process.env, settings = gatewaySettings
 
 const newSessionId = () => randomBytes(16).toString('hex');
 
-export function createLiveRoutes({env = process.env, messenger, link = createGatewayLink({env}), samplesDir = env.HARU_VOICE_SAMPLES || join('data', 'voice-samples'), now = Date.now, log = console, idleMs = IDLE_MS, maxMs = SESSION_MAX_MS, sessionName = conversation => conversation.session}) {
+// 먼저 들려주는 부탁 말 (2026-12-09): 음성 모델은 설정의 지시(talk.realtime.instructions)를 안 따르지만 사용자가 말로 한 부탁은 따름.
+// 그래서 대화가 연결되면 서버가 이 말을 사용자 대신 소리로 먼저 보냄 → 잡담도 '하루'라는 이름과 존댓말로 답함(확인함).
+// 하루가 "네, 하루입니다"라고 답하는 소리는 그대로 들려줌(시작 인사 겸 '이제 말해도 됨' 신호). 이 말과 그 답은 대화 기록·화면에 안 남김.
+// 대가: 듣기 시작이 8초쯤 늦어짐(부탁 말 3.8초쯤 + 답). 소리 파일은 윈도우 한국어 음성으로 만든 live-intro.wav(24kHz 16비트 모노).
+// 끄려면 HARU_LIVE_INTRO=0. 말을 바꾸면 INTRO_TEXT도 같이 바꿀 것(받아쓴 글이 이 말인지 알아보는 데 씀).
+export const INTRO_TEXT = '너 이름은 하루이고, 항상 존댓말로 대답해. 알았으면, "네, 하루입니다"라고 말해.';
+const INTRO_STEP = 5760; // 0.12초
+const INTRO_STEP_MS = 120;
+const INTRO_WAIT_MS = 7000; // 부탁 말을 다 보낸 뒤 하루의 답을 기다리는 시간, 넘으면 그냥 시작
+const letters = text => String(text || '').replace(/[^0-9A-Za-z가-힣]/g, '');
+const INTRO_LETTERS = letters(INTRO_TEXT);
+export function isIntroText(text) {
+  const said = letters(text);
+  return said.includes('존댓말') || (said.length >= 5 && INTRO_LETTERS.includes(said)); // 짧은 말('하루')은 사용자의 진짜 말일 수 있음
+}
+export function loadIntro(env = process.env, file = join(fileURLToPath(new URL('.', import.meta.url)), 'live-intro.wav')) {
+  if (env.HARU_LIVE_INTRO === '0') return null;
+  try {
+    const wav = readFileSync(file);
+    const at = wav.indexOf('data');
+    return at > 0 ? wav.subarray(at + 8, at + 8 + ((wav.length - at - 8) & ~1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createLiveRoutes({env = process.env, messenger, link = createGatewayLink({env}), samplesDir = env.HARU_VOICE_SAMPLES || join('data', 'voice-samples'), intro = loadIntro(env), introStepMs = INTRO_STEP_MS, introWaitMs = INTRO_WAIT_MS, now = Date.now, log = console, idleMs = IDLE_MS, maxMs = SESSION_MAX_MS, sessionName = conversation => conversation.session}) {
   const access = `feature:${HUNBIS}`;
   const store = messenger.store;
   const sessions = new Map(); // 화면에 준 세션 id → 세션
@@ -132,6 +158,11 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
     const type = payload?.type;
     if (type === 'audio' && payload.audioBase64) {
       const pcm = Buffer.from(payload.audioBase64, 'base64');
+      if (session.intro === 'sending') return;
+      if (session.intro === 'waiting') {
+        if (isQuiet(pcm)) return;
+        endIntro(session); // 하루가 부탁에 답하기 시작 → 이 소리부터 들려주고 듣기 시작
+      }
       if (isQuiet(pcm)) {
         session.quietBytes += pcm.length;
         if (session.quietBytes > QUIET_KEEP_BYTES) return;
@@ -143,6 +174,7 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
     if (type === 'ready') {
       // 준비되기 전에 온 소리는 게이트웨이가 버림 → 모아 둔 것을 지금 보냄 (연결하는 동안 한 말이 잘리지 않게)
       session.ready = true;
+      if (intro?.length) { session.early.length = 0; sendIntro(session); return; } // 부탁 말이 끝날 때까지 화면은 '연결 중'
       for (const audio of session.early.splice(0)) append(session, audio);
       emit(session, {t: 'ready'});
       return;
@@ -151,6 +183,11 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
       if (!payload.final) return;
       const text = String(payload.text || '').trim();
       if (!text) return;
+      // 부탁 말과 그 답은 남기지 않음: 사용자가 진짜로 말하기 전의 글은 버림
+      if (session.introduced && !session.spoke) {
+        if (payload.role !== 'user' || isIntroText(text)) return;
+        session.spoke = true;
+      }
       if (payload.role === 'user') {
         saveMessage(session, 'user', text);
         if (isEndWord(text)) session.ending = true; // 끝내는 말: 하루의 다음 대답까지 듣고 닫음
@@ -161,7 +198,7 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
       }
       return;
     }
-    if (type === 'clear') { emit(session, {t: 'clear'}); return; }
+    if (type === 'clear') { if (!session.intro) emit(session, {t: 'clear'}); return; }
     if (type === 'close') { finish(session, payload.reason === 'completed' ? 'done' : 'gateway'); return; }
     if (type === 'error') { finish(session, 'error'); return; }
     // 그 밖의 종류(도구 맡기기 진행 등)는 화면에 안 보냄. 처음 보는 종류는 이름만 한 번 남김(내용은 안 남김)
@@ -175,6 +212,33 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
       .then(() => (session.closed ? null : link.request('talk.session.appendAudio', {sessionId: session.relayId, audioBase64: audio.toString('base64')})))
       .catch(() => finish(session, 'gateway'));
     return session.chain;
+  }
+
+  // 부탁 말을 실제 말하는 속도로 보냄(빨리 보내면 말이 끊긴 것으로 들음). 보내는 동안 폰 마이크 소리는 버림
+  function sendIntro(session) {
+    session.intro = 'sending';
+    session.introduced = true;
+    let at = 0;
+    const step = () => {
+      if (session.closed) return;
+      if (at >= intro.length) {
+        session.intro = 'waiting';
+        session.introTimer = setTimeout(() => endIntro(session), introWaitMs);
+        session.introTimer.unref?.();
+        return;
+      }
+      append(session, intro.subarray(at, at + INTRO_STEP));
+      at += INTRO_STEP;
+      session.introTimer = setTimeout(step, introStepMs);
+      session.introTimer.unref?.();
+    };
+    step();
+  }
+  function endIntro(session) {
+    if (!session.intro) return;
+    clearTimeout(session.introTimer);
+    session.intro = null;
+    emit(session, {t: 'ready'});
   }
 
   function saveMessage(session, role, text) {
@@ -197,6 +261,7 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
     if (session.closed) return;
     session.closed = true;
     clearInterval(session.timer);
+    clearTimeout(session.introTimer);
     sessions.delete(session.id);
     link.unlisten(session.relayId);
     link.request('talk.session.close', {sessionId: session.relayId}).catch(() => {});
@@ -288,6 +353,7 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
       session.lastAudioAt = now();
       if (audio.length < 2) return {ok: true};
       const pcm = audio.subarray(0, audio.length - (audio.length % 2));
+      if (session.intro === 'sending') return {ok: true};
       if (!session.ready) {
         if (session.earlyBytes + pcm.length <= EARLY_MAX) { session.early.push(pcm); session.earlyBytes += pcm.length; }
         return {ok: true};

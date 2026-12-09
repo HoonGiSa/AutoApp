@@ -236,7 +236,10 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   brain: agent-consult, voice, sessionKey}` — sessionKey는 글 대화와 같은 `agent:<비서>:openresponses-user:<대화 session>`이라 계정별 비서·권한 그대로고,
   게이트웨이가 주고받은 말을 그 세션에 붙여 글로 이어 물어도 기억함. 하루 서버도 끝난 말(transcript final)을 하루 대화 기록에 글로 저장(새 대화 제목은 첫 말, 한마디도 없으면 대화를 지움).
   듣고 말하는 모델은 ChatGPT 로그인으로 쓰는 `gpt-live-1-codex`(열쇠 필요 없음, 목소리 arbor·breeze·cove·ember·juniper·maple·sol·spruce·vale).
-  도구가 필요한 질문만 하루 비서에게 맡김 → **잡담은 음성 모델이 직접 답해 "ChatGPT"라고 소개함**(talk.realtime.instructions를 넣어도 이 모델은 안 따름, steer도 안 됨.
+  도구가 필요한 질문만 하루 비서에게 맡김 → 잡담은 음성 모델이 직접 답함. 이 모델은 설정의 지시(talk.realtime.instructions)·steer를 안 따르고("나는 ChatGPT야", 반말)
+  **사용자가 말로 한 부탁만 따름** → 연결되면 서버가 부탁 말(live-intro.wav "너 이름은 하루이고, 항상 존댓말로 대답해. 알았으면, '네, 하루입니다'라고 말해."(사용자가 정한 말), INTRO_TEXT)을 소리로 먼저 보냄.
+  하루가 "네, 하루입니다"라고 답하는 소리부터 화면에 준비 신호(그 말과 답은 기록·화면에 안 남김, 그동안 폰 마이크 소리는 버림). 듣기 시작이 8초쯤 늦어짐, 끄려면 HARU_LIVE_INTRO=0.
+  부탁 말에 "~라고만 대답하세요"를 넣으면 뒤 질문에도 그 말만 함(넣지 말 것). (
   모든 말을 비서에게 맡기는 `consultRouting: force-agent-consult`는 이 모델에서 세션이 안 만들어짐 — OpenAI API 열쇠가 있는 gpt-realtime 계열에서만. 2026-12-09 확인).
   게이트웨이 주의: 준비(ready, 만든 뒤 ~2초) 전에 온 소리는 버림 → 서버가 모아 뒀다 보냄. 하루가 말하지 않을 때도 무음을 계속 보냄 → 0.5초 넘는 무음은 화면에 안 보냄.
   끼어들면 게이트웨이가 알아서 말을 멈춤(따로 신호는 없음, 소리가 실시간 속도로 와서 화면에 쌓인 소리도 거의 없음). 소리는 실제 속도로 보내야 함(느리게 보내면 말이 끊긴 것으로 들음).
