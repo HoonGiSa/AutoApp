@@ -31,7 +31,7 @@
 .wlist .ev { display: flex; align-items: center; gap: 6px; overflow: hidden; margin-top: 2px; font-size: 13px; white-space: nowrap; }
 .wlist .ev::before { content: ''; flex: none; width: 3px; height: 14px; border-radius: 2px; background: var(--c); }
 .wlist .ev small { flex: none; color: var(--text-2); font-size: 11px; }
-.wlist .ev strong { overflow: hidden; text-overflow: ellipsis; }
+.wlist .ev strong { overflow: hidden; text-overflow: clip; }
 .wlist .none { color: var(--text-2); font-size: 12px; }
 @media (max-height: 300px) { .wlist { display: none; } }
 .wmsg { margin: auto; padding: 12px; color: var(--text-2); font-size: 13px; line-height: 1.6; text-align: center; }

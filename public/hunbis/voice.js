@@ -3,6 +3,7 @@
 // 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜는 게 기본이고, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
 // start({auto: true}): 누르지 않고 시작해 봄(따로 설치하는 '하루 음성' 앱, /voice/). 브라우저가 막으면(아이폰) 시트만 열린 채 기다림.
 import {BYE_ANSWER, isEndWord, plainText} from '/hunbis/voice-rules.js';
+import {createLive, liveSupported, loadLiveInfo, readLiveMode, readLiveVoice} from '/hunbis/live.js';
 import {boostWav, pcmToWav, readVolumeLevel, trimSilence, VOLUME_GAINS} from '/hunbis/voice-volume.js';
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -17,8 +18,66 @@ const PHASE_TEXT = {
 
 // ask(text) → {ok, text, error, end}: 하루에게 보내고 답을 끝까지 받음 (hunbis.js의 sendMessage)
 // wake(): 미리 깨우기 (시트를 열 때, 사용자가 말하는 동안 하루가 준비)
-export function createVoice({sheet, orb, status, said, endButton, ask, toast, wake = () => {}}) {
+// 실시간 대화(live.js): 서버가 할 수 있고(loadLiveInfo) 대화방 설정에서 끄지 않았으면 start()가 실시간 대화로 시작함.
+//   liveConversation(): 이어 갈 대화 id(없으면 새 대화), onLiveDone({conversation, talked}): 끝난 뒤 화면이 대화 기록을 다시 받도록
+const LIVE_TEXT = {
+  connecting: '연결하는 중이에요',
+  listening: '듣고 있어요 · 편하게 말씀하세요',
+  thinking: '하루가 생각하는 중이에요',
+  speaking: '하루가 말하는 중이에요 · 누르면 멈춰요',
+};
+const LIVE_HELP = '하루와 전화하듯 이야기해요. 말이 끝나면 바로 대답하고, 하루가 말하는 중에 동그라미를 누르면 멈춰요. 소리가 안 나면 무음 모드와 음량을 확인해 주세요.';
+const LIVE_CLOSED = {
+  idle: '조용해서 음성 대화를 마쳤어요.',
+  limit: '음성 대화가 길어져 마쳤어요. 다시 시작할 수 있어요.',
+  gateway: '음성 대화가 끊겼어요. 다시 시작해 주세요.',
+  error: '음성 대화가 끊겼어요. 다시 시작해 주세요.',
+  network: '연결이 끊겨 음성 대화를 마쳤어요.',
+  replaced: '다른 기기에서 음성 대화를 시작했어요.',
+};
+
+export function createVoice({sheet, orb, status, said, endButton, ask, toast, wake = () => {}, liveConversation = () => null, onLiveDone = () => {}}) {
   let active = false;
+  let liveOn = false; // 지금 실시간 대화 중
+  let liveInfo = null;
+  if (liveSupported) loadLiveInfo().then(info => { liveInfo = info; });
+  const help = sheet.querySelector('p');
+  const helpText = help?.textContent ?? '';
+  const live = createLive({
+    onPhase: (livePhase, line) => {
+      if (!liveOn || !active) return;
+      sheet.dataset.phase = livePhase === 'connecting' ? 'thinking' : livePhase;
+      status.textContent = LIVE_TEXT[livePhase];
+      if (line !== undefined) said.textContent = line;
+    },
+    onClosed: (reason, result) => {
+      if (!liveOn) return;
+      liveOn = false;
+      stop(LIVE_CLOSED[reason]);
+      onLiveDone(result);
+    },
+  });
+
+  function startLive(options) {
+    active = true;
+    liveOn = true;
+    if (help) help.textContent = LIVE_HELP;
+    sheet.showModal();
+    sheet.dataset.phase = 'thinking';
+    status.textContent = LIVE_TEXT.connecting;
+    said.textContent = '';
+    live.start({voice: readLiveVoice(liveInfo), conversation: liveConversation(), gain: VOLUME_GAINS[readVolumeLevel()] || 1}).catch(error => {
+      if (!liveOn || !active) return;
+      liveOn = false;
+      if (help) help.textContent = helpText;
+      if (error.code === 'mic') { stop(error.message); return; }
+      // 실시간 대화를 못 하면 기존 방식으로 (누른 순간이 지나 마이크가 막히면 동그라미를 누를 때까지 기다림)
+      if (error.code !== 'blocked') toast(`${error.message} 기존 방식으로 들을게요.`);
+      active = false;
+      startTurns({...options, auto: true});
+    });
+  }
+
   let recognition = null;
   let phase = 'paused';
   let autoTry = false; // 누르지 않고 시작한 첫 듣기 (막히면 닫지 않고 기다림)
@@ -352,6 +411,12 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   // greeting: 듣기 전에 먼저 읽을 인사 (말로 연 '하루 음성' 앱이 열렸는지 소리로 알 수 있게, 시리 단축어의 '텍스트 말하기' 같은 것)
   function start({auto = false, greeting = ''} = {}) {
     if (active) return;
+    if (liveInfo?.available && readLiveMode()) { startLive({auto, greeting}); return; }
+    startTurns({auto, greeting});
+  }
+
+  // 기존 방식: 듣기(받아쓰기) → 보내기 → 읽기
+  function startTurns({auto = false, greeting = ''} = {}) {
     autoTry = auto;
     traceBase = Date.now();
     trace(auto ? 'start:auto' : 'start');
@@ -375,7 +440,8 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     if (active) return;
     active = true;
     wake();
-    sheet.showModal();
+    if (help) help.textContent = helpText;
+    if (!sheet.open) sheet.showModal();
     setPhase('paused');
   }
 
@@ -384,6 +450,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     trace('stop');
     flushTrace();
     active = false;
+    if (liveOn) { // 직접 끝냄 (끝내기·시트 닫기·다른 앱으로)
+      liveOn = false;
+      const result = live.stop();
+      if (result) onLiveDone(result);
+    }
     try { recognition?.abort(); } catch { /* 이미 끝남 */ }
     recognition = null;
     finishListening = null;
@@ -394,6 +465,7 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   }
 
   orb.addEventListener('click', () => {
+    if (liveOn) { if (sheet.dataset.phase === 'speaking') live.interrupt(); return; }
     trace(`tap:${phase}`);
     if (phase === 'paused') { listen(); unlockSound(); }
     else if (phase === 'listening') finishListening?.(); // 지금까지 들은 말로 바로 보내기

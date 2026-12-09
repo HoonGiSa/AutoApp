@@ -43,31 +43,28 @@
 .day .lunar, .day .hname { overflow: hidden; font-size: 9px; white-space: nowrap; text-overflow: clip; }
 .day .lunar { color: var(--text-3); }
 .day .hname { color: var(--sun); font-weight: 600; }
-/* 제목은 자르지 않고 단어 단위로 두 줄까지 (그래도 넘치는 긴 단어만 글자 단위로) */
+/* 제목은 한 줄로, 넘치면 말줄임표 없이 그냥 자름 */
 .bar {
   z-index: 1;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  display: block;
   align-self: start;
   min-width: 0;
-  min-height: 15px;
+  min-height: 14px;
   margin: 0 1px;
   padding: 1px 2px;
   overflow: hidden;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  line-height: 13px;
+  line-height: 12px;
   letter-spacing: -.3px;
-  white-space: normal;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: clip;
   pointer-events: none;
 }
 .bar.fill { background: var(--c); color: var(--cal-on); }
 .bar.dot { padding-left: 3px; border-left: 2px solid var(--c); border-radius: 1px; color: var(--text); font-weight: 600; }
-.more { z-index: 1; grid-row: 5; padding-left: 4px; color: var(--text-2); font-size: 10px; font-weight: 700; line-height: 13px; pointer-events: none; }
+.more { z-index: 1; grid-row: 5; padding-left: 4px; color: var(--text-2); font-size: 9px; font-weight: 700; line-height: 12px; pointer-events: none; }
 
 /* ── 고른 날 일정 ── */
 .day-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 16px 4px 8px; }
@@ -237,7 +234,7 @@
 .cal-widget-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14.5px; }
 .cal-widget-row i { flex: none; width: 4px; height: 16px; border-radius: 2px; background: var(--c); }
 .cal-widget-row time { flex: none; width: 40px; color: var(--text-2); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.cal-widget-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-widget-row span { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 
 /* ── 줄인 달력: 날짜를 누르면 일정 제목 대신 색깔 점만 (아래 그날 일정을 넓게) ── */
 .day .dots { display: none; }

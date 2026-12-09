@@ -46,6 +46,36 @@ function text(stack, value, {size = 12, color = C.text, bold = false, lines = 1}
   return node;
 }
 
+// 글자 너비 어림 (글자 크기의 몇 배인지). 한글·한자는 정사각형, 영문·숫자·기호는 그보다 좁음
+function charWidth(ch) {
+  const code = ch.codePointAt(0);
+  if (code >= 0x1100) return 1;
+  if (ch === ' ') return 0.3;
+  if ('.,:;!|\'`'.includes(ch)) return 0.32;
+  if (ch >= '0' && ch <= '9') return 0.64;
+  if (ch >= 'A' && ch <= 'Z') return 0.72;
+  if (ch >= 'a' && ch <= 'z') return 0.58;
+  return 0.64;
+}
+
+function textWidth(value, size) {
+  let sum = 0;
+  for (const ch of String(value)) sum += charWidth(ch) * size;
+  return sum;
+}
+
+// 너비에 들어가는 데까지만 남기고 자름 (아이폰은 넘치는 글 끝에 …을 붙이는데, 그 대신 글자를 끝까지 채움)
+function clip(value, width, size) {
+  let out = '';
+  let sum = 0;
+  for (const ch of String(value)) {
+    sum += charWidth(ch) * size;
+    if (sum > width) break;
+    out += ch;
+  }
+  return out;
+}
+
 // 달력: 한 칸 = 날짜 숫자 + 그 아래 색깔 점. cell: 칸 너비, row: 한 주 높이
 function drawMonth(parent, data, {cell, row, num}) {
   const box = parent.addStack();
@@ -133,18 +163,22 @@ function drawBigMonth(parent, data, {width, height}) {
         chip.cornerRadius = 2;
         chip.centerAlignContent();
         const paint = eventColor(data, event.c);
+        // 글이 쓸 수 있는 너비. 남는 자리는 딱 그만큼만 띄움: 늘어나는 빈칸(addSpacer())은 최소 너비가 있어 글 자리를 빼앗고 …이 붙음
+        const room = cell - 2 - (event.bar ? 2 : 4);
+        const label = clip(event.t, room, 8);
         if (event.bar) {
           chip.backgroundColor = paint;
           chip.setPadding(0, 2, 0, 0);
-          text(chip, event.t, {size: 8, bold: true, color: C.onAccent});
+          text(chip, label, {size: 8, bold: true, color: C.onAccent});
         } else {
           const stripe = chip.addStack();
           stripe.size = new Size(2, LINE - 3);
           stripe.backgroundColor = paint;
           chip.addSpacer(2);
-          text(chip, event.t, {size: 8, bold: true, color: day.other ? C.faint : C.text});
+          text(chip, label, {size: 8, bold: true, color: day.other ? C.faint : C.text});
         }
-        chip.addSpacer();
+        const rest = Math.floor(room - textWidth(label, 8));
+        if (rest > 0) chip.addSpacer(rest);
         slot.addSpacer(1);
       }
       if (total > shown.length) {
@@ -168,7 +202,8 @@ function widgetSize(ratio = 1.047) {
 }
 
 // 다가오는 일정 목록 (날짜가 바뀔 때마다 날짜 줄)
-function drawEvents(parent, data, {max, size = 12, todayLine = false}) {
+// width: 목록 너비 (제목을 이 안에 들어가는 데까지만 남김)
+function drawEvents(parent, data, {max, size = 12, todayLine = false, width = 0}) {
   const box = parent.addStack();
   box.layoutVertically();
   box.spacing = 3;
@@ -199,7 +234,8 @@ function drawEvents(parent, data, {max, size = 12, todayLine = false}) {
     stripe.cornerRadius = 1.5;
     stripe.backgroundColor = eventColor(data, event.color);
     text(line, event.time, {size: size - 2, color: C.sub});
-    text(line, event.title, {size, bold: true});
+    const room = width - 3 - 5 - textWidth(event.time, size - 2) - 5;
+    text(line, width ? clip(event.title, room, size) : event.title, {size, bold: true});
     used += needs;
   }
 }
@@ -232,7 +268,7 @@ function build(result, family) {
     widget.setPadding(12, 12, 12, 12);
     text(widget, data.today.label, {size: 13, bold: true, color: C.accent});
     widget.addSpacer(6);
-    drawEvents(widget, data, {max: 6, size: 12});
+    drawEvents(widget, data, {max: 6, size: 12, width: Math.round((widgetSize().width - 22) / 2) - 24});
     widget.addSpacer();
   } else if (family !== 'medium') {
     // 큰 위젯: 달력이 위젯을 가득 채움(칸마다 일정 제목). 아주 큰 위젯(세로로 긴 것): 달력 아래에 오늘·다가오는 일정
@@ -249,7 +285,7 @@ function build(result, family) {
       widget.addSpacer(8);
       const list = widget.addStack();
       list.setPadding(0, 4, 0, 0);
-      drawEvents(list, data, {max: Math.max(3, Math.floor((room - monthHeight - 8) / 18)), size: 13, todayLine: true});
+      drawEvents(list, data, {max: Math.max(3, Math.floor((room - monthHeight - 8) / 18)), size: 13, todayLine: true, width: size.width - PAD * 2 - 4});
     }
     widget.addSpacer();
   } else {
@@ -263,7 +299,7 @@ function build(result, family) {
     drawMonth(left, data, {cell: 22, row: data.weeks.length > 5 ? 17 : 20, num: 9});
     const right = columns.addStack();
     right.layoutVertically();
-    drawEvents(right, data, {max: 8, size: 11});
+    drawEvents(right, data, {max: 8, size: 11, width: widgetSize().width - 22 - 10 - 22 * 7});
     right.addSpacer();
   }
   return widget;

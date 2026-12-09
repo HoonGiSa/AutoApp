@@ -168,6 +168,16 @@
       <span class="font-small" aria-hidden="true">크게</span>
     </div>
     <p class="group-note">하루 목소리로 읽을 때 적용돼요. 많이 키우면 소리가 조금 거칠어질 수 있어요. 안드로이드는 폰 음량으로 조절해요.</p>
+    <div id="live-settings" hidden>
+      <div class="group-label">실시간 음성 대화</div>
+      <label class="row card reply-notify">
+        <span class="row-text"><strong>전화하듯 바로 대화</strong><small>끄면 말이 끝난 뒤 보내고 읽어 주는 기존 방식이에요</small></span>
+        <input id="live-mode" class="switch" type="checkbox">
+      </label>
+      <div class="group-label">하루 목소리 <span id="live-voice-label" class="font-label"></span></div>
+      <div id="live-voices" class="live-voices card" role="radiogroup" aria-label="하루 목소리"></div>
+      <p class="group-note">실시간 음성 대화에서 쓰는 목소리예요. ▶를 누르면 들어 볼 수 있고, 다음 대화부터 바뀌어요.</p>
+    </div>
     <div class="group-label">알림</div>
     <label class="row card reply-notify">
       <span class="row-text"><strong>답이 오면 알림</strong><small id="reply-notify-state">앱을 닫아 두어도 알려 드려요</small></span>

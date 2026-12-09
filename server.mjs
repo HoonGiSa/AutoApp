@@ -11,6 +11,7 @@ import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
 import {createWidgetRoutes} from './core/widget.mjs';
 import {createOpenclawSpeaker, createSpeechRoutes} from './core/hunbis/speech.mjs';
+import {createLiveRoutes} from './core/hunbis/live.mjs';
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
@@ -64,6 +65,8 @@ export function createServerApp(db, env = process.env) {
   const siri = createSiriRoutes({db, messenger});
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 오픈클로 읽어 주기(인준) 먼저, 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({speaker: createOpenclawSpeaker({env})});
+  // 하루 실시간 음성 대화 (/api/hunbis/live/...): 화면 ⇄ 하루 서버 ⇄ 오픈클로 실시간 음성, 주고받은 말은 하루 대화에 저장
+  const live = createLiveRoutes({env, messenger});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
   const widget = createWidgetRoutes({db, calendar: modules.find(m => m.id === 'calendar')});
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
@@ -85,7 +88,7 @@ export function createServerApp(db, env = process.env) {
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...widget]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...live.routes, ...widget]});
 }
 
 export function startServer() {

@@ -7,6 +7,7 @@ import {sidePanel, toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
 import {disablePush, enablePush, pushState} from '/push.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
+import {LIVE_MODE_KEY, LIVE_VOICE_KEY, liveSupported, loadLiveInfo, readLiveMode, readLiveVoice} from '/hunbis/live.js';
 import {readVolumeLevel, VOLUME_KEY, VOLUME_NAMES} from '/hunbis/voice-volume.js';
 
 const log = document.getElementById('log');
@@ -452,6 +453,12 @@ const voice = createVoice({
   ask: text => sendMessage({text, voice: true}),
   wake: wakeHunbis,
   toast,
+  // 실시간 대화: 보던 대화에 이어서, 끝나면 그 대화 기록(주고받은 말)을 다시 받음
+  liveConversation: () => state.conversationId,
+  onLiveDone: ({conversation, talked}) => {
+    if (!talked) return;
+    loadConversations().then(() => openConversation(conversation)).catch(() => {});
+  },
 });
 voiceButton.addEventListener('click', () => {
   if (state.streaming) { toast('하루가 답하는 중이에요. 답이 끝나면 다시 눌러 주세요.'); return; }
@@ -880,6 +887,68 @@ replyNotify.addEventListener('change', async () => {
   showReplyNotify();
 });
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
+// 실시간 음성 대화 (live.js): 켜고 끄기, 하루 목소리 고르기·들어 보기. 서버가 실시간 대화를 못 하면 이 묶음은 안 보임.
+const liveMode = document.getElementById('live-mode');
+const liveVoices = document.getElementById('live-voices');
+const liveVoiceLabel = document.getElementById('live-voice-label');
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+let samplePlayer = null; // 들어 보는 중인 소리
+let sampleButton = null;
+function stopSample() {
+  samplePlayer?.pause();
+  samplePlayer = null;
+  if (sampleButton) { sampleButton.classList.remove('playing'); sampleButton.innerHTML = PLAY_ICON; }
+  sampleButton = null;
+}
+function playSample(voice, button) {
+  const same = sampleButton === button;
+  stopSample();
+  if (same) return; // 다시 누르면 멈춤
+  const player = new Audio(`/api/hunbis/live/sample?${new URLSearchParams({voice: voice.id})}`);
+  samplePlayer = player;
+  sampleButton = button;
+  button.classList.add('playing');
+  button.innerHTML = STOP_ICON;
+  player.addEventListener('ended', () => { if (samplePlayer === player) stopSample(); });
+  player.play().catch(() => { if (samplePlayer === player) { stopSample(); toast('이 목소리는 지금 들어 볼 수 없어요.'); } });
+}
+if (liveSupported) loadLiveInfo().then(info => {
+  if (!info.available) return;
+  document.getElementById('live-settings').hidden = false;
+  liveMode.checked = readLiveMode();
+  liveMode.addEventListener('change', () => {
+    try { localStorage.setItem(LIVE_MODE_KEY, liveMode.checked ? '1' : '0'); } catch { /* 저장 못 하면 다음에 다시 켜짐 */ }
+  });
+  const chosen = readLiveVoice(info);
+  for (const voice of info.voices) {
+    const row = el('div', 'live-voice');
+    const label = el('label');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'live-voice';
+    radio.value = voice.id;
+    radio.checked = voice.id === chosen;
+    const name = el('span');
+    name.textContent = voice.name;
+    label.append(radio, name);
+    radio.addEventListener('change', () => {
+      liveVoiceLabel.textContent = voice.name;
+      try { localStorage.setItem(LIVE_VOICE_KEY, voice.id); } catch { /* 저장 못 하면 다음에 다시 기본 */ }
+    });
+    row.append(label);
+    if (voice.sample) {
+      const listen = el('button', 'icon-button small', PLAY_ICON);
+      listen.type = 'button';
+      listen.setAttribute('aria-label', `${voice.name} 목소리 들어 보기`);
+      listen.addEventListener('click', () => playSample(voice, listen));
+      row.append(listen);
+    }
+    liveVoices.append(row);
+  }
+  liveVoiceLabel.textContent = info.voices.find(v => v.id === chosen)?.name || '';
+});
+settingsSheet.addEventListener('close', stopSample);
 
 // ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────
 // 탭을 처음 열면 새 대화로 시작합니다. 다만 30분 안에 이어지던 대화나 하루가 답하는 중인 대화가 있으면 그 대화를 엽니다.

@@ -31,6 +31,9 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. 먼저 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
                         읽을 글이 마이크로소프트 서버로 감, 명령은 셸 없이 node로 실행, HARU_OPENCLAW_VOICE=0이면 안 씀),
                         안 되면 미니서버 윈도우 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로, WAV). 둘 다 안 되면 503
+  hunbis/live.mjs       하루 실시간 음성 대화(/api/hunbis/live/...: voices·sample·start·audio·events·interrupt·stop, 하루 권한). 화면 ⇄ 하루 서버 ⇄ 게이트웨이
+                        (talk.session.*, gateway-relay, 16비트 PCM 24kHz). 화면은 게이트웨이에 직접 안 붙음(토큰을 폰에 안 줌) — 서버가 SDK(GatewayClient)로
+                        연결 하나를 열어 두고 계정별 세션을 중계. 자세한 규칙은 아래 '하루 규칙'의 실시간 음성 대화
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
@@ -95,6 +98,10 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)
+                        실시간 대화(live.js): 서버가 할 수 있으면(/api/hunbis/live/voices) 같은 음성 시트가 실시간 대화로 시작(전화하듯 바로 대답, 말하는 중 끼어들기).
+                        마이크(getUserMedia) → 24kHz로 낮춰 0.12초마다 POST, 답 소리는 흘러오는 줄(NDJSON)을 받아 AudioContext로 바로 틂(웹소켓·워커 없음 = 보안 정책 그대로).
+                        못 하면(서버 꺼짐·오류) 위의 기존 방식으로 넘어감. 대화방 설정: 실시간 대화 켜고 끄기, 하루 목소리 9개 고르기·들어 보기(이 기기에만).
+                        live.js는 다른 파일을 불러오지 않음(서버 테스트가 계산 함수를 그대로 불러 씀)
 public/voice/           '하루 음성': 따로 홈 화면에 설치하는 음성 전용 앱(자기 manifest: id·scope·start_url 모두 /voice/, 하단 탭 없음, shell.js는 토스트만 씀).
                         열면(켜 둔 앱으로 돌아와도) 누르지 않고 음성 대화 시작(voice.start({auto: true})), 대화는 하루 메신저 API 그대로라 하루 탭 목록에 남음.
                         웹앱은 손으로 열었는지 말로 열었는지 알 수 없어서 말로 열 때만 쓰는 문을 따로 둔 것 — 안드로이드 '하이 빅스비, 하루 음성 열어 줘'.
@@ -221,6 +228,16 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
 - 하루 목소리(하루 동기화가 유지): `tts.provider: microsoft`, `tts.providers.microsoft.speakerVoice`(hunbis-sync.mjs VOICE, 열쇠 필요 없음). `tts.auto`는 꺼 둠(켜면 모든 답에 소리가 붙음).
   게이트웨이 tts.speak는 글만 받고 목소리는 설정에서 정해짐. 실시간 음성(GPT-Live, ChatGPT 로그인으로 Plus에서 열림 확인 2026-12-09)은 아직 안 씀.
+- 실시간 음성 대화(core/hunbis/live.mjs, 하루 동기화가 설정 유지 — hunbis-sync.mjs LIVE): 게이트웨이 `talk.session.create {mode: realtime, transport: gateway-relay,
+  brain: agent-consult, voice, sessionKey}` — sessionKey는 글 대화와 같은 `agent:<비서>:openresponses-user:<대화 session>`이라 계정별 비서·권한 그대로고,
+  게이트웨이가 주고받은 말을 그 세션에 붙여 글로 이어 물어도 기억함. 하루 서버도 끝난 말(transcript final)을 하루 대화 기록에 글로 저장(새 대화 제목은 첫 말, 한마디도 없으면 대화를 지움).
+  듣고 말하는 모델은 ChatGPT 로그인으로 쓰는 `gpt-live-1-codex`(열쇠 필요 없음, 목소리 arbor·breeze·cove·ember·juniper·maple·sol·spruce·vale).
+  도구가 필요한 질문만 하루 비서에게 맡김 → **잡담은 음성 모델이 직접 답해 "ChatGPT"라고 소개함**(talk.realtime.instructions를 넣어도 이 모델은 안 따름, steer도 안 됨.
+  모든 말을 비서에게 맡기는 `consultRouting: force-agent-consult`는 이 모델에서 세션이 안 만들어짐 — OpenAI API 열쇠가 있는 gpt-realtime 계열에서만. 2026-12-09 확인).
+  게이트웨이 주의: 준비(ready, 만든 뒤 ~2초) 전에 온 소리는 버림 → 서버가 모아 뒀다 보냄. 하루가 말하지 않을 때도 무음을 계속 보냄 → 0.5초 넘는 무음은 화면에 안 보냄.
+  끼어들면 게이트웨이가 알아서 말을 멈춤(따로 신호는 없음, 소리가 실시간 속도로 와서 화면에 쌓인 소리도 거의 없음). 소리는 실제 속도로 보내야 함(느리게 보내면 말이 끊긴 것으로 들음).
+  속도(날씨 질문, 말 끝 → 답 시작): 대화의 첫 질문 ~12초, 그 뒤 ~9초(맡긴 일은 빠른 모드·낮은 생각 수준). 잡담은 1초 안. 한 계정에 하나, 동시에 4개, 소리가 90초 안 오면·30분 넘으면 닫음.
+  목소리 견본은 `data/voice-samples/<id>.wav`(git 제외, 없으면 들어 보기 버튼이 안 보임). 끄려면 `HARU_LIVE_VOICE=0`. 로그엔 시작·끝(초·말 수)만, 말한 내용은 안 남김.
 - 답 속도(하루 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
