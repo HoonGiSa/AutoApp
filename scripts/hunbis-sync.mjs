@@ -118,6 +118,18 @@ function applyRetention(report) {
   }
 }
 
+// 하루 목소리 (2026-12-09): 음성 대화 답을 읽는 목소리를 오픈클로 읽어 주기의 마이크로소프트 한국어 음성 '인준'으로 (열쇠 필요 없음, 사용자가 견본을 듣고 고름).
+// 하루 서버(core/hunbis/speech.mjs)가 게이트웨이 tts.speak로 부름. 자동으로 답에 소리를 붙이는 설정(tts.auto)은 건드리지 않음(꺼 둠).
+// 다른 목소리: ko-KR-SunHiNeural(여성), ko-KR-HyunsuMultilingualNeural(남성)
+export const VOICE = {provider: 'microsoft', speakerVoice: 'ko-KR-InJoonNeural', lang: 'ko-KR'};
+function applyVoice(report) {
+  const now = configGet('tts.providers.microsoft');
+  if (configGet('tts.provider') === VOICE.provider && now?.speakerVoice === VOICE.speakerVoice && now?.lang === VOICE.lang && now?.enabled === true) return;
+  configSet('tts.providers.microsoft', {enabled: true, speakerVoice: VOICE.speakerVoice, lang: VOICE.lang});
+  configSet('tts.provider', VOICE.provider);
+  report.push(`하루 목소리를 ${VOICE.speakerVoice}로`);
+}
+
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -130,6 +142,7 @@ export function main() {
   const servers = new Set(Object.keys(configGet('mcp.servers') || {}));
   const report = [];
   applySpeedSettings(report);
+  applyVoice(report);
   applyRetention(report);
 
   for (const account of users) {

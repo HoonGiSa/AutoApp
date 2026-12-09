@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
-import {createSpeechRoutes, createSynthesizer, louder, SPEECH_MAX} from '../core/hunbis/speech.mjs';
+import {createOpenclawSpeaker, createSpeechRoutes, createSynthesizer, louder, SPEECH_MAX} from '../core/hunbis/speech.mjs';
 
 // 하루 목소리: 윈도우 음성으로 만든 WAV를 보냄. 실제 PowerShell 대신 가짜 프로세스로 검사합니다.
 
@@ -100,4 +100,60 @@ test('the speech route reads plain text and answers audio, or a clear error', as
   await assert.rejects(off.handle({body: {text: '안녕'}, res: fakeRes()}), error => error.status === 503);
   const [broken] = createSpeechRoutes({synthesizer: {available: true, synthesize: async () => { throw new Error('x'); }}, log: {error() {}}});
   await assert.rejects(broken.handle({body: {text: '안녕'}, res: fakeRes()}), error => error.status === 503);
+});
+
+// 오픈클로 읽어 주기(인준 목소리)를 먼저 쓰고, 안 되면 윈도우 음성으로
+function fakeCli({stdout = '', code = 0} = {}) {
+  const calls = [];
+  const spawnImpl = (command, args, options) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => {};
+    calls.push({command, args, options});
+    setImmediate(() => { child.stdout.end(stdout); child.stderr.end(''); setImmediate(() => child.emit('close', code)); });
+    return child;
+  };
+  return {spawnImpl, calls};
+}
+
+test('the OpenClaw voice is asked without a shell and gives back its sound', async () => {
+  const mp3 = Buffer.alloc(300, 7);
+  const cli = fakeCli({stdout: JSON.stringify({audioBase64: mp3.toString('base64'), mimeType: 'audio/mpeg', provider: 'microsoft'})});
+  const speaker = createOpenclawSpeaker({env: {OPENCLAW_ENTRY: 'C:/oc/openclaw.mjs'}, spawnImpl: cli.spawnImpl, available: true});
+  const sound = await speaker.speak('오늘 "맑음" & 3도; rm -rf');
+  assert.equal(sound.type, 'audio/mpeg');
+  assert.ok(sound.audio.equals(mp3));
+  const [call] = cli.calls;
+  assert.equal(call.command, process.execPath, 'node로 바로 실행(셸 없음)');
+  assert.ok(!call.options.shell);
+  assert.deepEqual(call.args.slice(0, 5), ['C:/oc/openclaw.mjs', 'gateway', 'call', 'tts.speak', '--params']);
+  assert.deepEqual(JSON.parse(call.args[5]), {text: '오늘 "맑음" & 3도; rm -rf'}, '글은 인자 하나로 그대로');
+  const bad = [fakeCli({stdout: 'not json'}), fakeCli({stdout: JSON.stringify({audioBase64: mp3.toString('base64'), mimeType: 'text/html'})}), fakeCli({stdout: '{}', code: 1})];
+  for (const each of bad) {
+    await assert.rejects(createOpenclawSpeaker({spawnImpl: each.spawnImpl, available: true}).speak('비밀 글'), error => !error.message.includes('비밀 글'));
+  }
+  const offByEnv = createOpenclawSpeaker({env: {HARU_OPENCLAW_VOICE: '0', OPENCLAW_ENTRY: process.execPath}});
+  assert.equal(offByEnv.enabled, false, 'HARU_OPENCLAW_VOICE=0 으로 끔');
+  assert.equal(createOpenclawSpeaker({env: {OPENCLAW_ENTRY: 'C:/없는/openclaw.mjs'}}).enabled, false, '오픈클로가 없으면 안 씀');
+});
+
+test('the speech route prefers the OpenClaw voice and falls back to the Windows voice', async () => {
+  const windows = {available: true, synthesize: async () => Buffer.from('RIFFwav')};
+  const quiet = {error() {}};
+  const good = {enabled: true, speak: async () => ({audio: Buffer.from('mp3!'), type: 'audio/mpeg'})};
+  const res = fakeRes();
+  await createSpeechRoutes({synthesizer: windows, speaker: good, log: quiet})[0].handle({body: {text: '안녕'}, res});
+  assert.equal(res.headers['Content-Type'], 'audio/mpeg');
+  assert.equal(String(res.body), 'mp3!');
+  const errors = [];
+  const broken = {enabled: true, speak: async () => { throw new Error('openclaw speech failed (1)'); }};
+  const res2 = fakeRes();
+  await createSpeechRoutes({synthesizer: windows, speaker: broken, log: {error: m => errors.push(m)}})[0].handle({body: {text: '안녕'}, res: res2});
+  assert.equal(res2.headers['Content-Type'], 'audio/wav', '실패하면 윈도우 음성');
+  assert.equal(errors.length, 1);
+  const res3 = fakeRes();
+  await createSpeechRoutes({synthesizer: {available: false}, speaker: good, log: quiet})[0].handle({body: {text: '안녕'}, res: res3});
+  assert.equal(res3.status, 200, '윈도우 음성이 없어도 오픈클로 목소리로');
+  await assert.rejects(createSpeechRoutes({synthesizer: {available: false}, speaker: broken, log: quiet})[0].handle({body: {text: '안녕'}, res: fakeRes()}), error => error.status === 503);
 });

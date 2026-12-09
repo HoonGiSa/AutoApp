@@ -10,7 +10,7 @@ import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
 import {createWidgetRoutes} from './core/widget.mjs';
-import {createSpeechRoutes} from './core/hunbis/speech.mjs';
+import {createOpenclawSpeaker, createSpeechRoutes} from './core/hunbis/speech.mjs';
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
@@ -62,8 +62,8 @@ export function createServerApp(db, env = process.env) {
   const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
-  // 하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성으로 읽은 소리 파일 (/api/hunbis/speech)
-  const speech = createSpeechRoutes({});
+  // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 오픈클로 읽어 주기(인준) 먼저, 안 되면 미니서버 윈도우 한국어 음성
+  const speech = createSpeechRoutes({speaker: createOpenclawSpeaker({env})});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
   const widget = createWidgetRoutes({db, calendar: modules.find(m => m.id === 'calendar')});
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움

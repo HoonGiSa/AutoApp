@@ -28,7 +28,9 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
-  hunbis/speech.mjs     하루 목소리: 음성 대화 답을 미니서버 윈도우 한국어 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로)으로 WAV로 만들어 보냄(/api/hunbis/speech, 윈도우 아니면 503)
+  hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. 먼저 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
+                        읽을 글이 마이크로소프트 서버로 감, 명령은 셸 없이 node로 실행, HARU_OPENCLAW_VOICE=0이면 안 씀),
+                        안 되면 미니서버 윈도우 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로, WAV). 둘 다 안 되면 503
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
@@ -88,6 +90,7 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         음성 대화(voice.js): 입력칸이 비면 보내기 대신 마이크 → 시트에서 듣기(브라우저 SpeechRecognition) → 보내기(voice: true) → 답 읽기 반복.
                         읽기는 하루 목소리(/api/hunbis/speech 소리 파일을 audio로, 아이폰은 받아쓰기 뒤 speechSynthesis가 소리를 못 냄), 못 쓰면 speechSynthesis.
                         답 소리 크기(voice-volume.js): 하루 목소리 WAV를 틀기 전에 키움(tanh로 작은 소리를 끌어올림, 아이폰은 audio.volume을 못 바꿈).
+                        MP3로 온 소리(인준)는 먼저 브라우저로 풀어 WAV로 바꾸고 앞뒤 무음을 자름(OfflineAudioContext → trimSilence → pcmToWav).
                         안드로이드는 반대로 폰 목소리(speechSynthesis = 삼성·구글 TTS)가 먼저, 시작을 못 하면 하루 목소리(빅스비 목소리는 앱에 공개 안 됨).
                         페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
@@ -216,6 +219,8 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
+- 하루 목소리(하루 동기화가 유지): `tts.provider: microsoft`, `tts.providers.microsoft.speakerVoice`(hunbis-sync.mjs VOICE, 열쇠 필요 없음). `tts.auto`는 꺼 둠(켜면 모든 답에 소리가 붙음).
+  게이트웨이 tts.speak는 글만 받고 목소리는 설정에서 정해짐. 실시간 음성(GPT-Live, ChatGPT 로그인으로 Plus에서 열림 확인 2026-12-09)은 아직 안 씀.
 - 답 속도(하루 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.

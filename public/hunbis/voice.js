@@ -3,7 +3,7 @@
 // 처음은 사용자가 누른 버튼 안에서 마이크·소리를 켜는 게 기본이고, 조용하면 멈추고 동그라미를 누르면 다시 들어요.
 // start({auto: true}): 누르지 않고 시작해 봄(따로 설치하는 '하루 음성' 앱, /voice/). 브라우저가 막으면(아이폰) 시트만 열린 채 기다림.
 import {BYE_ANSWER, isEndWord, plainText} from '/hunbis/voice-rules.js';
-import {boostWav, readVolumeLevel, VOLUME_GAINS} from '/hunbis/voice-volume.js';
+import {boostWav, pcmToWav, readVolumeLevel, trimSilence, VOLUME_GAINS} from '/hunbis/voice-volume.js';
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const voiceSupported = Boolean(Recognition && window.speechSynthesis);
@@ -96,6 +96,19 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     return URL.createObjectURL(new Blob([view], {type: 'audio/wav'}));
   })();
 
+  // MP3 같은 소리 파일을 브라우저로 풀어 16비트 WAV로 (소리를 내지 않는 OfflineAudioContext라 누르지 않아도 됨)
+  function decodeToWav(buffer) {
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Offline) return Promise.reject(new Error('no decoder'));
+    const context = new Offline(1, 1, 24000);
+    return new Promise((resolve, reject) => {
+      const done = decoded => resolve(pcmToWav(trimSilence(decoded.getChannelData(0), decoded.sampleRate), decoded.sampleRate));
+      // 옛 사파리는 콜백, 요즘 브라우저는 promise — 둘 다 받음
+      const pending = context.decodeAudioData(buffer.slice(0), done, reject);
+      pending?.catch?.(reject);
+    });
+  }
+
   // → true: 틀었음, false: 못 틀었음(브라우저 읽기로)
   async function playFromServer(text) {
     let response;
@@ -109,9 +122,14 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     if (!response.ok) return false;
     // 대화방 설정의 '답 소리 크기'만큼 소리 파일을 키워서 틂
     const gain = VOLUME_GAINS[readVolumeLevel()];
+    let type = (response.headers.get('Content-Type') || 'audio/wav').split(';')[0];
     let sound = await response.arrayBuffer();
+    // 인준 목소리는 MP3로 옴 → 풀어서 WAV로 바꿔야 소리 크기를 키울 수 있음 (못 풀면 받은 그대로 틂)
+    if (type !== 'audio/wav') {
+      try { sound = await decodeToWav(sound); type = 'audio/wav'; } catch { trace('voice:decode-fail'); }
+    }
     try { sound = boostWav(sound, gain); } catch { /* 못 키우면 받은 그대로 */ }
-    const url = URL.createObjectURL(new Blob([sound], {type: 'audio/wav'}));
+    const url = URL.createObjectURL(new Blob([sound], {type}));
     if (!active) { URL.revokeObjectURL(url); return true; }
     try {
       return await new Promise(resolve => {

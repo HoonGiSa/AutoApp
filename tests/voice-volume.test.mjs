@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {boostWav, readVolumeLevel, VOLUME_GAINS, VOLUME_KEY, VOLUME_NAMES} from '../public/hunbis/voice-volume.js';
+import {boostWav, pcmToWav, readVolumeLevel, trimSilence, VOLUME_GAINS, VOLUME_KEY, VOLUME_NAMES} from '../public/hunbis/voice-volume.js';
 
 function wav(samples, bits = 16) {
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
@@ -44,4 +44,30 @@ test('the volume level is kept per device and falls back to normal', () => {
   assert.equal(readVolumeLevel(store('9')), 0);
   assert.equal(readVolumeLevel(store('x')), 0);
   assert.equal(readVolumeLevel({getItem() { throw new Error('막힘'); }}), 0);
+});
+
+test('decoded sound becomes a 16-bit WAV the volume setting can boost', () => {
+  const out = pcmToWav(new Float32Array([0, 0.2, -0.2, 0.4]), 24000);
+  const view = new DataView(out);
+  assert.equal(String.fromCharCode(...new Uint8Array(out, 0, 4)), 'RIFF');
+  assert.equal(view.getUint32(24, true), 24000);
+  assert.equal(view.getUint16(34, true), 16);
+  const got = samplesOf(out);
+  assert.equal(got[0], 0);
+  assert.ok(got[3] > 29000 && got[3] <= 30000, `가장 큰 소리를 최대치 가까이 (${got[3]})`);
+  assert.equal(got[2], -got[1]);
+  assert.ok(samplesOf(boostWav(out, 2.6))[1] > got[1], '바꾼 WAV는 소리 크기 설정으로 더 키울 수 있음');
+  assert.deepEqual(samplesOf(pcmToWav(new Float32Array([0, 0]), 24000)), [0, 0], '무음은 그대로');
+  assert.ok(samplesOf(pcmToWav(new Float32Array([0.001, 1]), 24000)).every(s => s <= 32767), '이미 큰 소리는 넘치지 않음');
+});
+
+test('silence around the reply is cut so listening starts again sooner', () => {
+  const rate = 1000;
+  const sound = new Float32Array(3000); // 0.5초 무음 + 1초 소리 + 1.5초 무음
+  for (let i = 500; i < 1500; i++) sound[i] = 0.5;
+  const cut = trimSilence(sound, rate);
+  assert.equal(cut.length, 50 + 1000 + 200, '앞 0.05초·뒤 0.2초만 남김');
+  assert.equal(cut[50], 0.5);
+  assert.equal(trimSilence(new Float32Array(100), rate).length, 100, '전부 무음이면 그대로');
+  assert.equal(trimSilence(new Float32Array([0.5, 0.5]), rate).length, 2);
 });
