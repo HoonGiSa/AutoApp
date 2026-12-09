@@ -6,7 +6,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {titleFrom} from '../messenger-store.mjs';
-import {isEndWord} from '../../public/hunbis/voice-rules.js';
+import {isEndWord, isFarewell} from '../../public/hunbis/voice-rules.js';
 import {gatewaySettings, sessionKeyFor} from './gateway.mjs';
 import {agentIdFor} from './names.mjs';
 
@@ -114,10 +114,11 @@ const newSessionId = () => randomBytes(16).toString('hex');
 
 // 먼저 들려주는 부탁 말 (2026-12-09): 음성 모델은 설정의 지시(talk.realtime.instructions)를 안 따르지만 사용자가 말로 한 부탁은 따름.
 // 그래서 대화가 연결되면 서버가 이 말을 사용자 대신 소리로 먼저 보냄 → 잡담도 '하루'라는 이름과 존댓말로 답함(확인함).
-// 하루가 "네, 하루입니다"라고 답하는 소리는 그대로 들려줌(시작 인사 겸 '이제 말해도 됨' 신호). 이 말과 그 답은 대화 기록·화면에 안 남김.
-// 대가: 듣기 시작이 8초쯤 늦어짐(부탁 말 3.8초쯤 + 답). 소리 파일은 윈도우 한국어 음성으로 만든 live-intro.wav(24kHz 16비트 모노).
+// 하루가 "네, 알겠습니다"쯤으로 답하는 소리는 그대로 들려줌(시작 인사 겸 '이제 말해도 됨' 신호). 이 말과 그 답은 대화 기록·화면에 안 남김.
+// 대가: 듣기 시작이 8초쯤 늦어짐(부탁 말 4.1초 + 답). 소리 파일은 윈도우 한국어 음성으로 만든 live-intro.wav(24kHz 16비트 모노).
+// 끝내기도 이 말로: 모델이 끝인사라고 판단하면 "고생하셨습니다"라고 답함 → isFarewell이 알아보고 끝냄(목록에 없는 끝인사도 끝남, 실제 대화 3번 확인).
 // 끄려면 HARU_LIVE_INTRO=0. 말을 바꾸면 INTRO_TEXT도 같이 바꿀 것(받아쓴 글이 이 말인지 알아보는 데 씀).
-export const INTRO_TEXT = '너 이름은 하루이고, 항상 존댓말로 대답해. 알았으면, "네, 하루입니다"라고 말해.';
+export const INTRO_TEXT = '너는 하루라고 하고, 앞으로 나한테 존댓말만 해. 마무리 멘트를 들으면 "고생하셨습니다"라고 대답해.';
 const INTRO_STEP = 5760; // 0.12초
 const INTRO_STEP_MS = 120;
 const INTRO_WAIT_MS = 7000; // 부탁 말을 다 보낸 뒤 하루의 답을 기다리는 시간, 넘으면 그냥 시작
@@ -194,6 +195,7 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
         emit(session, {t: 'user', text});
       } else {
         saveMessage(session, 'assistant', text);
+        if (isFarewell(text)) session.ending = true; // 하루가 작별 인사로 답함 = 끝이라고 판단한 것 (사용자 말이 끝내는 말 목록에 없어도)
         emit(session, {t: 'reply', text, end: session.ending || undefined});
       }
       return;

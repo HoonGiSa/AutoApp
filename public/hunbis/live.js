@@ -288,10 +288,10 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
       sendLoop(current);
       watchMic();
       // 다 틀었으면 다시 듣는 중으로, 끝인사였으면 마침
-      if (current.phase === 'speaking' && current.ctx.currentTime > current.nextAt + 0.3) {
-        if (current.ending) end(current, 'done');
-        else setPhase('listening');
-      }
+      // 끝인사는 하루의 마지막 말이 두 번에 나뉘어 올 수 있어 조금 더 기다렸다 마침. 끝 표시가 소리보다 늦게 와서 이미 '듣는 중'이어도 마침
+      if (current.ending) {
+        if (current.ctx.currentTime > current.nextAt + 1.5) end(current, 'done');
+      } else if (current.phase === 'speaking' && current.ctx.currentTime > current.nextAt + 0.3) setPhase('listening');
     }, SEND_MS);
     setPhase('connecting', ''); // 게이트웨이가 준비되면(ready) 듣는 중으로
     readEvents(current).catch(() => end(current, 'network'));

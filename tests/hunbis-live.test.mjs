@@ -10,6 +10,7 @@ import {openDb} from '../core/db.mjs';
 import {createGatewayLink, createLiveRoutes, DEFAULT_VOICE, INTRO_TEXT, isIntroText, LIVE_VOICES, loadIntro, QUIET_KEEP_BYTES} from '../core/hunbis/live.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
+import {isFarewell} from '../public/hunbis/voice-rules.js';
 import {createDownsampler, decodePcm, readLiveMode, readLiveVoice} from '../public/hunbis/live.js';
 
 // 하루 실시간 음성 대화: 게이트웨이 세션 만들기(계정별 비서·대화 세션), 소리 중계, 주고받은 말 저장, 닫기
@@ -45,7 +46,7 @@ function setup({enabled = true, failCreate = 0, intro = null} = {}) {
   };
   const logs = [];
   const log = {info: line => logs.push(line), error: line => logs.push(line)};
-  const live = createLiveRoutes({env: ENV, messenger, link, samplesDir: dir, log, intro, introStepMs: 1, introWaitMs: 40});
+  const live = createLiveRoutes({env: ENV, messenger, link, samplesDir: dir, log, intro, introStepMs: 1, introWaitMs: 300});
   const route = (method, path) => live.routes.find(r => r.method === method && r.path === path);
   const call = (method, path, input) => route(method, path).handle({url: new URL(`http://x${path}`), ...input});
   // 화면이 이벤트를 받는 연결 흉내
@@ -289,6 +290,32 @@ test('화면 쪽: 고른 목소리와 켜고 끄기는 이 기기에 저장한 �
   assert.equal(readLiveMode(storage({'haru-live-mode-v1': '0'})), false);
 });
 
+test('하루가 작별 인사로 답하면 끝: 사용자의 끝인사가 목록에 없어도 화면에 끝 표시를 보냄', async () => {
+  const s = setup();
+  const started = await s.call('POST', '/api/hunbis/live/start', {body: {}, account: s.owner});
+  const relay = s.handlers.get('relay-1');
+  relay({type: 'ready'});
+  const {lines} = s.openEvents(s.owner, started.session);
+  relay(transcript('user', '나스닥 선물 어때'));
+  relay(transcript('assistant', '전일보다 조금 내렸습니다.'));
+  relay(transcript('user', '이제 자러 갈게'));
+  relay(transcript('assistant', '네, 말씀 고맙습니다.'));
+  relay(transcript('assistant', '편안한 밤 되세요.'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(lines.filter(l => l.t === 'reply').map(l => Boolean(l.end)), [false, false, true]);
+  s.done();
+});
+
+test('작별 인사 알아보기: 대답의 끝부분만 보고, 되묻는 말은 아님', () => {
+  for (const text of ['네, 고생하셨습니다.', '고생 많으셨습니다!', '편안한 저녁 되세요.', '네, 말씀 고맙습니다. 좋은 하루 보내세요!', '안녕히 주무세요', '푹 쉬세요.', '네, 다음에 또 불러 주세요.', '필요하시면 언제든 다시 불러 주세요.', '남은 저녁 시간도 편안하게 보내세요.',
+    '응, 들었어, 편히 쉬어.', '네, 다음에 또 말씀 나눠요.', '네, 언제든지 불러 주세요. 기다리겠습니다.']) { // 뒤 셋은 실제 대화에서 나온 답
+    assert.equal(isFarewell(text), true, text);
+  }
+  for (const text of ['', '네, 하루입니다.', '내일은 맑고 8도예요.', '좋은 하루 보내세요, 라고 보내면 어떨까요?', '인사말은 "좋은 하루 보내세요."가 무난합니다. 다른 문구도 볼까요?', '더 궁금한 게 있으면 언제든 말씀해 주세요.', '좋은 하루 보내세요라는 말은 흔한 인사입니다.', '안녕히 계세요. 이렇게 세 가지가 있습니다. 하나 더 알려 드리면 이렇습니다.']) {
+    assert.equal(isFarewell(text), false, text);
+  }
+});
+
 // 먼저 들려주는 부탁 말: 음성 모델이 설정의 지시는 안 따르고 말로 한 부탁만 따라서, 서버가 "이름은 하루, 존댓말로"를 소리로 먼저 보냄
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const micPost = (s, account, session) => s.call('POST', '/api/hunbis/live/audio', {url: new URL(`http://x/?s=${session}`), req: {async* [Symbol.asyncIterator]() { yield Buffer.alloc(480, 1); }}, account});
@@ -303,11 +330,13 @@ test('부탁 말: 연결되면 서버가 먼저 들려주고, 하루가 답하�
   relay({type: 'ready'});
   await micPost(s, s.owner, started.session); // 부탁 말을 보내는 동안의 마이크 소리는 버림
   relay({type: 'audio', audioBase64: LOUD});
-  await sleep(20);
+  const appended = () => s.calls.filter(c => c.method === 'talk.session.appendAudio').length;
+  for (let i = 0; i < 100 && appended() < 3; i++) await sleep(5); // 부탁 말 세 조각이 다 갈 때까지
+  await sleep(60); // 마지막 조각 뒤 '답 기다리는 중'으로 바뀔 시간 (기다림 한도 300ms보다 짧게)
   const sent = s.calls.filter(c => c.method === 'talk.session.appendAudio').map(c => Buffer.from(c.params.audioBase64, 'base64'));
   assert.deepEqual(Buffer.concat(sent), intro, '부탁 말만, 순서대로');
   assert.deepEqual(lines, [], '아직 준비 신호도 소리도 안 보냄');
-  relay(transcript('user', '너 이름은 하루이고 항상 존댓말로 대답해'));
+  relay(transcript('user', '너는 하루라고 하고 앞으로 나한테 존댓말만 해'));
   relay({type: 'audio', audioBase64: LOUD}); // 하루가 답하기 시작
   relay(transcript('assistant', '네, 알겠습니다.'));
   await micPost(s, s.owner, started.session); // 이제부터 마이크 소리가 감
@@ -328,7 +357,7 @@ test('부탁 말: 하루가 답이 없어도 조금 기다렸다 시작하고, �
   const relay = s.handlers.get('relay-1');
   const {lines} = s.openEvents(s.owner, started.session);
   relay({type: 'ready'});
-  await sleep(80);
+  for (let i = 0; i < 200 && !lines.length; i++) await sleep(10);
   assert.deepEqual(lines, [{t: 'ready'}]);
   relay(transcript('user', '. 앞으로 항상 존댓말로만'));
   relay(transcript('assistant', '네.'));
@@ -339,14 +368,14 @@ test('부탁 말: 하루가 답이 없어도 조금 기다렸다 시작하고, �
 
 test('부탁 말: 받아쓴 글이 부탁 말인지 알아보고, 소리 파일은 끌 수 있음', () => {
   assert.equal(isIntroText(INTRO_TEXT), true);
-  assert.equal(isIntroText('너 이름은 하루 이고'), true, '나뉘어 받아써져도');
+  assert.equal(isIntroText('너는 하루 라고 하고'), true, '나뉘어 받아써져도');
   assert.equal(isIntroText('항상 존댓말로 대답해 줘'), true);
   assert.equal(isIntroText('내일 날씨 알려 줘'), false);
   assert.equal(isIntroText('네'), false);
   assert.equal(isIntroText('하루'), false, '짧은 말은 사용자의 진짜 말일 수 있음');
-  assert.equal(isIntroText('알았으면 네 하루입니다 라고 말해'), true);
+  assert.equal(isIntroText('마무리 멘트를 들으면 고생하셨습니다 라고 대답해'), true);
   const pcm = loadIntro({});
-  assert.ok(pcm.length > 24000 * 2 && pcm.length < 24000 * 2 * 7, '1~7초 분량');
+  assert.ok(pcm.length > 24000 * 2 && pcm.length < 24000 * 2 * 10, '1~10초 분량');
   assert.equal(pcm.length % 2, 0);
   assert.equal(loadIntro({HARU_LIVE_INTRO: '0'}), null);
   assert.equal(loadIntro({}, 'Z:/none.wav'), null);

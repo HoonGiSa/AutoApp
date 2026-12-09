@@ -409,7 +409,7 @@ test('plain text for notifications and siri drops markdown marks', async () => {
 });
 
 test('a closing phrase ends the siri conversation, even with filler words', () => {
-  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝', '그래 고마워', '중단 해 이제', '중단해 이제', '이제 그만해', '응 됐어 고마워', '오케이 종료', '멈춰', '그래 고생했어', '고생 많았어', '수고 많았어요', '오늘 고생했어', '이만할게', '잘 자']) assert.ok(isEndWord(text), text);
+  for (const text of ['그만', '그만.', ' 고마워요! ', '이제 됐어', '끝', '그래 고마워', '그래, 알았어, 고마워. 수고했어', '중단 해 이제', '중단해 이제', '이제 그만해', '응 됐어 고마워', '오케이 종료', '멈춰', '그래 고생했어', '고생 많았어', '수고 많았어요', '오늘 고생했어', '이만할게', '잘 자']) assert.ok(isEndWord(text), text);
   for (const text of ['고마워 근데 내일 날씨는?', '그만 말하고 요약해 줘', '끝말잇기 하자', '', '네', '응 그래', '안녕', '중단된 작업 다시 해 줘', '알겠어 그럼 내일 일정은?', '고생했어 내일 일정 알려 줘', '잘했어 다음 거 해 줘']) assert.ok(!isEndWord(text), text);
 });
 
