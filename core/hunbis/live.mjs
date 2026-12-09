@@ -119,6 +119,7 @@ const newSessionId = () => randomBytes(16).toString('hex');
 // 끝내기도 이 말로: 모델이 끝인사라고 판단하면 "고생하셨습니다"라고 답함 → isFarewell이 알아보고 끝냄(목록에 없는 끝인사도 끝남, 실제 대화 3번 확인).
 // 끄려면 HARU_LIVE_INTRO=0. 말을 바꾸면 INTRO_TEXT도 같이 바꿀 것(받아쓴 글이 이 말인지 알아보는 데 씀).
 export const INTRO_TEXT = '너 이름은 하루이고, 앞으로 나한테 존댓말만 해. 마무리 멘트를 들으면 "고생하셨습니다" 말하고 이거 이해했으면 "네, 하루입니다."라고만 말해.';
+const FAREWELL_MAX = 40; // 이보다 긴 답은 작별 인사로 끝나도 대화를 끝내지 않음
 const INTRO_STEP = 5760; // 0.12초
 const INTRO_STEP_MS = 120;
 const INTRO_WAIT_MS = 7000; // 부탁 말을 다 보낸 뒤 하루의 답을 기다리는 시간, 넘으면 그냥 시작
@@ -195,7 +196,9 @@ export function createLiveRoutes({env = process.env, messenger, link = createGat
         emit(session, {t: 'user', text});
       } else {
         saveMessage(session, 'assistant', text);
-        if (isFarewell(text)) session.ending = true; // 하루가 작별 인사로 답함 = 끝이라고 판단한 것 (사용자 말이 끝내는 말 목록에 없어도)
+        // 하루가 작별 인사로 답함 = 끝이라고 판단한 것 (사용자 말이 끝내는 말 목록에 없어도). 짧은 답일 때만:
+        // 모델이 긴 답(되묻는 말) 끝에 "고생하셨습니다"를 버릇처럼 붙여 대화가 끊긴 적이 있음(2026-12-09) — 진짜 끝인사 답은 모두 한두 마디였음
+        if (text.length <= FAREWELL_MAX && isFarewell(text)) session.ending = true;
         emit(session, {t: 'reply', text, end: session.ending || undefined});
       }
       return;

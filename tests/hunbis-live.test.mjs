@@ -298,11 +298,13 @@ test('하루가 작별 인사로 답하면 끝: 사용자의 끝인사가 목록
   const {lines} = s.openEvents(s.owner, started.session);
   relay(transcript('user', '나스닥 선물 어때'));
   relay(transcript('assistant', '전일보다 조금 내렸습니다.'));
+  relay(transcript('user', '내일 출근하는 루트 좀 알려줄래'));
+  relay(transcript('assistant', '출발지랑 도착지, 아니면 근처 역이나 정류장 이름만 알려주시면 정중하게 안내해드릴게요. 고생하셨습니다.')); // 긴 답 끝에 버릇처럼 붙인 말은 끝이 아님
   relay(transcript('user', '이제 자러 갈게'));
   relay(transcript('assistant', '네, 말씀 고맙습니다.'));
   relay(transcript('assistant', '편안한 밤 되세요.'));
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(lines.filter(l => l.t === 'reply').map(l => Boolean(l.end)), [false, false, true]);
+  assert.deepEqual(lines.filter(l => l.t === 'reply').map(l => Boolean(l.end)), [false, false, false, true]);
   s.done();
 });
 

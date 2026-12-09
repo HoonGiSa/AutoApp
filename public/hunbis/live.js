@@ -173,7 +173,7 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
     if (current.stats) {
       const seconds = (performance.now() - current.stats.startedAt) / 1000;
       const s = current.stats;
-      const events = [`live ctx=${s.reported}`, `buf=${s.buffer || 0}`, `real=${Math.round(s.samples / seconds)}`, `sent=${Math.round(s.sent / seconds)}`, `sec=${Math.round(seconds)}`, `fresh=${s.fresh ? 1 : 0}`, `rewire=${s.rewires}`];
+      const events = [`live ctx=${s.reported}`, `buf=${s.buffer || 0}`, `real=${Math.round(s.samples / seconds)}`, `sent=${Math.round(s.sent / seconds)}`, `sec=${Math.round(seconds)}`, `fresh=${s.fresh ? 1 : 0}`, `rewire=${s.rewires}`, `susp=${s.suspended}`, `hid=${s.hidden}`];
       fetch('/api/hunbis/voice-log', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({events}), keepalive: true}).catch(() => {});
     }
     if (current.session) {
@@ -233,7 +233,7 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
     // 표본율은 실제 받은 소리 조각에 적힌 값을 씀 (바뀌면 다시 맞춤). 진단용으로 실제 받은 양도 셈
     let rate = 0;
     let downsample = null;
-    const stats = {reported: ctx.sampleRate, samples: 0, sent: 0, startedAt: performance.now(), fresh: ctx === fresh, rewires: 0};
+    const stats = {reported: ctx.sampleRate, samples: 0, sent: 0, startedAt: performance.now(), fresh: ctx === fresh, rewires: 0, suspended: 0, hidden: 0};
     current.stats = stats;
     // 마이크 → (24kHz로 낮추기) → 보낼 줄, 답 소리 → 스피커. 소리 장치(AudioContext)를 바꿔 다시 이을 수 있게 함수로
     function wire() {
@@ -286,6 +286,10 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
 
     current.timer = setInterval(() => {
       sendLoop(current);
+      // 다른 앱이 소리를 가져가면(알림 소리, 다른 앱의 음성 등) 안드로이드가 이 화면의 소리 장치를 멈춤 → 하루 목소리가 안 나옴. 멈춰 있으면 다시 켬.
+      // 진단용으로 멈춰 있던 횟수(susp)와 화면이 가려져 있던 횟수(hid)를 셈 (0.12초에 한 번씩)
+      if (current.ctx.state !== 'running') { stats.suspended += 1; current.ctx.resume().catch(() => {}); }
+      if (globalThis.document?.visibilityState === 'hidden') stats.hidden += 1;
       watchMic();
       // 다 틀었으면 다시 듣는 중으로, 끝인사였으면 마침
       // 끝인사는 하루의 마지막 말이 두 번에 나뉘어 올 수 있어 조금 더 기다렸다 마침. 끝 표시가 소리보다 늦게 와서 이미 '듣는 중'이어도 마침
