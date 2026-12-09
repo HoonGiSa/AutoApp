@@ -11,7 +11,7 @@ import {createGatewayLink, createLiveRoutes, DEFAULT_VOICE, INTRO_TEXT, isIntroT
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
 import {isFarewell} from '../public/hunbis/voice-rules.js';
-import {createDownsampler, decodePcm, readLiveMode, readLiveVoice} from '../public/hunbis/live.js';
+import {createDownsampler, decodePcm, IOS_LIVE_BOOST, liveLoudness, LOUD_MAX, readLiveMode, readLiveVoice} from '../public/hunbis/live.js';
 
 // 하루 실시간 음성 대화: 게이트웨이 세션 만들기(계정별 비서·대화 세션), 소리 중계, 주고받은 말 저장, 닫기
 
@@ -283,11 +283,11 @@ test('화면 쪽: 고른 목소리와 켜고 끄기는 이 기기에 저장한 �
   const info = {voices: [{id: 'maple'}, {id: 'sol'}], defaultVoice: 'maple'};
   const storage = values => ({getItem: key => values[key] ?? null});
   assert.equal(readLiveVoice(info, storage({})), 'maple');
-  assert.equal(readLiveVoice(info, storage({'haru-live-voice-v1': 'sol'})), 'sol');
-  assert.equal(readLiveVoice(info, storage({'haru-live-voice-v1': 'gone'})), 'maple');
+  assert.equal(readLiveVoice(info, storage({'haru-hunbis-prefs-v1': '{"liveVoice":"sol"}'})), 'sol');
+  assert.equal(readLiveVoice(info, storage({'haru-hunbis-prefs-v1': '{"liveVoice":"gone"}'})), 'maple');
   assert.equal(readLiveMode(storage({})), false, '기본은 꺼짐');
-  assert.equal(readLiveMode(storage({'haru-live-mode-v1': '1'})), true);
-  assert.equal(readLiveMode(storage({'haru-live-mode-v1': '0'})), false);
+  assert.equal(readLiveMode(storage({'haru-hunbis-prefs-v1': '{"liveMode":true}'})), true);
+  assert.equal(readLiveMode(storage({'haru-hunbis-prefs-v1': '{"liveMode":false}'})), false);
 });
 
 test('하루가 작별 인사로 답하면 끝: 사용자의 끝인사가 목록에 없어도 화면에 끝 표시를 보냄', async () => {
@@ -382,4 +382,13 @@ test('부탁 말: 받아쓴 글이 부탁 말인지 알아보고, 소리 파일�
   assert.equal(pcm.length % 2, 0);
   assert.equal(loadIntro({HARU_LIVE_INTRO: '0'}), null);
   assert.equal(loadIntro({}, 'Z:/none.wav'), null);
+});
+
+test('실시간 대화 소리 크기: 아이폰만 기본으로 더 키우고, 설정 값과 곱하되 한도를 넘지 않음', () => {
+  assert.equal(liveLoudness(1, false), 1, '안드로이드·컴퓨터는 그대로');
+  assert.equal(liveLoudness(2.6, false), 2.6);
+  assert.equal(liveLoudness(1, true), IOS_LIVE_BOOST);
+  assert.equal(liveLoudness(1.7, true), 1.7 * IOS_LIVE_BOOST);
+  assert.equal(liveLoudness(4, true), LOUD_MAX);
+  assert.equal(liveLoudness(undefined, true), IOS_LIVE_BOOST);
 });

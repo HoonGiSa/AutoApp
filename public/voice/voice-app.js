@@ -5,14 +5,25 @@
 // 대화는 하루 메신저와 같은 API(/api/hunbis/send, voice: true)라 하루 탭 대화 목록에 남습니다. 열 때마다 새 대화.
 import {toast} from '/shell.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
+import {migrateOldPrefs} from '/hunbis/prefs.js';
+
+migrateOldPrefs(); // 예전에 이 기기에만 두던 대화방 설정 값을 계정 값으로 (실시간 대화 켜기·목소리·소리 크기는 계정을 따라감)
 
 const GREETING = '네, 말씀하세요.'; // 열렸다는 걸 소리로 알림 (화면을 안 보고 말로 열기 때문)
 const note = document.getElementById('voice-note');
 const again = document.getElementById('voice-again');
 let conversation = null; // 이 앱을 켜 둔 동안은 같은 대화에 이어짐
 
+// 이 화면이 보이는지 서버에 알림(하루 탭과 같은 주소): 말로 듣고 있는데 같은 답이 휴대폰 알림으로 또 오지 않게
+const reportPresence = (visible = document.visibilityState === 'visible') =>
+  navigator.sendBeacon?.('/api/hunbis/presence', new Blob([JSON.stringify({visible})], {type: 'application/json'}));
+document.addEventListener('visibilitychange', () => reportPresence());
+window.addEventListener('pagehide', () => reportPresence(false));
+reportPresence();
+
 // 하루에게 보내고 답(NDJSON)을 끝까지 받음 → {ok, text, error, end}
 async function ask(text) {
+  reportPresence(); // 오래 이어 말해도 '보고 있음'이 끊기지 않게 (서버는 10분 지나면 안 보는 것으로 봄)
   let response;
   try {
     response = await fetch('/api/hunbis/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({conversation, text, files: [], voice: true})});

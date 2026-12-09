@@ -66,7 +66,9 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
     sheet.dataset.phase = 'thinking';
     status.textContent = LIVE_TEXT.connecting;
     said.textContent = '';
+    trace('live:start');
     live.start({voice: readLiveVoice(liveInfo), conversation: liveConversation(), gain: VOLUME_GAINS[readVolumeLevel()] || 1}).catch(error => {
+      trace(`live:fail:${error.code || 'server'}`);
       if (!liveOn || !active) return;
       liveOn = false;
       if (help) help.textContent = helpText;
@@ -404,6 +406,13 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   // greeting: 듣기 전에 먼저 읽을 인사 (말로 연 '하루 음성' 앱이 열렸는지 소리로 알 수 있게, 시리 단축어의 '텍스트 말하기' 같은 것)
   function start({auto = false, greeting = ''} = {}) {
     if (active) return;
+    // 열자마자 시작할 때('하루 음성' 앱)는 실시간 대화를 쓸 수 있는지 아직 못 받았을 수 있음 → 받고 나서 시작
+    // (누르지 않은 시작이라 기다려도 됨. 버튼으로 시작할 때는 누른 순간에 불러야 해서 기다리지 않음)
+    trace(`mode:live=${readLiveMode() ? 1 : 0}:info=${liveInfo ? (liveInfo.available ? 1 : 0) : 'none'}:sup=${liveSupported ? 1 : 0}`);
+    if (auto && !liveInfo && liveSupported && readLiveMode()) {
+      loadLiveInfo().then(info => { liveInfo = info; start({auto, greeting}); });
+      return;
+    }
     if (liveInfo?.available && readLiveMode()) { startLive({auto, greeting}); return; }
     startTurns({auto, greeting});
   }

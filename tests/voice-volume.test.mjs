@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {boostWav, pcmToWav, readVolumeLevel, trimSilence, VOLUME_GAINS, VOLUME_KEY, VOLUME_NAMES} from '../public/hunbis/voice-volume.js';
+import {boostWav, pcmToWav, PREFS_KEY, readVolumeLevel, trimSilence, VOLUME_GAINS, VOLUME_NAMES} from '../public/hunbis/voice-volume.js';
 
 function wav(samples, bits = 16) {
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
@@ -38,11 +38,11 @@ test('normal volume and unknown sound formats pass through untouched', () => {
 test('the volume level is kept per device and falls back to normal', () => {
   assert.equal(VOLUME_GAINS.length, VOLUME_NAMES.length);
   assert.equal(VOLUME_GAINS[0], 1);
-  const store = value => ({getItem: key => (key === VOLUME_KEY ? value : null)});
+  const store = value => ({getItem: key => (key === PREFS_KEY ? value : null)});
   assert.equal(readVolumeLevel(store(null)), 0);
-  assert.equal(readVolumeLevel(store('2')), 2);
-  assert.equal(readVolumeLevel(store('9')), 0);
-  assert.equal(readVolumeLevel(store('x')), 0);
+  assert.equal(readVolumeLevel(store('{"volume":2}')), 2);
+  assert.equal(readVolumeLevel(store('{"volume":9}')), 0);
+  assert.equal(readVolumeLevel(store('{"volume":"x"}')), 0);
   assert.equal(readVolumeLevel({getItem() { throw new Error('막힘'); }}), 0);
 });
 

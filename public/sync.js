@@ -6,7 +6,7 @@
 // 로그인이 꺼져 있으면 아무것도 하지 않습니다 (지금처럼 기기에만 저장).
 // 화면(DOM) 없이 불러올 수 있게, 불러오는 순간에는 localStorage를 건드리지 않습니다 (테스트가 Node에서 불러옴).
 
-export const SYNCED_KEYS = ['haru-settings-v1', 'haru-home-widgets-v1', 'commute-pilot-trips-v2', 'haru-weather-places-v1', 'haru-apps-order-v1'];
+export const SYNCED_KEYS = ['haru-settings-v1', 'haru-home-widgets-v1', 'commute-pilot-trips-v2', 'haru-weather-places-v1', 'haru-apps-order-v1', 'haru-hunbis-prefs-v1'];
 const OWNER_KEY = 'haru-sync-owner'; // 이 기기의 저장 값이 어느 계정 것인지
 const DIRTY_KEY = 'haru-sync-dirty'; // 아직 서버에 못 보낸 이름들
 const RELOAD_KEY = 'haru-sync-reloaded-at';

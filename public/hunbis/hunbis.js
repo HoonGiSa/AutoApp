@@ -7,8 +7,9 @@ import {sidePanel, toast} from '/shell.js';
 import {renderMarkdown} from '/hunbis/markdown.js';
 import {disablePush, enablePush, pushState} from '/push.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
-import {LIVE_MODE_KEY, LIVE_VOICE_KEY, liveSupported, loadLiveInfo, readLiveMode, readLiveVoice} from '/hunbis/live.js';
-import {readVolumeLevel, VOLUME_KEY, VOLUME_NAMES} from '/hunbis/voice-volume.js';
+import {liveSupported, loadLiveInfo, readLiveMode, readLiveVoice} from '/hunbis/live.js';
+import {readVolumeLevel, VOLUME_NAMES} from '/hunbis/voice-volume.js';
+import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -822,8 +823,8 @@ document.getElementById('open-drawer').addEventListener('click', async () => {
 drawerSheet.addEventListener('change', renderDrawer);
 
 // ── 대화방 설정 (톱니바퀴): 글자 크기 ─────────────────────────
-// 기기마다 화면 크기가 달라 이 기기(localStorage)에만 저장합니다.
-const FONT_KEY = 'haru-hunbis-font-v1';
+// 대화방 설정 값은 계정에 저장합니다(prefs.js) → 그 계정의 모든 기기가 같음. 예전에 이 기기에만 두던 값은 처음 한 번 옮김.
+migrateOldPrefs();
 const FONT_SIZES = [13, 14, 15, 17, 19]; // px
 const FONT_NAMES = ['아주 작게', '작게', '보통', '크게', '아주 크게'];
 const settingsSheet = document.getElementById('settings-sheet');
@@ -831,8 +832,8 @@ const fontRange = document.getElementById('font-range');
 const fontLabel = document.getElementById('font-label');
 
 function readFontLevel() {
-  const level = Number(localStorage.getItem(FONT_KEY));
-  return Number.isInteger(level) && level >= 0 && level < FONT_SIZES.length && localStorage.getItem(FONT_KEY) !== null ? level : 2;
+  const level = readPrefs().font;
+  return Number.isInteger(level) && level >= 0 && level < FONT_SIZES.length ? level : 2;
 }
 function applyFont(level) {
   root.style.setProperty('--chat-font', `${FONT_SIZES[level]}px`);
@@ -843,7 +844,7 @@ applyFont(readFontLevel());
 fontRange.addEventListener('input', () => {
   const level = Number(fontRange.value);
   applyFont(level);
-  try { localStorage.setItem(FONT_KEY, String(level)); } catch { /* 저장 못 해도 지금 화면엔 적용 */ }
+  savePref('font', level);
   keepBottomIfNear();
 });
 // 음성 대화 답 소리 크기 (voice-volume.js): 다음에 읽는 답부터 적용
@@ -857,7 +858,7 @@ showVolume(readVolumeLevel());
 volumeRange.addEventListener('input', () => {
   const level = Number(volumeRange.value);
   showVolume(level);
-  try { localStorage.setItem(VOLUME_KEY, String(level)); } catch { /* 저장 못 하면 다음에 다시 보통 */ }
+  savePref('volume', level);
 });
 document.getElementById('open-settings').addEventListener('click', () => { closePanel(); showReplyNotify(); settingsSheet.showModal(); });
 
@@ -888,7 +889,7 @@ replyNotify.addEventListener('change', async () => {
 });
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
 // 음성 대화 설정: 실시간 대화(live.js) 켜고 끄기 + 하루 목소리 고르기·들어 보기.
-// 실시간 대화를 켰으면 실시간 목소리 9개(이 기기에만), 껐으면 읽어 주는 목소리 3개(계정에 저장 → 그 계정의 모든 기기).
+// 실시간 대화를 켰으면 실시간 목소리 9개, 껐으면 읽어 주는 목소리 3개. 둘 다 계정에 저장 → 그 계정의 모든 기기.
 const liveMode = document.getElementById('live-mode');
 const liveVoices = document.getElementById('live-voices');
 const liveVoiceLabel = document.getElementById('live-voice-label');
@@ -957,10 +958,10 @@ function showVoicePick() {
       liveVoices.append(voiceRow({
         name: voice.name, checked: voice.id === chosen,
         sample: voice.sample ? `/api/hunbis/live/sample?${new URLSearchParams({voice: voice.id, v: SAMPLE_VERSION})}` : '',
-        pick: () => { try { localStorage.setItem(LIVE_VOICE_KEY, voice.id); } catch { /* 저장 못 하면 다음에 다시 기본 */ } },
+        pick: () => savePref('liveVoice', voice.id),
       }));
     }
-    voicePickNote.textContent = '전화하듯 바로 대화에서 쓰는 목소리예요(이 기기에만). ▶를 누르면 들어 볼 수 있고, 다음 대화부터 바뀌어요.';
+    voicePickNote.textContent = '전화하듯 바로 대화에서 쓰는 목소리예요. ▶를 누르면 들어 볼 수 있고, 다음 대화부터 바뀌어요.';
     voicePick.hidden = false;
     return;
   }
@@ -986,7 +987,7 @@ function showVoicePick() {
   voicePick.hidden = false;
 }
 liveMode.addEventListener('change', () => {
-  try { localStorage.setItem(LIVE_MODE_KEY, liveMode.checked ? '1' : '0'); } catch { /* 저장 못 하면 다음에 다시 꺼짐 */ }
+  savePref('liveMode', liveMode.checked);
   showVoicePick();
 });
 if (liveSupported) loadLiveInfo().then(info => {

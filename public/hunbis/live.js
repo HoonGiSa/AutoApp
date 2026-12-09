@@ -6,20 +6,28 @@
 // (다른 파일을 불러오지 않음 → 서버 테스트가 이 파일의 계산 함수를 그대로 불러 씀)
 
 export const LIVE_RATE = 24000;
-export const LIVE_VOICE_KEY = 'haru-live-voice-v1'; // 고른 목소리 (이 기기에만)
-export const LIVE_MODE_KEY = 'haru-live-mode-v1'; // '1' = 실시간 대화 씀. 기본은 꺼짐(기존 방식) — 대화방 설정에서 켠 기기만 (사용자 결정 2026-12-09, 시험 중)
+// 실시간 대화 켜기(liveMode)·고른 목소리(liveVoice)는 계정에 저장하는 대화방 설정 값에 들어 있음 (prefs.js가 씀, 여기서는 읽기만)
+export const PREFS_KEY = 'haru-hunbis-prefs-v1';
+// liveMode: true = 실시간 대화 씀. 기본은 꺼짐(기존 방식) — 대화방 설정에서 켠 계정만 (시험 중)
+function readPrefs(storage) {
+  try {
+    const value = JSON.parse(storage?.getItem(PREFS_KEY) || 'null');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
 const SEND_MS = 120;
 const LEAD_S = 0.08; // 받은 소리를 이만큼 뒤에 틀기 시작 (조각 사이가 끊기지 않게)
 
 export const liveSupported = Boolean(globalThis.navigator?.mediaDevices?.getUserMedia && (globalThis.AudioContext || globalThis.webkitAudioContext));
 
 export function readLiveMode(storage = globalThis.localStorage) {
-  try { return storage?.getItem(LIVE_MODE_KEY) === '1'; } catch { return false; }
+  return readPrefs(storage).liveMode === true;
 }
 // 고른 목소리 (목록에 없으면 기본)
 export function readLiveVoice(info, storage = globalThis.localStorage) {
-  let saved = null;
-  try { saved = storage?.getItem(LIVE_VOICE_KEY); } catch { /* 기본 */ }
+  const saved = readPrefs(storage).liveVoice;
   return info?.voices?.some(v => v.id === saved) ? saved : info?.defaultVoice || '';
 }
 
@@ -70,6 +78,13 @@ export function decodePcm(base64) {
 }
 
 // 소리 크기 설정용: 키운 뒤 부드럽게 누르는 곡선 (voice-volume.js와 같은 tanh)
+// 아이폰은 마이크를 쓰는 동안 소리가 통화용으로 작게 남(안드로이드보다 하루 목소리가 작다는 사용자 확인, 2026-12-09) → 아이폰만 기본으로 더 키움.
+// 대화방 설정의 '답 소리 크기'와 곱해지고, 너무 키우면 소리가 거칠어져 LOUD_MAX까지만.
+export const IOS_LIVE_BOOST = 2.2;
+export const LOUD_MAX = 6;
+const isIos = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent || '');
+export const liveLoudness = (gain, ios = isIos) => Math.min(LOUD_MAX, Math.max(1, Number(gain) || 1) * (ios ? IOS_LIVE_BOOST : 1));
+
 function loudnessCurve(gain) {
   const curve = new Float32Array(1024);
   const norm = Math.tanh(gain);
@@ -240,9 +255,10 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
       const audio = current.ctx;
       // 소리 크기 (gain, 대화방 설정 값): 보통이면 그대로, 키울 때는 키운 뒤 부드럽게 누름
       current.output = audio.destination;
-      if (gain > 1) {
+      const loud = liveLoudness(gain);
+      if (loud > 1) {
         const shaper = audio.createWaveShaper();
-        shaper.curve = loudnessCurve(gain);
+        shaper.curve = loudnessCurve(loud);
         shaper.connect(audio.destination);
         current.output = shaper;
       }
