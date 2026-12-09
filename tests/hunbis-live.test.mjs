@@ -374,7 +374,7 @@ test('부탁 말: 받아쓴 글이 부탁 말인지 알아보고, 소리 파일�
   assert.equal(isIntroText('네'), false);
   assert.equal(isIntroText('하루'), false, '짧은 말은 사용자의 진짜 말일 수 있음');
   assert.equal(isIntroText('마무리 멘트를 들으면 고생하셨습니다 말하고'), true);
-  assert.equal(isIntroText('이거 이해했으면 네 하루입니다 라고 말해'), true);
+  assert.equal(isIntroText('이거 이해했으면 네 하루입니다 라고만 말해'), true);
   const pcm = loadIntro({});
   assert.ok(pcm.length > 24000 * 2 && pcm.length < 24000 * 2 * 10, '1~10초 분량');
   assert.equal(pcm.length % 2, 0);

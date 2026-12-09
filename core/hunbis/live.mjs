@@ -118,7 +118,7 @@ const newSessionId = () => randomBytes(16).toString('hex');
 // 대가: 듣기 시작이 10초쯤 늦어짐(부탁 말 5.9초 + 답). 소리 파일은 윈도우 한국어 음성으로 만든 live-intro.wav(24kHz 16비트 모노).
 // 끝내기도 이 말로: 모델이 끝인사라고 판단하면 "고생하셨습니다"라고 답함 → isFarewell이 알아보고 끝냄(목록에 없는 끝인사도 끝남, 실제 대화 3번 확인).
 // 끄려면 HARU_LIVE_INTRO=0. 말을 바꾸면 INTRO_TEXT도 같이 바꿀 것(받아쓴 글이 이 말인지 알아보는 데 씀).
-export const INTRO_TEXT = '너 이름은 하루이고, 앞으로 나한테 존댓말만 해. 마무리 멘트를 들으면 "고생하셨습니다" 말하고 이거 이해했으면 "네, 하루입니다."라고 말해.';
+export const INTRO_TEXT = '너 이름은 하루이고, 앞으로 나한테 존댓말만 해. 마무리 멘트를 들으면 "고생하셨습니다" 말하고 이거 이해했으면 "네, 하루입니다."라고만 말해.';
 const INTRO_STEP = 5760; // 0.12초
 const INTRO_STEP_MS = 120;
 const INTRO_WAIT_MS = 7000; // 부탁 말을 다 보낸 뒤 하루의 답을 기다리는 시간, 넘으면 그냥 시작
