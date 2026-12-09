@@ -7,14 +7,14 @@
 
 export const LIVE_RATE = 24000;
 export const LIVE_VOICE_KEY = 'haru-live-voice-v1'; // 고른 목소리 (이 기기에만)
-export const LIVE_MODE_KEY = 'haru-live-mode-v1'; // '0' = 실시간 대화 안 씀 (기존 방식)
+export const LIVE_MODE_KEY = 'haru-live-mode-v1'; // '1' = 실시간 대화 씀. 기본은 꺼짐(기존 방식) — 대화방 설정에서 켠 기기만 (사용자 결정 2026-12-09, 시험 중)
 const SEND_MS = 120;
 const LEAD_S = 0.08; // 받은 소리를 이만큼 뒤에 틀기 시작 (조각 사이가 끊기지 않게)
 
 export const liveSupported = Boolean(globalThis.navigator?.mediaDevices?.getUserMedia && (globalThis.AudioContext || globalThis.webkitAudioContext));
 
 export function readLiveMode(storage = globalThis.localStorage) {
-  try { return storage?.getItem(LIVE_MODE_KEY) !== '0'; } catch { return true; }
+  try { return storage?.getItem(LIVE_MODE_KEY) === '1'; } catch { return false; }
 }
 // 고른 목소리 (목록에 없으면 기본)
 export function readLiveVoice(info, storage = globalThis.localStorage) {
@@ -169,6 +169,13 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
     for (const track of current.stream.getTracks()) track.stop();
     flushPlayback(current);
     current.ctx.close().catch(() => {});
+    // 진단: 알려 준 표본율과 실제로 1초에 받은 양이 맞는지 서버 로그로 (말 내용 없음, 숫자만)
+    if (current.stats) {
+      const seconds = (performance.now() - current.stats.startedAt) / 1000;
+      const s = current.stats;
+      const events = [`live ctx=${s.reported}`, `buf=${s.buffer || 0}`, `real=${Math.round(s.samples / seconds)}`, `sent=${Math.round(s.sent / seconds)}`, `sec=${Math.round(seconds)}`, `fresh=${s.fresh ? 1 : 0}`, `rewire=${s.rewires}`];
+      fetch('/api/hunbis/voice-log', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({events}), keepalive: true}).catch(() => {});
+    }
     if (current.session) {
       fetch('/api/hunbis/live/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({session: current.session}), keepalive: true}).catch(() => {});
     }
@@ -181,7 +188,7 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
     if (run) return null;
     const mine = ++attempt;
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Ctx();
+    let ctx = new Ctx(); // 누른 순간에 소리 장치를 깨움
     const fail = (code, message) => { ctx.close().catch(() => {}); return Object.assign(new Error(message), {code}); };
     ctx.resume().catch(() => {});
     let stream;
@@ -192,6 +199,11 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
     }
     const stopStream = () => { for (const track of stream.getTracks()) track.stop(); };
     if (mine !== attempt) { stopStream(); ctx.close().catch(() => {}); return null; }
+    // 아이폰: 마이크를 켜면 소리 장치의 표본율이 바뀌는데, 그 전에 만든 AudioContext는 옛 표본율을 그대로 알려 줘서 마이크 소리가 빠르게·느리게 틀어진 채 감
+    // (하루가 한국어를 못 알아듣고 다른 나라 말로 받아씀, 2026-12-09). → 마이크를 켠 뒤 새로 만든 것을 씀. 새것이 안 켜지면 처음 것을 그대로 씀.
+    const fresh = new Ctx();
+    await Promise.race([fresh.resume().catch(() => {}), new Promise(resolve => setTimeout(resolve, 600))]);
+    if (fresh.state === 'running') { ctx.close().catch(() => {}); ctx = fresh; } else fresh.close().catch(() => {});
     if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise(resolve => setTimeout(resolve, 600))]);
     if (ctx.state !== 'running') { stopStream(); throw fail('blocked', '소리 장치를 켜지 못했어요.'); }
 
@@ -212,33 +224,69 @@ export function createLive({onPhase = () => {}, onClosed = () => {}} = {}) {
       return null;
     }
 
-    // 소리 크기 (gain, 대화방 설정 값): 보통이면 그대로, 키울 때는 키운 뒤 부드럽게 누름
-    let output = ctx.destination;
-    if (gain > 1) {
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = loudnessCurve(gain);
-      shaper.connect(ctx.destination);
-      output = shaper;
-    }
-
-    const input = ctx.createMediaStreamSource(stream);
-    const node = ctx.createScriptProcessor(4096, 1, 1);
-    const silent = ctx.createGain(); // 마이크 소리가 스피커로 나가지 않게
-    silent.gain.value = 0;
     const current = {
-      ctx, stream, input, node, output, session: started.session, conversation: started.conversation,
+      ctx, stream, input: null, node: null, output: null, session: started.session, conversation: started.conversation,
       abort: new AbortController(), pending: [], sending: false, failures: 0, sources: new Set(), nextAt: 0,
-      phase: '', done: false, talked: false, ending: false, timer: null,
+      phase: '', done: false, talked: false, ending: false, timer: null, wiredAt: 0, rewires: 0, nudged: false,
     };
     run = current;
-    const downsample = createDownsampler(ctx.sampleRate);
-    node.onaudioprocess = event => { if (!current.done) current.pending.push(downsample(event.inputBuffer.getChannelData(0))); };
-    input.connect(node);
-    node.connect(silent);
-    silent.connect(ctx.destination);
+    // 표본율은 실제 받은 소리 조각에 적힌 값을 씀 (바뀌면 다시 맞춤). 진단용으로 실제 받은 양도 셈
+    let rate = 0;
+    let downsample = null;
+    const stats = {reported: ctx.sampleRate, samples: 0, sent: 0, startedAt: performance.now(), fresh: ctx === fresh, rewires: 0};
+    current.stats = stats;
+    // 마이크 → (24kHz로 낮추기) → 보낼 줄, 답 소리 → 스피커. 소리 장치(AudioContext)를 바꿔 다시 이을 수 있게 함수로
+    function wire() {
+      const audio = current.ctx;
+      // 소리 크기 (gain, 대화방 설정 값): 보통이면 그대로, 키울 때는 키운 뒤 부드럽게 누름
+      current.output = audio.destination;
+      if (gain > 1) {
+        const shaper = audio.createWaveShaper();
+        shaper.curve = loudnessCurve(gain);
+        shaper.connect(audio.destination);
+        current.output = shaper;
+      }
+      current.input = audio.createMediaStreamSource(stream);
+      current.node = audio.createScriptProcessor(4096, 1, 1);
+      const silent = audio.createGain(); // 마이크 소리가 스피커로 나가지 않게
+      silent.gain.value = 0;
+      current.node.onaudioprocess = event => {
+        if (current.done) return;
+        const data = event.inputBuffer.getChannelData(0);
+        if (event.inputBuffer.sampleRate !== rate) { rate = event.inputBuffer.sampleRate; stats.buffer = rate; downsample = createDownsampler(rate); }
+        stats.samples += data.length;
+        const out = downsample(data);
+        stats.sent += out.length;
+        // 하루가 말하는 동안에는 마이크 소리 대신 무음을 보냄: 폰 스피커에서 나온 하루 목소리가 마이크로 되돌아가
+        // '사용자가 한 말'로 받아써지고 하루가 스스로 말을 끊었음(아이폰, 2026-12-09). 말하는 중에 끼어들려면 동그라미를 누름.
+        current.pending.push(current.phase === 'speaking' ? new Int16Array(out.length) : out);
+      };
+      current.input.connect(current.node);
+      current.node.connect(silent);
+      silent.connect(audio.destination);
+      current.wiredAt = performance.now();
+      current.nudged = false;
+    }
+    // 아이폰: 소리 장치가 켜졌다고 하고도 마이크 소리를 한 조각도 안 줄 때가 있음(2026-12-09, 3번 중 2번) → 1.2초 동안 안 오면 먼저 깨워 보고,
+    // 그래도 안 오면 소리 장치를 새로 만들어 다시 이음 (세 번까지)
+    function watchMic() {
+      if (stats.samples || current.done || performance.now() - current.wiredAt < 1200) return;
+      if (!current.nudged) { current.nudged = true; current.wiredAt = performance.now(); current.ctx.resume().catch(() => {}); return; }
+      if (current.rewires >= 3) return;
+      current.rewires += 1;
+      stats.rewires = current.rewires;
+      try { current.node.disconnect(); current.input.disconnect(); } catch { /* 이미 끊김 */ }
+      flushPlayback(current);
+      current.ctx.close().catch(() => {});
+      current.ctx = new Ctx();
+      current.ctx.resume().catch(() => {});
+      wire();
+    }
+    wire();
 
     current.timer = setInterval(() => {
       sendLoop(current);
+      watchMic();
       // 다 틀었으면 다시 듣는 중으로, 끝인사였으면 마침
       if (current.phase === 'speaking' && current.ctx.currentTime > current.nextAt + 0.3) {
         if (current.ending) end(current, 'done');

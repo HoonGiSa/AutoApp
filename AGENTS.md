@@ -28,7 +28,10 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
-  hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. 먼저 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
+  hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. **계정마다 고른 목소리**(인준·선히·현수, 마이크로소프트 한국어 음성, MP3):
+                        오픈클로에 든 node-edge-tts를 오픈클로 설치 폴더에서 불러 직접 읽음(요청마다 목소리 지정, 0.6초쯤, 거절(429)이면 한 번 다시, HARU_EDGE_VOICE=0이면 안 씀).
+                        고른 목소리는 계정에 저장(user_settings 'haru-speech-voice-v1', /api/hunbis/speech/voices·voice·sample(들어 보기, 서버가 기억)) → 그 계정의 모든 기기에 적용.
+                        게이트웨이 tts.speak·tts.convert는 목소리·비서를 지정할 수 없어서(2026-12-09 확인) 직접 부르는 것. 안 되면 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
                         읽을 글이 마이크로소프트 서버로 감, 명령은 셸 없이 node로 실행, HARU_OPENCLAW_VOICE=0이면 안 씀),
                         안 되면 미니서버 윈도우 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로, WAV). 둘 다 안 되면 503
   hunbis/live.mjs       하루 실시간 음성 대화(/api/hunbis/live/...: voices·sample·start·audio·events·interrupt·stop, 하루 권한). 화면 ⇄ 하루 서버 ⇄ 게이트웨이
@@ -94,11 +97,12 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         읽기는 하루 목소리(/api/hunbis/speech 소리 파일을 audio로, 아이폰은 받아쓰기 뒤 speechSynthesis가 소리를 못 냄), 못 쓰면 speechSynthesis.
                         답 소리 크기(voice-volume.js): 하루 목소리 WAV를 틀기 전에 키움(tanh로 작은 소리를 끌어올림, 아이폰은 audio.volume을 못 바꿈).
                         MP3로 온 소리(인준)는 먼저 브라우저로 풀어 WAV로 바꾸고 앞뒤 무음을 자름(OfflineAudioContext → trimSilence → pcmToWav).
-                        안드로이드는 반대로 폰 목소리(speechSynthesis = 삼성·구글 TTS)가 먼저, 시작을 못 하면 하루 목소리(빅스비 목소리는 앱에 공개 안 됨).
+                        안드로이드도 하루 목소리가 먼저(2026-12-09 통일 — 서버 목소리가 빨라짐), 못 받으면 폰 목소리(speechSynthesis). 빅스비 목소리는 앱에 공개 안 됨.
+                        대화방 설정 '하루 목소리': 실시간 대화를 껐으면 인준·선히·현수(계정에 저장, 모든 기기 같음), 켰으면 실시간 목소리 9개(이 기기에만).
                         페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)
-                        실시간 대화(live.js): 서버가 할 수 있으면(/api/hunbis/live/voices) 같은 음성 시트가 실시간 대화로 시작(전화하듯 바로 대답, 말하는 중 끼어들기).
+                        실시간 대화(live.js, **기본 꺼짐** — 대화방 설정에서 켠 기기만, 시험 중 2026-12-09): 켰고 서버가 할 수 있으면(/api/hunbis/live/voices) 같은 음성 시트가 실시간 대화로 시작(전화하듯 바로 대답, 말하는 중 끼어들기).
                         마이크(getUserMedia) → 24kHz로 낮춰 0.12초마다 POST, 답 소리는 흘러오는 줄(NDJSON)을 받아 AudioContext로 바로 틂(웹소켓·워커 없음 = 보안 정책 그대로).
                         못 하면(서버 꺼짐·오류) 위의 기존 방식으로 넘어감. 대화방 설정: 실시간 대화 켜고 끄기, 하루 목소리 9개 고르기·들어 보기(이 기기에만).
                         live.js는 다른 파일을 불러오지 않음(서버 테스트가 계산 함수를 그대로 불러 씀)

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
-import {createOpenclawSpeaker, createSpeechRoutes, createSynthesizer, louder, SPEECH_MAX} from '../core/hunbis/speech.mjs';
+import {createEdgeSpeaker, createOpenclawSpeaker, createSpeechRoutes, createSynthesizer, DEFAULT_SPEECH_VOICE, louder, SPEECH_MAX, SPEECH_VOICES} from '../core/hunbis/speech.mjs';
 
 // 하루 목소리: 윈도우 음성으로 만든 WAV를 보냄. 실제 PowerShell 대신 가짜 프로세스로 검사합니다.
 
@@ -65,7 +65,7 @@ test('quiet Windows voice is made louder, up to 4x, without clipping', () => {
 
 test('voice chat diagnostics land in the server log as one short line', async () => {
   const lines = [];
-  const [, route] = createSpeechRoutes({synthesizer: {available: true}, log: {info: line => lines.push(line), error() {}}});
+  const route = createSpeechRoutes({synthesizer: {available: true}, log: {info: line => lines.push(line), error() {}}}).find(r => r.path === '/api/hunbis/voice-log');
   assert.equal(route.path, '/api/hunbis/voice-log');
   assert.equal(route.access, 'feature:hunbis');
   assert.deepEqual(await route.handle({body: {events: ['start+0', 'listen:session=play-and-record+3', '<script>+9', 'x'.repeat(99)]}}), {ok: true});
@@ -156,4 +156,108 @@ test('the speech route prefers the OpenClaw voice and falls back to the Windows 
   await createSpeechRoutes({synthesizer: {available: false}, speaker: good, log: quiet})[0].handle({body: {text: '안녕'}, res: res3});
   assert.equal(res3.status, 200, '윈도우 음성이 없어도 오픈클로 목소리로');
   await assert.rejects(createSpeechRoutes({synthesizer: {available: false}, speaker: broken, log: quiet})[0].handle({body: {text: '안녕'}, res: fakeRes()}), error => error.status === 503);
+});
+
+// 계정별 목소리: 직접 읽어 주기(마이크로소프트)를 목소리 이름과 함께 부름
+function fakeEdge({fail = false, failFirst = 0} = {}) {
+  const made = [];
+  class EdgeTTS {
+    constructor(options) { this.options = options; }
+    async* streamAudio(text) {
+      made.push({text, ...this.options});
+      if (fail || made.length <= failFirst) throw new Error('429 Too Many Requests');
+      yield Buffer.from('ID3' + 'x'.repeat(120));
+      yield {part: text, start: 0, end: 1}; // 자막 줄은 소리가 아님
+      yield Buffer.from('y'.repeat(40));
+    }
+  }
+  return {load: async () => EdgeTTS, made};
+}
+function fakeSettings() {
+  const rows = new Map();
+  return {
+    list: userId => Object.fromEntries([...rows].filter(([k]) => k.startsWith(`${userId} `)).map(([k, v]) => [k.slice(userId.length + 1), v])),
+    set: (userId, key, value) => rows.set(`${userId} ${key}`, value),
+  };
+}
+const routeOf = (routes, method, path) => routes.find(r => r.method === method && r.path === path);
+
+test('the direct voice asks Microsoft with the chosen voice and joins the sound pieces', async () => {
+  const {load, made} = fakeEdge();
+  const edge = createEdgeSpeaker({load});
+  assert.equal(edge.enabled, true);
+  const sound = await edge.speak('안녕하세요', 'ko-KR-SunHiNeural');
+  assert.equal(sound.type, 'audio/mpeg');
+  assert.equal(sound.audio.length, 163, '소리 조각만 이어 붙임');
+  assert.equal(made[0].voice, 'ko-KR-SunHiNeural');
+  assert.equal(made[0].lang, 'ko-KR');
+  const once = fakeEdge({failFirst: 1});
+  assert.equal((await createEdgeSpeaker({load: once.load, retryMs: 0}).speak('안녕', 'v')).type, 'audio/mpeg', '거절은 한 번 다시 해 봄');
+  assert.equal(once.made.length, 2);
+  const broken = createEdgeSpeaker({load: fakeEdge({fail: true}).load, retryMs: 0});
+  await assert.rejects(broken.speak('비밀 이야기', 'ko-KR-InJoonNeural'), error => !error.message.includes('비밀'));
+  assert.equal(createEdgeSpeaker({env: {HARU_EDGE_VOICE: '0'}, load}).enabled, false, '끌 수 있음');
+  assert.equal(createEdgeSpeaker({env: {APPDATA: 'Z:/none'}}).enabled, false, '오픈클로가 없으면 안 씀');
+  await assert.rejects(createEdgeSpeaker({available: false}).speak('x', 'v'));
+});
+
+test('each account picks its own voice; the choice is used on every device of that account', async () => {
+  const {load, made} = fakeEdge();
+  const settings = fakeSettings();
+  const routes = createSpeechRoutes({synthesizer: {available: false}, edge: createEdgeSpeaker({load}), settings, log: {error() {}}});
+  const speech = routeOf(routes, 'POST', '/api/hunbis/speech');
+  const voices = routeOf(routes, 'GET', '/api/hunbis/speech/voices');
+  const choose = routeOf(routes, 'POST', '/api/hunbis/speech/voice');
+  for (const route of [voices, choose]) assert.equal(route.access, 'feature:hunbis');
+  const mom = {id: 'mom'};
+  const dad = {id: 'dad'};
+  const info = await voices.handle({account: mom});
+  assert.equal(info.choose, true);
+  assert.deepEqual(info.voices.map(v => v.id), SPEECH_VOICES.map(v => v.id));
+  assert.equal(info.voices[0].voice, undefined, '마이크로소프트 쪽 이름은 화면에 안 보냄');
+  assert.equal(info.selected, DEFAULT_SPEECH_VOICE);
+  assert.deepEqual(await choose.handle({body: {voice: 'sunhi'}, account: mom}), {selected: 'sunhi'});
+  await assert.rejects(choose.handle({body: {voice: 'ko-KR-SunHiNeural'}, account: mom}), error => error.status === 400);
+  assert.equal((await voices.handle({account: mom})).selected, 'sunhi');
+  assert.equal((await voices.handle({account: dad})).selected, DEFAULT_SPEECH_VOICE, '다른 계정은 그대로');
+  const res = fakeRes();
+  await speech.handle({body: {text: '안녕'}, res, account: mom});
+  assert.equal(res.headers['Content-Type'], 'audio/mpeg');
+  assert.equal(made.at(-1).voice, 'ko-KR-SunHiNeural');
+  await speech.handle({body: {text: '안녕'}, res: fakeRes(), account: dad});
+  assert.equal(made.at(-1).voice, 'ko-KR-InJoonNeural');
+  await speech.handle({body: {text: '안녕', voice: 'hyunsu'}, res: fakeRes(), account: mom});
+  assert.equal(made.at(-1).voice, 'ko-KR-HyunsuMultilingualNeural', '요청에 적힌 목소리가 먼저');
+  await speech.handle({body: {text: '안녕', voice: '../x'}, res: fakeRes(), account: mom});
+  assert.equal(made.at(-1).voice, 'ko-KR-SunHiNeural', '모르는 목소리는 고른 것으로');
+  await speech.handle({body: {text: '안녕'}, res: fakeRes(), account: null});
+  assert.equal(made.at(-1).voice, 'ko-KR-InJoonNeural', '로그인이 꺼져 있으면 기본');
+  assert.equal((await voices.handle({account: null})).choose, false);
+});
+
+test('the sample is made once per voice and then remembered', async () => {
+  const {load, made} = fakeEdge();
+  const routes = createSpeechRoutes({synthesizer: {available: false}, edge: createEdgeSpeaker({load}), settings: fakeSettings(), log: {error() {}}});
+  const sample = routeOf(routes, 'GET', '/api/hunbis/speech/sample');
+  const ask = voice => sample.handle({url: new URL(`http://x/api/hunbis/speech/sample?voice=${voice}`), res: fakeRes()});
+  await ask('sunhi');
+  await ask('sunhi');
+  await ask('hyunsu');
+  assert.deepEqual(made.map(m => m.voice), ['ko-KR-SunHiNeural', 'ko-KR-HyunsuMultilingualNeural']);
+  await assert.rejects(ask('nobody'), error => error.status === 400);
+  const off = routeOf(createSpeechRoutes({synthesizer: {available: false}, log: {error() {}}}), 'GET', '/api/hunbis/speech/sample');
+  await assert.rejects(off.handle({url: new URL('http://x/?voice=sunhi'), res: fakeRes()}), error => error.status === 503);
+});
+
+test('when the direct voice fails the older ways still answer', async () => {
+  const errors = [];
+  const routes = createSpeechRoutes({
+    synthesizer: {available: true, synthesize: async () => Buffer.from('RIFFwav')},
+    edge: createEdgeSpeaker({load: fakeEdge({fail: true}).load, retryMs: 0}), settings: fakeSettings(), log: {error: line => errors.push(line)},
+  });
+  const res = fakeRes();
+  await routeOf(routes, 'POST', '/api/hunbis/speech').handle({body: {text: '비밀 이야기'}, res, account: {id: 'mom'}});
+  assert.equal(res.headers['Content-Type'], 'audio/wav');
+  assert.equal(errors.length, 1);
+  assert.ok(!errors[0].includes('비밀'), '읽을 글은 로그에 안 남김');
 });

@@ -284,6 +284,7 @@ test('화면 쪽: 고른 목소리와 켜고 끄기는 이 기기에 저장한 �
   assert.equal(readLiveVoice(info, storage({})), 'maple');
   assert.equal(readLiveVoice(info, storage({'haru-live-voice-v1': 'sol'})), 'sol');
   assert.equal(readLiveVoice(info, storage({'haru-live-voice-v1': 'gone'})), 'maple');
-  assert.equal(readLiveMode(storage({})), true);
+  assert.equal(readLiveMode(storage({})), false, '기본은 꺼짐');
+  assert.equal(readLiveMode(storage({'haru-live-mode-v1': '1'})), true);
   assert.equal(readLiveMode(storage({'haru-live-mode-v1': '0'})), false);
 });

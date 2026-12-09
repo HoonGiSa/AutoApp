@@ -345,6 +345,7 @@ body.typing .composer { padding-bottom: calc(8px + env(safe-area-inset-bottom));
 .live-voice label { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 46px; font-size: 15px; }
 .live-voice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .live-voice input:checked + span { font-weight: 700; color: var(--accent); }
+.live-voice label small { color: var(--text-2); font-size: 12px; }
 .live-voice .icon-button.playing { background: var(--accent); color: var(--on-accent); }
 
 /* 왼쪽 대화 목록 패널: 틀은 공통 부품 .side-panel (style.css), 여기는 안의 모양만 */

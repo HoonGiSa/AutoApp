@@ -887,10 +887,13 @@ replyNotify.addEventListener('change', async () => {
   showReplyNotify();
 });
 document.getElementById('settings-done').addEventListener('click', () => settingsSheet.close());
-// 실시간 음성 대화 (live.js): 켜고 끄기, 하루 목소리 고르기·들어 보기. 서버가 실시간 대화를 못 하면 이 묶음은 안 보임.
+// 음성 대화 설정: 실시간 대화(live.js) 켜고 끄기 + 하루 목소리 고르기·들어 보기.
+// 실시간 대화를 켰으면 실시간 목소리 9개(이 기기에만), 껐으면 읽어 주는 목소리 3개(계정에 저장 → 그 계정의 모든 기기).
 const liveMode = document.getElementById('live-mode');
 const liveVoices = document.getElementById('live-voices');
 const liveVoiceLabel = document.getElementById('live-voice-label');
+const voicePick = document.getElementById('voice-pick');
+const voicePickNote = document.getElementById('voice-pick-note');
 const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
 let samplePlayer = null; // 들어 보는 중인 소리
@@ -901,11 +904,11 @@ function stopSample() {
   if (sampleButton) { sampleButton.classList.remove('playing'); sampleButton.innerHTML = PLAY_ICON; }
   sampleButton = null;
 }
-function playSample(voice, button) {
+function playSample(src, button) {
   const same = sampleButton === button;
   stopSample();
   if (same) return; // 다시 누르면 멈춤
-  const player = new Audio(`/api/hunbis/live/sample?${new URLSearchParams({voice: voice.id})}`);
+  const player = new Audio(src);
   samplePlayer = player;
   sampleButton = button;
   button.classList.add('playing');
@@ -913,41 +916,87 @@ function playSample(voice, button) {
   player.addEventListener('ended', () => { if (samplePlayer === player) stopSample(); });
   player.play().catch(() => { if (samplePlayer === player) { stopSample(); toast('이 목소리는 지금 들어 볼 수 없어요.'); } });
 }
+// 고르는 줄 하나: {name, detail?, sample?(들어 보기 주소), checked, pick()}
+function voiceRow({name, detail, sample, checked, pick}) {
+  const row = el('div', 'live-voice');
+  const label = el('label');
+  const radio = el('input');
+  radio.type = 'radio';
+  radio.name = 'live-voice';
+  radio.checked = checked;
+  const text = el('span');
+  text.textContent = name;
+  label.append(radio, text);
+  if (detail) {
+    const small = el('small');
+    small.textContent = detail;
+    label.append(small);
+  }
+  radio.addEventListener('change', () => { liveVoiceLabel.textContent = name; pick(); });
+  row.append(label);
+  if (sample) {
+    const listen = el('button', 'icon-button small', PLAY_ICON);
+    listen.type = 'button';
+    listen.setAttribute('aria-label', `${name} 목소리 들어 보기`);
+    listen.addEventListener('click', () => playSample(sample, listen));
+    row.append(listen);
+  }
+  if (checked) liveVoiceLabel.textContent = name;
+  return row;
+}
+const SAMPLE_VERSION = '2'; // 견본 파일을 바꾸면 올림(기기가 하루 동안 기억하므로)
+let liveChoice = null; // 실시간 대화: {available, voices, defaultVoice}
+let speechChoice = null; // 읽어 주는 목소리: {choose, voices, selected}
+function showVoicePick() {
+  stopSample();
+  liveVoices.replaceChildren();
+  liveVoiceLabel.textContent = '';
+  if (liveChoice?.available && liveMode.checked) {
+    const chosen = readLiveVoice(liveChoice);
+    for (const voice of liveChoice.voices) {
+      liveVoices.append(voiceRow({
+        name: voice.name, checked: voice.id === chosen,
+        sample: voice.sample ? `/api/hunbis/live/sample?${new URLSearchParams({voice: voice.id, v: SAMPLE_VERSION})}` : '',
+        pick: () => { try { localStorage.setItem(LIVE_VOICE_KEY, voice.id); } catch { /* 저장 못 하면 다음에 다시 기본 */ } },
+      }));
+    }
+    voicePickNote.textContent = '전화하듯 바로 대화에서 쓰는 목소리예요(이 기기에만). ▶를 누르면 들어 볼 수 있고, 다음 대화부터 바뀌어요.';
+    voicePick.hidden = false;
+    return;
+  }
+  if (!speechChoice?.choose) { voicePick.hidden = true; return; }
+  for (const voice of speechChoice.voices) {
+    liveVoices.append(voiceRow({
+      name: voice.name, detail: voice.detail, checked: voice.id === speechChoice.selected,
+      sample: `/api/hunbis/speech/sample?${new URLSearchParams({voice: voice.id})}`,
+      pick: async () => {
+        const before = speechChoice.selected;
+        speechChoice.selected = voice.id;
+        try {
+          await postJson('/api/hunbis/speech/voice', {voice: voice.id});
+        } catch {
+          speechChoice.selected = before;
+          toast('목소리를 저장하지 못했어요.');
+          showVoicePick();
+        }
+      },
+    }));
+  }
+  voicePickNote.textContent = '음성 대화 답을 읽어 주는 목소리예요. 내 계정의 모든 기기에 적용돼요. ▶를 누르면 들어 볼 수 있어요.';
+  voicePick.hidden = false;
+}
+liveMode.addEventListener('change', () => {
+  try { localStorage.setItem(LIVE_MODE_KEY, liveMode.checked ? '1' : '0'); } catch { /* 저장 못 하면 다음에 다시 꺼짐 */ }
+  showVoicePick();
+});
 if (liveSupported) loadLiveInfo().then(info => {
   if (!info.available) return;
+  liveChoice = info;
   document.getElementById('live-settings').hidden = false;
   liveMode.checked = readLiveMode();
-  liveMode.addEventListener('change', () => {
-    try { localStorage.setItem(LIVE_MODE_KEY, liveMode.checked ? '1' : '0'); } catch { /* 저장 못 하면 다음에 다시 켜짐 */ }
-  });
-  const chosen = readLiveVoice(info);
-  for (const voice of info.voices) {
-    const row = el('div', 'live-voice');
-    const label = el('label');
-    const radio = el('input');
-    radio.type = 'radio';
-    radio.name = 'live-voice';
-    radio.value = voice.id;
-    radio.checked = voice.id === chosen;
-    const name = el('span');
-    name.textContent = voice.name;
-    label.append(radio, name);
-    radio.addEventListener('change', () => {
-      liveVoiceLabel.textContent = voice.name;
-      try { localStorage.setItem(LIVE_VOICE_KEY, voice.id); } catch { /* 저장 못 하면 다음에 다시 기본 */ }
-    });
-    row.append(label);
-    if (voice.sample) {
-      const listen = el('button', 'icon-button small', PLAY_ICON);
-      listen.type = 'button';
-      listen.setAttribute('aria-label', `${voice.name} 목소리 들어 보기`);
-      listen.addEventListener('click', () => playSample(voice, listen));
-      row.append(listen);
-    }
-    liveVoices.append(row);
-  }
-  liveVoiceLabel.textContent = info.voices.find(v => v.id === chosen)?.name || '';
+  showVoicePick();
 });
+api('/api/hunbis/speech/voices').then(response => response.json()).then(info => { speechChoice = info; showVoicePick(); }).catch(() => { /* 못 받으면 고르기 없이 기본 목소리 */ });
 settingsSheet.addEventListener('close', stopSample);
 
 // ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────

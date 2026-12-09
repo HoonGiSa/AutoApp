@@ -18,7 +18,7 @@ const PHASE_TEXT = {
 
 // ask(text) → {ok, text, error, end}: 하루에게 보내고 답을 끝까지 받음 (hunbis.js의 sendMessage)
 // wake(): 미리 깨우기 (시트를 열 때, 사용자가 말하는 동안 하루가 준비)
-// 실시간 대화(live.js): 서버가 할 수 있고(loadLiveInfo) 대화방 설정에서 끄지 않았으면 start()가 실시간 대화로 시작함.
+// 실시간 대화(live.js): 서버가 할 수 있고(loadLiveInfo) 대화방 설정에서 켠 기기면(기본 꺼짐) start()가 실시간 대화로 시작함.
 //   liveConversation(): 이어 갈 대화 id(없으면 새 대화), onLiveDone({conversation, talked}): 끝난 뒤 화면이 대화 기록을 다시 받도록
 const LIVE_TEXT = {
   connecting: '연결하는 중이에요',
@@ -233,18 +233,11 @@ export function createVoice({sheet, orb, status, said, endButton, ask, toast, wa
   const useRecordingAudio = () => setAudioMode('play-and-record');
   const usePlaybackAudio = () => setAudioMode('auto');
 
-  // 안드로이드는 폰 목소리(삼성·구글 TTS, 설정 › 일반 › 글자 읽어주기)가 먼저: 미니서버 윈도우 목소리보다 자연스럽고 소리 파일을 기다리지 않음.
-  // 폰 목소리가 시작을 못 하면 하루 목소리로. 아이폰은 받아쓰기 뒤 브라우저 읽기가 소리를 못 내서 하루 목소리가 먼저(그대로).
-  const deviceVoiceFirst = /Android/.test(navigator.userAgent);
-
+  // 모든 기기가 하루 목소리(계정이 고른 인준·선히·현수, 서버가 만든 소리 파일)로 읽음. 못 받으면 폰 목소리(speechSynthesis)로.
+  // 전에는 안드로이드만 폰 목소리가 먼저였음(서버 목소리가 느리던 때) — 서버 목소리가 빨라져 통일(사용자 결정 2026-12-09).
   async function speak(text) {
     await sleep(300); // 받아쓰기가 마이크를 놓을 시간
     if (!active) return;
-    if (deviceVoiceFirst) {
-      if (await speakInBrowser(text) || !active) return;
-      if (serverVoice) await playFromServer(text);
-      return;
-    }
     if (serverVoice && await playFromServer(text)) return;
     if (active) await speakInBrowser(text);
   }
