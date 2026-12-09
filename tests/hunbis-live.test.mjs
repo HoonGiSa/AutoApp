@@ -336,7 +336,7 @@ test('부탁 말: 연결되면 서버가 먼저 들려주고, 하루가 답하�
   const sent = s.calls.filter(c => c.method === 'talk.session.appendAudio').map(c => Buffer.from(c.params.audioBase64, 'base64'));
   assert.deepEqual(Buffer.concat(sent), intro, '부탁 말만, 순서대로');
   assert.deepEqual(lines, [], '아직 준비 신호도 소리도 안 보냄');
-  relay(transcript('user', '너는 하루라고 하고 앞으로 나한테 존댓말만 해'));
+  relay(transcript('user', '너 이름은 하루이고 앞으로 나한테 존댓말만 해'));
   relay({type: 'audio', audioBase64: LOUD}); // 하루가 답하기 시작
   relay(transcript('assistant', '네, 알겠습니다.'));
   await micPost(s, s.owner, started.session); // 이제부터 마이크 소리가 감
@@ -368,12 +368,13 @@ test('부탁 말: 하루가 답이 없어도 조금 기다렸다 시작하고, �
 
 test('부탁 말: 받아쓴 글이 부탁 말인지 알아보고, 소리 파일은 끌 수 있음', () => {
   assert.equal(isIntroText(INTRO_TEXT), true);
-  assert.equal(isIntroText('너는 하루 라고 하고'), true, '나뉘어 받아써져도');
+  assert.equal(isIntroText('너 이름은 하루 이고'), true, '나뉘어 받아써져도');
   assert.equal(isIntroText('항상 존댓말로 대답해 줘'), true);
   assert.equal(isIntroText('내일 날씨 알려 줘'), false);
   assert.equal(isIntroText('네'), false);
   assert.equal(isIntroText('하루'), false, '짧은 말은 사용자의 진짜 말일 수 있음');
-  assert.equal(isIntroText('마무리 멘트를 들으면 고생하셨습니다 라고 대답해'), true);
+  assert.equal(isIntroText('마무리 멘트를 들으면 고생하셨습니다 말하고'), true);
+  assert.equal(isIntroText('이거 이해했으면 네 하루입니다 라고 말해'), true);
   const pcm = loadIntro({});
   assert.ok(pcm.length > 24000 * 2 && pcm.length < 24000 * 2 * 10, '1~10초 분량');
   assert.equal(pcm.length % 2, 0);
