@@ -1,7 +1,7 @@
 // 날씨 화면: 현재 위치 또는 내가 추가한 지역을 고르면 지금 날씨, 오늘 최저·최고, 6시간 예보를 보여줍니다.
 // 지역은 검색해서 추가하고, 편집에서 지웁니다.
 import {toast} from '/shell.js';
-import {LAST_PLACE_KEY, loadWeather, searchWeatherPlaces, shareMood} from '/weather/weather-data.js';
+import {LAST_PLACE_KEY, searchWeatherPlaces, shareMood, watchWeather} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
 import {syncedStorage} from '/sync.js';
 import {currentBlock, el, factsLine} from '/weather/weather-view.js';
@@ -95,23 +95,8 @@ async function show() {
   $('weather-card').replaceChildren(el('p', 'widget-empty', place.current ? '현재 위치를 확인하고 있어요…' : '날씨를 불러오는 중…'));
   for (const id of ['hourly-card', 'info-card', 'daily-card']) $(id).hidden = true;
   try {
-    const weather = await loadWeather(place);
-    if (current !== version) return;
-    $('setup').hidden = true;
-    $('weather-card').hidden = false;
-    const checked = weather.observedAt ? new Date(weather.observedAt).toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'}) : '';
-    $('weather-card').replaceChildren(
-      el('div', 'weather-place', `${weather.place}${checked ? ` · ${checked} 관측` : ''}`),
-      currentBlock(weather, {large: true}),
-      factsLine(weather),
-    );
-    $('hourly').replaceChildren(hourlyChart(weather));
-    $('info').replaceChildren(infoTiles(weather));
-    $('daily').replaceChildren(dailyList(weather));
-    $('weekly-note').textContent = weather.weeklyNote || '';
-    $('weekly-note').hidden = !weather.weeklyNote;
-    for (const id of ['hourly-card', 'info-card', 'daily-card']) $(id).hidden = false;
-    shareMood(weather);
+    // 지난번 날씨를 먼저 그리고, 새 위치·새 날씨가 오면 바꿔 그림
+    await watchWeather(place, weather => { if (current === version) draw(weather); });
   } catch (error) {
     if (current !== version) return;
     if (error.status === 503 && /KMA/.test(error.message)) {
@@ -121,6 +106,24 @@ async function show() {
     }
     $('weather-card').replaceChildren(el('p', 'widget-empty', error.message));
   }
+}
+
+function draw(weather) {
+  $('setup').hidden = true;
+  $('weather-card').hidden = false;
+  const checked = weather.observedAt ? new Date(weather.observedAt).toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'}) : '';
+  $('weather-card').replaceChildren(
+    el('div', 'weather-place', `${weather.place}${checked ? ` · ${checked} 관측` : ''}`),
+    currentBlock(weather, {large: true}),
+    factsLine(weather),
+  );
+  $('hourly').replaceChildren(hourlyChart(weather));
+  $('info').replaceChildren(infoTiles(weather));
+  $('daily').replaceChildren(dailyList(weather));
+  $('weekly-note').textContent = weather.weeklyNote || '';
+  $('weekly-note').hidden = !weather.weeklyNote;
+  for (const id of ['hourly-card', 'info-card', 'daily-card']) $(id).hidden = false;
+  shareMood(weather);
 }
 
 // ── 지역 추가 (검색 시트) ──

@@ -7,6 +7,8 @@
 // 화면(DOM) 없이 불러올 수 있게, 불러오는 순간에는 localStorage를 건드리지 않습니다 (테스트가 Node에서 불러옴).
 
 export const SYNCED_KEYS = ['haru-settings-v1', 'haru-home-widgets-v1', 'commute-pilot-trips-v2', 'haru-weather-places-v1', 'haru-apps-order-v1', 'haru-hunbis-prefs-v1', 'haru-location-v1'];
+// 이 기기에만 두지만 계정이 바뀌거나 로그아웃하면 지워야 하는 값 (날씨 화면이 빨리 뜨도록 받아 둔 날씨·마지막 위치, public/weather/weather-data.js)
+export const DEVICE_KEYS = ['haru-weather-cache-v1', 'haru-weather-position-v1'];
 const OWNER_KEY = 'haru-sync-owner'; // 이 기기의 저장 값이 어느 계정 것인지
 const DIRTY_KEY = 'haru-sync-dirty'; // 아직 서버에 못 보낸 이름들
 const RELOAD_KEY = 'haru-sync-reloaded-at';
@@ -85,7 +87,7 @@ export function mergeServerValues({storage, accountId, values}) {
   const owner = storage.getItem(OWNER_KEY);
   if (owner && owner !== accountId) {
     // 다른 계정이 쓰던 기기: 그 사람 값은 지우고 내 값만 받습니다.
-    for (const key of SYNCED_KEYS) storage.removeItem(key);
+    for (const key of [...SYNCED_KEYS, ...DEVICE_KEYS]) storage.removeItem(key);
     storage.removeItem(DIRTY_KEY);
   }
   let dirty;
@@ -137,5 +139,5 @@ export function startSync(me) {
 // 로그아웃할 때: 못 보낸 값을 보내고, 이 기기에 남은 계정 값을 지웁니다 (가족이 같은 기기를 쓸 수 있으니).
 export async function clearSyncedData() {
   await flushSync().catch(() => {});
-  for (const key of [...SYNCED_KEYS, OWNER_KEY, DIRTY_KEY]) local().removeItem(key);
+  for (const key of [...SYNCED_KEYS, ...DEVICE_KEYS, OWNER_KEY, DIRTY_KEY]) local().removeItem(key);
 }

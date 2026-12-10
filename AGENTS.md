@@ -279,6 +279,12 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 모듈 연결: `createModules({env, db, accounts, notify})`로 DB·계정·알림을 받고, 모듈의 `removeUser(userId)`는 계정 완전 삭제 트랜잭션에서,
   `start()`는 서버 켤 때 부름. 지운 계정이 나간 캘린더는 남은 사람이 없으면 지우고, 관리자가 없으면 편집자 먼저·오래된 사람 순으로 관리자.
 
+## 날씨를 빨리 보여 주기
+- 느린 곳은 폰이 현재 위치를 잡는 시간(몇 초)과 서버가 그 격자의 날씨를 처음 받을 때(약 1초, 단기예보 getVilageFcst. 그 뒤 10분은 바로)입니다(2026-12-10 측정).
+- 날씨 화면·홈 위젯은 `watchWeather(place, show)`(public/weather/weather-data.js → weather-quick.js)로 받습니다: 지난번 날씨(3시간 안)를 먼저 그리고,
+  현재 위치는 지난번 위치로 먼저 물은 뒤 폰이 새 위치를 잡아 달라졌을 때만 다시 받습니다. 2분 안에 받은 날씨는 다시 안 받습니다.
+- 받아 둔 날씨·마지막 위치(약 1km로 줄인 값)는 이 기기에만 두고(`haru-weather-cache-v1`·`haru-weather-position-v1`), 로그아웃·계정이 바뀌면 지웁니다(sync.js `DEVICE_KEYS`).
+
 ## 홈 위젯 규칙
 홈 화면은 기능 목록이 아니라 사용자가 고른 위젯을 보여줍니다. 기능마다 위젯을 제공할 수 있습니다.
 - 서버: 모듈 정의에 `widgets: [{type, name, description}]`를 적습니다. `/api/modules`로 공개됩니다.

@@ -3,6 +3,7 @@
 
 import {createPlaceStore} from '/weather/my-places.js';
 import {syncedStorage} from '/sync.js';
+import {watchWeatherWith} from '/weather/weather-quick.js';
 
 const API = '/api/weather';
 // 날씨 화면에서 마지막으로 고른 지역 {current: true} | {id} (이 기기에만)
@@ -46,6 +47,12 @@ export async function loadWeather(place) {
   }
   return get(`${API}/now?` + new URLSearchParams({region: place?.region || 'seoul-jung'}));
 }
+
+// 날씨를 받는 대로 show(weather, {cached})를 부릅니다: 지난번 날씨를 먼저, 새 위치·새 날씨가 오면 다시 (weather-quick.js)
+export const watchWeather = (place, show) => watchWeatherWith({
+  place, show, currentPosition, storage: localStorage,
+  get: query => get(`${API}/now?` + new URLSearchParams(query)),
+});
 
 // 화면 바탕색 분위기를 날씨에 맞춥니다 (theme.js가 처리, 설정에서 끌 수 있음).
 export function shareMood(weather) {

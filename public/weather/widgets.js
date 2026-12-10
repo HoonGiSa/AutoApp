@@ -1,6 +1,6 @@
 // 날씨 모듈이 홈 화면에 올리는 위젯. 위젯 약속은 AGENTS.md "홈 위젯 규칙" 참고.
 import {loadStyle} from '/shell.js';
-import {loadWeather, shareMood} from '/weather/weather-data.js';
+import {shareMood, watchWeather} from '/weather/weather-data.js';
 import {createPlaceStore} from '/weather/my-places.js';
 import {syncedStorage} from '/sync.js';
 import {currentBlock, el, factsLine, hourlyStrip} from '/weather/weather-view.js';
@@ -33,11 +33,13 @@ const today = {
       clearTimeout(timer);
       frame.body.replaceChildren(el('p', 'widget-empty', settings.current ? '현재 위치를 확인하고 있어요…' : '날씨를 불러오는 중…'));
       try {
-        const weather = await loadWeather(settings);
-        if (stopped) return;
-        frame.setTitle(weather.place);
-        frame.body.replaceChildren(currentBlock(weather), factsLine(weather), hourlyStrip(weather, 4));
-        shareMood(weather);
+        // 지난번 날씨를 먼저 그리고, 새 위치·새 날씨가 오면 바꿔 그림
+        await watchWeather(settings, weather => {
+          if (stopped) return;
+          frame.setTitle(weather.place);
+          frame.body.replaceChildren(currentBlock(weather), factsLine(weather), hourlyStrip(weather, 4));
+          shareMood(weather);
+        });
       } catch (error) {
         if (stopped) return;
         frame.body.replaceChildren(el('p', 'widget-empty', error.status === 503 ? '기상청 인증키(KMA_API_KEY) 설정이 필요해요.' : error.message));
