@@ -5,6 +5,7 @@ import {findPlace, searchPlaces} from '../../core/places.mjs';
 import {arrivalTargets, createArrivalService} from './arrivals.mjs';
 import {odsayError} from './odsay-errors.mjs';
 import {createPathCache} from './path-cache.mjs';
+import {createCommute} from './commute.mjs';
 import {createRouteTokens} from './route-token.mjs';
 import {summarizeRoutes} from './routes.mjs';
 import {transitTools} from './tools.mjs';
@@ -128,6 +129,8 @@ export function createTransitModule({env = process.env, fetchJson, now = () => D
       {type: 'commute', name: '저장경로', description: '저장한 길의 최적 경로와 승차 지점 실시간 도착정보'},
       {type: 'shortcuts', name: '자주 가는 길', description: '저장한 길을 한 번에 조회하는 바로가기'},
     ],
+    // 출퇴근 길 안내 알림(위치 사건을 받아 server.mjs가 부름): modules/transit/commute.mjs
+    commute: createCommute({searchRoutes, liveArrivals}),
     // 하루(AI 비서) 도구: modules/transit/tools.mjs
     tools: transitTools({findPlace: query => findPlace(query, {env, fetchJson}), searchRoutes, liveArrivals}),
     routes: [

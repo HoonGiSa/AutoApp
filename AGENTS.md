@@ -44,7 +44,8 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
                         스스로 POST /api/location/owntracks 로 알림(HTTP Basic 비밀번호 칸에 위치 전용 토큰, scopes `location`, 시리·위젯·MCP 토큰과 서로 못 씀,
                         대중교통 권한 계정만, 응답은 앱이 기대하는 `[]`). **좌표는 읽지 않고 버림** — location_events(location-store.mjs)에 사건 종류(enter·leave·move·ping…)·
                         구역 이름·폰 시각·받은 시각·정확도만 30일. 서버가 폰에 묻는 방식(오픈클로 앱 location.get)은 아이폰이 앱을 재워 못 받아서 이 방식으로 바꿈(2026-12-10).
-                        구역 알림(시험용)은 계정별 저장 'haru-location-v1' {notify}. 출퇴근 안내 등은 createLocationRoutes의 onEvent에 붙임(아직 안 붙임)
+                        구역 알림(시험용, 환승 구역은 뺌)·길 안내는 계정별 저장 'haru-location-v1' {notify, guide, sent}. 넣어 둔 구역의 enter·leave는 createLocationRoutes의 onEvent로 넘김
+                        (폰 응답은 안 기다림) → server.mjs가 대중교통 모듈의 길 안내 알림(modules/transit/commute.mjs)을 만들어 보냄
   messenger-store.mjs   대화 목록·글·첨부 정보 SQL (chat_conversations·chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
@@ -56,7 +57,11 @@ modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ �
                         (ODsay는 경로를 20개 남짓만 줘서 환승 많은 길이 빠지기 때문, 700m 안이면 도보로 대신).
                         ODsay 서버 키는 하루 30회(0시 초기화, 넘으면 429) → 같은 구간 경로는 12시간 저장(path-cache.mjs, data/route-cache.json에도 둬
                         서버를 다시 켜도 유지), 대중교통 화면의 경로 ↻(fresh=1)만 새로 받음. 위젯·자동 갱신·시험에서 ODsay 호출을 늘리지 말 것
-                        (실시간 도착정보는 다른 API라 상관없음). 카카오 대중교통 경로(일 1,000건)는 정류장·노선 ID가 없어 실시간 조회가 안 됨(2026-12-08 조사)
+                        (실시간 도착정보는 다른 API라 상관없음).
+                        길 안내 알림(commute.mjs, AI 안 거침): 출발지 구역 leave → '첫 승차 지점 도착 정보 + 경로 요약', 환승 두 정거장 전 구역 enter → 다음에 탈 것 도착 정보.
+                        경로는 즐겨찾기 먼저·없으면 가장 좋은 것(화면 맨 위와 같음), 상태 없이 최근 위치 사건만 봄(같은 곳 30분 안 한 번, 환승은 출발 3시간 안, 늦게 온 사건은 버림).
+                        알림 받을 때: 길마다 시간대 guideTimes[길 id] {from, to}(없으면 언제나)·평일만 guideWeekdays — 출발한 시각(KST)으로 봄(점심에 나설 때는 안 울림).
+                        환승 구역은 설정 › 위치 화면이 만들어 폰에 넣음(config.js transferPlaces, 250m, sent의 transfer {trip, ride, at}). 카카오 대중교통 경로(일 1,000건)는 정류장·노선 ID가 없어 실시간 조회가 안 됨(2026-12-08 조사)
 modules/calendar/       캘린더 모듈: store(SQL)·service(권한·공유·일정 저장)·recur(반복·KST 날짜)·lunar(음력, lunar-data.mjs 1990~2050 표)·
                         holidays(천문연 공휴일)·reminders(일정 알림, 1분마다)·tools(하루 도구, 날짜 말 알아듣기)
 public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위치에 둡니다)

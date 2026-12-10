@@ -4,7 +4,8 @@ import {getJson, postJson} from '/api.js';
 import {loadMe, toast} from '/shell.js';
 import {syncedStorage} from '/sync.js';
 import {agoText} from '/settings/account/devices.js';
-import {buildConfig, configLink, eventText, placesFromTrips, removedSince, sentOf} from '/settings/location/config.js';
+import {buildConfig, configLink, eventText, placesFromTrips, removedSince, sentOf, transferPlaces, TRANSFERS_MAX} from '/settings/location/config.js';
+import {orderRoutes, pinsOf} from '/transit/route-pins.js';
 
 const $ = id => document.getElementById(id);
 const PREFS_KEY = 'haru-location-v1'; // 계정별 저장 (core/location.mjs LOCATION_KEY)
@@ -23,7 +24,9 @@ function readJson(key, fallback) {
 
 let freshToken = '';
 let hasTokens = false; // 이 계정에 위치 토큰이 하나라도 있는지 (없으면 처음 설정 → 구역만 넣기를 막음)
-const places = placesFromTrips(readJson(TRIPS_KEY, []));
+const trips = readJson(TRIPS_KEY, []);
+const places = placesFromTrips(trips);
+let transfers = []; // 환승 안내용 구역 (길 안내를 켰을 때만, 지금 안내하는 경로로 만듦)
 const picked = new Set(places.map(place => place.name));
 
 function emptyRow(title, note) {
@@ -60,8 +63,24 @@ async function renderTokens() {
   }));
 }
 
+// 길마다 지금 안내할 경로(즐겨찾기 먼저, 없으면 가장 좋은 경로)를 받아 환승 구역을 만듦. 경로는 서버가 저장해 둔 것을 씀(대중교통 화면과 같은 주소)
+async function loadTransfers() {
+  const found = [];
+  for (const trip of Array.isArray(trips) ? trips : []) {
+    try {
+      const query = new URLSearchParams({sx: trip.origin.x, sy: trip.origin.y, ex: trip.destination.x, ey: trip.destination.y, ...(trip.via ? {vx: trip.via.x, vy: trip.via.y} : {})});
+      const {routes} = await getJson(`/api/transit/routes?${query}`);
+      found.push(...transferPlaces(trip, orderRoutes(routes, pinsOf(trip))[0]));
+    } catch { /* 경로를 못 받은 길은 환승 구역 없이 */ }
+  }
+  transfers = found.slice(0, TRANSFERS_MAX);
+  renderPlaces();
+  updateLink();
+}
+
 function renderPlaces() {
   if (!places.length) return $('places').replaceChildren(emptyRow('저장한 길이 없어요', '대중교통에서 집 → 회사 길을 저장하면 그 장소가 여기에 나와요'));
+  const extra = guideOn() ? transfers.map(place => emptyRow(place.name, `${place.stop} 근처 · 환승 두 정거장 전에 다음 도착 정보를 알려요`)) : [];
   $('places').replaceChildren(...places.map(place => {
     const row = el('label', 'row');
     const text = el('span', 'row-text');
@@ -75,10 +94,50 @@ function renderPlaces() {
     };
     row.append(text, box);
     return row;
+  }), ...extra);
+}
+
+// 길마다 안내받을 시간(계정에 저장, 서버 modules/transit/commute.mjs inGuideTime이 읽음). 비우면 언제나
+function renderGuideTimes() {
+  const on = guideOn() && Array.isArray(trips) && trips.length > 0;
+  for (const id of ['guide-weekdays-row', 'guide-times', 'guide-times-note']) $(id).hidden = !on;
+  if (!on) return;
+  const times = readJson(PREFS_KEY, {})?.guideTimes || {};
+  $('guide-times').replaceChildren(...trips.map(trip => {
+    const row = el('div', 'row');
+    const text = el('span', 'row-text');
+    text.append(el('strong', '', trip.name), el('small', '', `${trip.origin.name} → ${trip.destination.name}`));
+    const range = el('span', 'time-range');
+    const input = (key, label) => {
+      const box = el('input');
+      box.type = 'time';
+      box.step = 300;
+      box.value = times[trip.id]?.[key] || '';
+      box.setAttribute('aria-label', `${trip.name} ${label}`);
+      box.onchange = save;
+      return box;
+    };
+    const from = input('from', '시작');
+    const to = input('to', '끝');
+    function save() {
+      const prefs = readJson(PREFS_KEY, {});
+      const next = {...(prefs.guideTimes || {})};
+      if (from.value && to.value) next[trip.id] = {from: from.value, to: to.value};
+      else delete next[trip.id];
+      // 지운 길의 시간은 함께 정리
+      for (const id of Object.keys(next)) if (!trips.some(item => item.id === id)) delete next[id];
+      syncedStorage.setItem(PREFS_KEY, JSON.stringify({...prefs, guideTimes: next}));
+      if (from.value && to.value) toast(`${trip.name}: ${from.value}~${to.value}에 나설 때만 알려요.`);
+      else if (!from.value && !to.value) toast(`${trip.name}: 언제나 알려요.`);
+    }
+    range.append(from, el('span', '', '~'), to);
+    row.append(text, range);
+    return row;
   }));
 }
 
-const pickedPlaces = () => places.filter(place => picked.has(place.name));
+const guideOn = () => readJson(PREFS_KEY, {})?.guide === true;
+const pickedPlaces = () => [...places.filter(place => picked.has(place.name)), ...(guideOn() ? transfers : [])];
 const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 // 지난번에 넣었는데 이번엔 빠진 구역은 앱에서 지우게 함(아이폰만). 넣은 목록은 계정에 기억(이름·번호만)
 const removedNow = () => (isIphone ? removedSince(readJson(PREFS_KEY, {})?.sent, pickedPlaces()) : []);
@@ -95,7 +154,7 @@ function rememberSent() {
 function updateLink() {
   // 토큰을 방금 만들었으면 전체 설정, 아니면 구역만(이미 설정한 폰에 길이 바뀌었을 때)
   const regionsOnly = !freshToken && hasTokens;
-  const ready = Boolean(freshToken) || (regionsOnly && (picked.size > 0 || removedNow().length > 0));
+  const ready = Boolean(freshToken) || (regionsOnly && (pickedPlaces().length > 0 || removedNow().length > 0));
   $('open-app').toggleAttribute('aria-disabled', !ready);
   $('open-app').href = ready ? configLink(currentConfig()) : '#';
   $('open-app').textContent = regionsOnly ? 'OwnTracks에 구역만 다시 넣기' : 'OwnTracks에 설정 넣기';
@@ -157,6 +216,23 @@ if (typeof document !== 'undefined') {
     toast(notify.checked ? '구역을 드나들 때 알림을 보내요.' : '알림을 껐어요.');
   };
 
+  const guide = $('guide');
+  guide.checked = guideOn();
+  guide.onchange = () => {
+    syncedStorage.setItem(PREFS_KEY, JSON.stringify({...readJson(PREFS_KEY, {}), guide: guide.checked}));
+    renderPlaces();
+    renderGuideTimes();
+    updateLink();
+    toast(guide.checked ? '출발하면 길을 안내해요. 환승 안내를 받으려면 아래에서 구역을 다시 넣어 주세요.' : '길 안내 알림을 껐어요.');
+  };
+
+  const weekdays = $('guide-weekdays');
+  weekdays.checked = readJson(PREFS_KEY, {})?.guideWeekdays === true;
+  weekdays.onchange = () => {
+    syncedStorage.setItem(PREFS_KEY, JSON.stringify({...readJson(PREFS_KEY, {}), guideWeekdays: weekdays.checked}));
+    toast(weekdays.checked ? '평일에만 안내해요.' : '주말에도 안내해요.');
+  };
+
   $('refresh-events').onclick = () => renderEvents().catch(error => toast(error.message));
   $('clear-events').onclick = async () => {
     if (!confirm('받은 위치 사건 기록을 모두 지울까요?')) return;
@@ -176,7 +252,9 @@ if (typeof document !== 'undefined') {
     $('location-off').hidden = allowed;
     if (!allowed) return;
     renderPlaces();
+    renderGuideTimes();
     updateLink();
+    loadTransfers();
     renderTokens().catch(error => toast(error.message));
     renderEvents().catch(error => toast(error.message));
   });

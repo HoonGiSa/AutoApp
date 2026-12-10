@@ -101,3 +101,7 @@
 .siri-steps code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; overflow-wrap: anywhere; }
 .siri-steps .copyable { cursor: pointer; color: var(--accent); }
 .siri-shape { margin: 12px 0 0; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.6; white-space: pre; }
+
+/* 설정 › 위치: 길마다 안내받을 시간 (시작 ~ 끝) */
+.time-range { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--text-2); }
+.time-range input[type='time'] { width: 96px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }

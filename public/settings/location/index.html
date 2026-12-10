@@ -44,6 +44,21 @@
         <code id="manual-url" class="token-value"></code>
       </section>
 
+      <h2 class="group-label">길 안내 알림</h2>
+      <section class="card group">
+        <label class="row">
+          <span class="row-text"><strong>출발하면 길 안내 알림</strong><small>출발 때 타는 곳 도착 정보와 경로, 환승 두 정거장 전에 다음 도착 정보</small></span>
+          <input id="guide" class="switch" type="checkbox">
+        </label>
+        <label class="row" id="guide-weekdays-row">
+          <span class="row-text"><strong>평일에만</strong><small>토·일요일에는 안내하지 않아요</small></span>
+          <input id="guide-weekdays" class="switch" type="checkbox">
+        </label>
+      </section>
+      <section id="guide-times" class="card group"></section>
+      <p class="group-note" id="guide-times-note">길마다 안내받을 시간이에요(그 시간에 출발지를 나설 때만). 비워 두면 언제나 알려요. OwnTracks 앱이 따로 띄우는 구역 알림은 필요 없어요: 안드로이드는 구역을 다시 넣으면 꺼지고, 아이폰은 폰의 설정 › 알림 › OwnTracks에서 꺼 주세요(위치 보내기는 그대로 돼요).</p>
+      <p class="group-note">저장한 길의 출발지를 나서면 알려요. 길에 즐겨찾기한 경로가 있으면 그 경로, 없으면 가장 좋은 경로로 안내해요. 환승 안내는 아래 구역에 ‘환승’ 정류장이 들어가야 하니, 켠 뒤와 길·즐겨찾기를 바꾼 뒤에는 구역을 다시 넣어 주세요.</p>
+
       <h2 class="group-label">2. 지켜볼 구역</h2>
       <section id="places" class="card group"></section>
       <p class="group-note">대중교통에 저장한 길의 장소예요. 켠 장소 둘레 150m가 구역이 돼요. 이 좌표는 이 폰에서 OwnTracks 앱으로만 넘어가요. 길이 바뀌면 아래 버튼으로 다시 넣으세요. 같은 장소는 중복되지 않고, 아이폰은 빠진 장소의 구역도 지워져요(안드로이드는 앱의 Regions에서 직접 지워요).</p>

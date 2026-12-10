@@ -3,6 +3,9 @@
 
 export const REGION_RADIUS = 150; // 구역 반지름(m). 너무 작으면 드나드는 것을 놓치고, 크면 일찍 알림
 export const REGIONS_MAX = 10; // 아이폰은 앱 하나가 구역을 20개까지 지켜봄
+export const TRANSFER_RADIUS = 250; // 환승 두 정거장 전 정류장 구역(m). 타고 지나가므로 조금 넓게
+export const TRANSFERS_MAX = 8;
+const WALK = 3;
 
 // 저장한 길의 출발·경유·도착지 → 구역 후보 (같은 곳은 한 번만). x = 경도, y = 위도
 export function placesFromTrips(trips) {
@@ -23,20 +26,43 @@ export function placesFromTrips(trips) {
   return places.slice(0, REGIONS_MAX);
 }
 
-// 장소마다 늘 같은 번호(좌표로 계산). 앱은 구역을 tst·rid로 알아봐서, 같은 번호로 다시 넣으면 중복이 아니라 같은 구역으로 받음
+// 환승 안내용 구역: 지금 안내하는 경로(route)에서 갈아타기 두 정거장 전 정류장. 그 구역에 들어오면 서버가 다음에 탈 것의 도착 정보를 알려 줌(modules/transit/commute.mjs).
+//   → [{name: '퇴근 환승1', stop: '○○정류장', lat, lon, rad, salt, transfer: {trip: 길 id, ride: 다음에 탈 것의 차례(0부터), at: 다음 승차 지점 이름}}]
+// 두 정거장이 안 되는 짧은 구간은 탄 곳을 쓰고, 그게 길의 첫 승차 지점이면(출발 안내와 겹침) 만들지 않음
+export function transferPlaces(trip, route) {
+  const rides = (route?.segments || []).filter(segment => segment.type !== WALK);
+  const places = [];
+  for (let index = 0; index < rides.length - 1; index += 1) {
+    const stations = Array.isArray(rides[index].stations) ? rides[index].stations : [];
+    const at = Math.max(0, stations.length - 3);
+    if (at === 0 && index === 0) continue;
+    const stop = stations[at];
+    const lat = Number(stop?.y);
+    const lon = Number(stop?.x);
+    if (!stop || !Number.isFinite(lat) || !Number.isFinite(lon) || stop.x === '' || stop.y === '') continue;
+    places.push({
+      name: `${trip.name} 환승${places.length + 1}`, stop: String(stop.stationName || ''), lat, lon, rad: TRANSFER_RADIUS, salt: `${trip.id}:${index + 1}`,
+      transfer: {trip: trip.id, ride: index + 1, at: rides[index + 1].start},
+    });
+  }
+  return places;
+}
+
+// 장소마다 늘 같은 번호(좌표로 계산). 앱은 구역을 tst·rid로 알아봐서, 같은 번호로 다시 넣으면 중복이 아니라 같은 구역으로 받음.
+// 환승 구역은 다른 길의 구역과 같은 정류장일 수 있어 길·차례(salt)도 섞음
 export function placeNumber(place) {
   let hash = 2166136261;
-  for (const char of `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  for (const char of `${place.lat.toFixed(4)},${place.lon.toFixed(4)}${place.salt ? `#${place.salt}` : ''}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   return hash;
 }
 
 const waypointsOf = places => places.map(place => {
   const number = placeNumber(place);
-  return {_type: 'waypoint', desc: place.name, lat: place.lat, lon: place.lon, rad: REGION_RADIUS, tst: 1_500_000_000 + (number % 100_000_000), rid: `haru${number.toString(16)}`};
+  return {_type: 'waypoint', desc: place.name, lat: place.lat, lon: place.lon, rad: place.rad || REGION_RADIUS, tst: 1_500_000_000 + (number % 100_000_000), rid: `haru${number.toString(16)}`};
 });
 
 // 앱에 넣은 구역 기억용 (좌표 없이 이름·번호만): 다음에 넣을 때 빠진 것을 알아내 지움
-export const sentOf = places => waypointsOf(places).map(({desc, tst, rid}) => ({name: desc, tst, rid}));
+export const sentOf = places => waypointsOf(places).map(({desc, tst, rid}, index) => ({name: desc, tst, rid, ...(places[index].transfer ? {transfer: places[index].transfer} : {})}));
 
 // 지난번에 넣었는데 이번엔 없는 구역
 export function removedSince(sent, places) {
@@ -52,7 +78,7 @@ const deletionsOf = removed => removed.map(item => ({_type: 'waypoint', desc: it
 // 토큰이 없으면 구역만 담음(앱은 빠진 항목을 그대로 둠) → 길이 바뀌었을 때 토큰을 새로 안 만들고 구역만 다시 넣기
 export function buildConfig({origin, token, places = [], removed = []}) {
   const waypoints = [...waypointsOf(places), ...deletionsOf(removed)];
-  if (!token) return {_type: 'configuration', waypoints};
+  if (!token) return {_type: 'configuration', notificationEvents: false, waypoints};
   return {
     _type: 'configuration',
     mode: 3,
@@ -63,6 +89,7 @@ export function buildConfig({origin, token, places = [], removed = []}) {
     deviceId: 'phone',
     tid: 'ha',
     monitoring: 1,
+    notificationEvents: false, // 구역을 드나들 때 앱이 직접 띄우는 알림 끔(안드로이드만 알아들음, 아이폰은 폰 설정 › 알림에서)
     waypoints,
   };
 }

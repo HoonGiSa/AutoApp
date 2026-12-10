@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
-import {createMcpRoutes} from './core/hunbis/mcp.mjs';
+import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
@@ -16,6 +16,7 @@ import {createEdgeSpeaker, createOpenclawSpeaker, createSpeechRoutes} from './co
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
+import {TRIPS_KEY} from './modules/transit/commute.mjs';
 
 // 하루(AutoApp) 진입점입니다.
 // `npm start`로 실행하면 HOST:PORT(기본 127.0.0.1:4317)에서 서버를 엽니다 (운영: 미니PC).
@@ -69,7 +70,19 @@ export function createServerApp(db, env = process.env) {
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
   const widget = createWidgetRoutes({db, calendar: modules.find(m => m.id === 'calendar')});
   // 폰의 위치 앱(OwnTracks)이 집·회사를 드나들 때 알려 주는 주소 (/api/location/owntracks, 위치 전용 토큰, 좌표는 저장 안 함)
-  const location = createLocationRoutes({db, notify: push.notifyUser});
+  // 출발·환승 때 길 안내 알림: 위치 사건 → 대중교통 모듈이 알림을 만들고(modules/transit/commute.mjs) 여기서 보냄
+  const transit = modules.find(m => m.id === 'transit');
+  const userSettings = createSettingsStore(db);
+  const location = createLocationRoutes({
+    db, notify: push.notifyUser,
+    onEvent: async ({account, event, prefs, recent, receivedAt}) => {
+      if (!transit?.commute || prefs?.guide !== true) return;
+      const started = Date.now();
+      const notices = await transit.commute.notices({event, trips: userDataReader(userSettings, account.id)(TRIPS_KEY), prefs, recent, receivedAt});
+      for (const notice of notices) await push.notifyUser(account.id, notice);
+      if (notices.length) console.log(`길 안내 알림: ${event.kind} ${notices.length}건 ${Date.now() - started}ms`); // 장소·경로는 안 남김
+    },
+  });
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
   auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),

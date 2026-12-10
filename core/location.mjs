@@ -13,6 +13,8 @@ import {createSettingsStore} from './settings-store.mjs';
 //        (Authorization: Bearer 토큰도 받음.) 쿠키 로그인은 받지 않음. 응답은 앱이 기대하는 빈 목록 [].
 //        받는 것: _type transition(구역 enter·leave) · location(큰 이동·살아 있음). **좌표·고도·속도는 읽지 않고 버림** — 남기는 것은
 //        사건 종류·구역 이름·시각·정확도(m)·연결 종류뿐. 그 밖의 종류와 빈 본문은 무시하고 [].
+// 출발하면 길 안내 알림: 같은 값의 guide가 true일 때 (대중교통 모듈 modules/transit/commute.mjs가 만듦: 출발 때 첫 승차 지점 도착 정보 + 경로 요약,
+//   환승 두 정거장 전 구역에 들어오면 다음에 탈 것의 도착 정보). 환승 구역은 sent 항목의 transfer {trip, ride, at}로 알아봄.
 //   GET  /api/location/events         내 최근 사건 (설정 › 위치 화면에서 잘 오는지 확인)
 //   POST /api/location/events/clear   내 사건 기록 지우기
 //   GET  /api/location/tokens · POST /api/location/token {name} · POST /api/location/revoke {id}   위치 토큰 (원문은 만들 때 한 번만)
@@ -63,7 +65,9 @@ export function toLocationEvent(message, now = Date.now()) {
   return null;
 }
 
-// notify(userId, {title, body, url, tag}): 휴대폰 알림 (core/push.mjs notifyUser). onEvent(account, event): 사건이 새로 들어올 때 (출퇴근 안내 등, 나중에 붙임)
+// notify(userId, {title, body, url, tag}): 휴대폰 알림 (core/push.mjs notifyUser).
+// onEvent({account, event, prefs, recent, receivedAt}): 지금 넣어 둔 구역의 출발·도착이 새로 들어올 때 (출퇴근 길 안내, server.mjs가 대중교통 모듈에 이음).
+//   폰 앱이 답을 기다리지 않게 뒤에서 돌림. prefs = 계정의 위치 설정({notify, guide, sent}), recent = 최근 사건(방금 것 포함)
 export function createLocationRoutes({db, notify, onEvent = () => {}, now = Date.now, log = console}) {
   const accounts = createAccountStore(db);
   const store = createLocationStore(db);
@@ -102,7 +106,9 @@ export function createLocationRoutes({db, notify, onEvent = () => {}, now = Date
     const transition = event.kind === 'enter' || event.kind === 'leave';
     const prefs = transition ? prefsOf(account.id) : {};
     if (transition && !isCurrentPlace(prefs, event.place)) return [];
-    if (transition && notify && prefs.notify === true) {
+    // 시험용 알림: 환승 구역(길 안내용으로 넣은 정류장 구역)은 빼고 집·회사 같은 장소만
+    const transferPlace = transition && Array.isArray(prefs.sent) && prefs.sent.some(item => item?.name === event.place && item.transfer);
+    if (transition && notify && prefs.notify === true && !transferPlace) {
       const late = Math.round((received - event.at) / 1000);
       Promise.resolve(notify(account.id, {
         title: `위치 · ${event.place || '구역'} ${event.kind === 'enter' ? '도착' : '출발'}`,
@@ -111,7 +117,10 @@ export function createLocationRoutes({db, notify, onEvent = () => {}, now = Date
         tag: 'haru-location',
       })).catch(() => {});
     }
-    try { await onEvent(account, event); } catch (error) { log.error(`위치 사건 처리 실패: ${error.message}`); }
+    if (transition) {
+      Promise.resolve().then(() => onEvent({account, event, prefs, recent: store.recent(account.id), receivedAt: received}))
+        .catch(error => log.error(`위치 사건 처리 실패: ${error.message}`));
+    }
     return [];
   }
 
