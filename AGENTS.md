@@ -79,8 +79,9 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   sync.js               계정별 서버 저장: syncedStorage(기기에 쓰고 서버로 보냄), 화면 열 때 서버 값 받기, 로그아웃 때 기기 값 지우기
   index.html            홈 화면 HTML (주소 / 라서 여기 있음)
   manifest.webmanifest  PWA 앱 정보 (홈 화면에 추가 → 전체 화면 앱처럼 열림)
-  icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512)
-  fonts/                로고 글꼴 (OFL 라이선스 파일 포함)
+  icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512) + 원본 그림 haru-icon.svg(이 그림을 브라우저로 그려 PNG를 만듦).
+                        하루 음성 앱은 마이크 배지를 넣은 voice-*.png(원본 haru-voice-icon.svg)
+  fonts/                예전 붓글씨 로고 글꼴 (지금은 안 씀, OFL 라이선스 파일 포함)
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
@@ -129,6 +130,12 @@ scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 �
                         (Windows PowerShell 5.1이 한글을 읽도록 UTF-8 BOM 유지)
 docs/개발기록.md         작업 기록 (작업 후 갱신)
 ```
+
+## 하루 그림(브랜드) 규칙
+- 사용자가 만든 기준 그림: `docs/images/haru-brand.webp`(앱 아이콘·로고: 주황→파랑 바탕, 흰 시계 말풍선 + 웃는 얼굴 + 반짝이, '하루')와
+  `docs/images/haru-character.webp`(하루 캐릭터: 흰 로봇, 파란 눈, 머리 위 별, 남색 조끼·주황 테두리, 태블릿). **하루 관련 그림을 새로 쓰거나 만들 때는 이 둘을 따릅니다.**
+- 시계 말풍선 그림은 한 벌: 앱 아이콘(public/icons/haru-icon.svg → PNG), 하단 '하루' 탭(shell.js ICONS.haru), 오른쪽 위 로고(.brand-mark, 그림 + '하루'), 로그인·환영 화면 큰 로고(.login-logo).
+  색은 디자인 값 `--brand-1`(주황)·`--brand-2`(파랑)·`--brand-text`.
 
 ## 화면 스타일 규칙
 3층으로 나눕니다. 앱 전체를 바꿀 때는 ①·②만, 한 화면만 바꿀 때는 ③만 고칩니다.

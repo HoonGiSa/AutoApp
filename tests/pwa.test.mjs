@@ -32,9 +32,9 @@ test('manifest describes the installable app and its icons match their sizes', a
 test('every screen links the manifest and home-screen icon', async () => {
   for (const file of await screens()) {
     const html = await readFile(new URL(file, PUBLIC), 'utf8');
-    // 하루 음성(/voice/)은 따로 설치하는 앱이라 자기 manifest·이름
+    // 하루 음성(/voice/)은 따로 설치하는 앱이라 자기 manifest·이름·아이콘(마이크 배지)
     const voiceApp = file === 'voice/index.html';
-    for (const tag of [`rel="manifest" href="${voiceApp ? '/voice/manifest.webmanifest' : '/manifest.webmanifest'}"`, 'rel="apple-touch-icon" href="/icons/apple-touch-icon.png"',
+    for (const tag of [`rel="manifest" href="${voiceApp ? '/voice/manifest.webmanifest' : '/manifest.webmanifest'}"`, `rel="apple-touch-icon" href="/icons/${voiceApp ? 'voice-' : ''}apple-touch-icon.png"`,
       `name="apple-mobile-web-app-title" content="${voiceApp ? '하루 음성' : '하루'}"`, 'viewport-fit=cover']) {
       assert.ok(html.includes(tag), `${file}: ${tag}`);
     }
@@ -43,6 +43,11 @@ test('every screen links the manifest and home-screen icon', async () => {
 
 test('the voice app installs separately: its own id, name and scope, opening straight into a voice chat', async () => {
   const manifest = JSON.parse(await readFile(new URL('voice/manifest.webmanifest', PUBLIC), 'utf8'));
+  for (const icon of manifest.icons) {
+    assert.ok(icon.src.startsWith('/icons/voice-'), '하루 앱과 구분되는 아이콘');
+    assert.equal(await pngSize(icon.src), icon.sizes, icon.src);
+  }
+  assert.equal(await pngSize('/icons/voice-apple-touch-icon.png'), '180x180');
   const main = JSON.parse(await readFile(new URL('manifest.webmanifest', PUBLIC), 'utf8'));
   assert.notEqual(manifest.id, main.id);
   assert.notEqual(manifest.name, main.name, '말로 열 때 하루 앱과 구분되는 이름');

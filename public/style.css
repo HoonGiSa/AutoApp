@@ -18,6 +18,9 @@
   --text-2:       light-dark(#7a716a, #b8aea6);
   --text-3:       light-dark(#b2a9a1, #7f766f);
   --line:         light-dark(rgba(110, 85, 60, .14), rgba(255, 235, 215, .12));
+  --brand-1:      light-dark(#ff8548, #ff9a66);   /* 하루 로고·앱 아이콘 색: 주황 → 파랑 (docs/images/haru-brand.webp) */
+  --brand-2:      light-dark(#3b8af6, #6aa8ff);
+  --brand-text:   light-dark(#1f2a44, #f5efe9);
   --bar:          light-dark(rgba(253, 250, 246, .88), rgba(30, 26, 23, .9));
   --backdrop:     light-dark(rgba(45, 30, 20, .32), rgba(45, 30, 20, .32));
 
@@ -201,29 +204,24 @@ button:disabled { opacity: .4; cursor: default; }
 .status-line { margin: 8px 4px; font-size: 14px; color: var(--text-2); }
 .fineprint { margin: 28px 8px 0; font-size: 12px; color: var(--text-3); line-height: 1.6; }
 
-/* 앱 이름 붓글씨 로고: 모든 화면 오른쪽 위 같은 자리 (shell.js가 넣음, 글꼴은 public/fonts, OFL 라이선스) */
-@font-face {
-  font-family: 'Haru Brush';
-  src: url('/fonts/kaushan-script.woff2') format('woff2');
-  /* block: 글꼴을 받기 전엔 로고를 비워 둠 (swap이면 다른 글꼴로 먼저 그렸다가 바뀌며 로고가 움직여 보임) */
-  font-display: block;
-}
+/* 하루 로고: 시계 말풍선 그림 + '하루'. 모든 화면 오른쪽 위 같은 자리 (shell.js가 넣음), 로그인 화면은 크게(.login-logo) */
 .brand-mark {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 22px);
+  top: calc(env(safe-area-inset-top) + 20px);
   right: 20px;
-  padding: 0 4px 4px;
-  background: linear-gradient(100deg, var(--peach-ink), var(--rose-ink) 55%, var(--lavender-ink));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  color: var(--brand-text);
   text-decoration: none;
-  font-family: 'Haru Brush', cursive;
-  font-size: 30px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -.5px;
   line-height: 1;
-  transform: rotate(-4deg);
   user-select: none;
 }
+.brand-glyph { width: 28px; height: 28px; flex: 0 0 auto; }
 
 /* ── ② 공통 부품 ─────────────────────────── */
 .card {

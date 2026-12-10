@@ -3,17 +3,8 @@
 .login-page .brand-mark { display: none; } /* 가운데 큰 로고가 있으므로 오른쪽 위 작은 로고는 숨김 */
 
 .login-hero { text-align: center; margin-bottom: 28px; }
-.login-logo {
-  margin: 0 0 10px;
-  background: linear-gradient(100deg, var(--peach-ink), var(--rose-ink) 55%, var(--lavender-ink));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-family: 'Haru Brush', cursive;
-  font-size: 64px;
-  line-height: 1.1;
-  transform: rotate(-4deg);
-}
+.login-logo { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0 0 14px; color: var(--brand-text); font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+.login-logo .brand-glyph { width: 84px; height: 84px; }
 .login-hero h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.4px; }
 .login-sub { margin: 6px 0 0; color: var(--text-2); font-size: 15px; }
 

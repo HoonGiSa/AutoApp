@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8548"/><stop offset=".5" stop-color="#9c8fc0"/><stop offset="1" stop-color="#3b8af6"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<g transform="translate(256 256) scale(1) translate(-256 -256)">
+<g fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"><path d="M297.96 108.16A112 112 0 0 0 172.77 286.94L141.76 328.48L221.39 318.52A112 112 0 0 0 365.55 188.71"/><path stroke-width="13" d="M256 126.88L256 140.32M341.12 212L327.68 212M256 297.12L256 283.68M170.88 212L184.32 212"/><path stroke-width="17" d="M256 153.76V203.04L289.6 178.4"/><path stroke-width="17" d="M222.4 245.6Q256 281.44 289.6 245.6"/></g>
+<circle cx="256" cy="203.04" r="13" fill="#fff"/><path d="M352.32 88.8Q359.71 115.01 385.92 122.4Q359.71 129.79 352.32 156Q344.93 129.79 318.72 122.4Q344.93 115.01 352.32 88.8Z" fill="#fff"/>
+<text x="256" y="446" text-anchor="middle" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif" font-weight="700" font-size="92" fill="#fff">하루</text>
+</g></svg>

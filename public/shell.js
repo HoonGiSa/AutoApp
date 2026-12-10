@@ -13,6 +13,8 @@ export const ICONS = {
   swap: svg('<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>'),
   star: svg('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  // 하루 얼굴: 시계 말풍선 + 반짝이 (앱 아이콘 public/icons/haru-icon.svg와 같은 그림, 원본은 docs/images/haru-brand.webp)
+  haru: svg('<path d="M15.1 4.7A7.8 7.8 0 0 0 5.6 16.8L3.2 20L9.3 19.1A7.8 7.8 0 0 0 19.1 10.5"/><path stroke-width="1.5" d="M11.4 6.9V10.8L14.2 8.5"/><path stroke-width="1.1" d="M6.1 11.6L7 11.6M16.7 11.6L15.8 11.6M11.4 16.9L11.4 16M11.4 6.3L11.4 7.2"/><path stroke-width="1.3" d="M9.1 13.3Q11.4 15.5 13.7 13.3"/><path d="M19.6 1.7Q20.3 3.9 22.5 4.6Q20.3 5.3 19.6 7.5Q18.9 5.3 16.7 4.6Q18.9 3.9 19.6 1.7Z" fill="currentColor" stroke="none"/>'),
   chat: svg('<path d="M12 4c-4.7 0-8.5 3-8.5 6.8 0 2.4 1.5 4.5 3.8 5.7l-.8 3.2 3.7-2.2c.6.1 1.2.1 1.8.1 4.7 0 8.5-3 8.5-6.8S16.7 4 12 4z"/>'),
   admin: svg('<path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   grip: svg('<path d="M4 8h16M4 12h16M4 16h16"/>'),
@@ -146,7 +148,7 @@ function visibleTabs() {
   return [
     {href: '/', label: '홈', icon: ICONS.home, here: isHomePath},
     {href: '/apps/', label: '기능', icon: ICONS.module, here: null}, // 기능 안의 화면(대중교통·날씨 등)도 이 탭
-    ...(extraTabs.hunbis ? [{href: '/hunbis/', label: '하루', icon: ICONS.chat, here: path => path.startsWith('/hunbis')}] : []),
+    ...(extraTabs.hunbis ? [{href: '/hunbis/', label: '하루', icon: ICONS.haru, here: path => path.startsWith('/hunbis')}] : []),
     {href: '/settings/', label: '설정', icon: ICONS.settings, here: path => path.startsWith('/settings')},
     ...(extraTabs.admin ? [{href: '/admin/', label: '관리자', icon: ICONS.admin, here: path => path.startsWith('/admin')}] : []),
   ];
@@ -186,8 +188,7 @@ function renderBrand() {
   const brand = document.createElement('a');
   brand.className = 'brand-mark';
   brand.href = '/';
-  brand.lang = 'en';
-  brand.textContent = 'Haru';
+  brand.innerHTML = `<svg class="brand-glyph" viewBox="0 0 24 24" fill="none" stroke="url(#brand-grad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--brand-1)"/><stop offset="1" stop-color="var(--brand-2)"/></linearGradient></defs><path d="M15.1 4.7A7.8 7.8 0 0 0 5.6 16.8L3.2 20L9.3 19.1A7.8 7.8 0 0 0 19.1 10.5"/><path stroke-width="1.5" d="M11.4 6.9V10.8L14.2 8.5"/><path stroke-width="1.1" d="M6.1 11.6L7 11.6M16.7 11.6L15.8 11.6M11.4 16.9L11.4 16M11.4 6.3L11.4 7.2"/><path stroke-width="1.3" d="M9.1 13.3Q11.4 15.5 13.7 13.3"/><path d="M19.6 1.7Q20.3 3.9 22.5 4.6Q20.3 5.3 19.6 7.5Q18.9 5.3 16.7 4.6Q18.9 3.9 19.6 1.7Z" fill="url(#brand-grad)" stroke="none"/></svg><span>하루</span>`;
   brand.setAttribute('aria-label', '하루 홈');
   page.prepend(brand);
 }
