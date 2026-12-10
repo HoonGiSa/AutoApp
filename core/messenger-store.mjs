@@ -38,7 +38,8 @@ export function createMessengerStore(db) {
     createConversation({userId, title = '새 대화', source = 'app', now = Date.now()}) {
       const id = newId();
       const session = `haru-c-${randomBytes(8).toString('hex')}`; // 오픈클로 대화 이름 (소문자만)
-      run('INSERT INTO chat_conversations (id, user_id, title, session, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, userId, title, session, source, now, now);
+      // title_by 'first': 첫 글 앞부분으로 지은 제목 → 첫 답 뒤에 하루가 알맞게 다시 지음 (core/hunbis/title.mjs)
+      run("INSERT INTO chat_conversations (id, user_id, title, session, source, created_at, updated_at, title_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'first')", id, userId, title, session, source, now, now);
       return toConversation({id, title, session, source, created_at: now, updated_at: now});
     },
 
@@ -60,7 +61,12 @@ export function createMessengerStore(db) {
     },
 
     renameConversation(userId, id, title) {
-      return run('UPDATE chat_conversations SET title = ? WHERE id = ? AND user_id = ?', title, id, userId).changes > 0;
+      return run("UPDATE chat_conversations SET title = ?, title_by = 'user' WHERE id = ? AND user_id = ?", title, id, userId).changes > 0;
+    },
+
+    // 하루가 지은 제목 넣기: 아직 첫 글 제목 그대로인 대화만 (사람이 이름을 바꿨거나 예전 대화면 안 바꿈)
+    setAutoTitle(userId, id, title) {
+      return run("UPDATE chat_conversations SET title = ?, title_by = 'ai' WHERE id = ? AND user_id = ? AND title_by = 'first'", title, id, userId).changes > 0;
     },
 
     // 대화와 그 글·첨부 정보를 지우고, 디스크에서 지울 첨부 id 목록을 돌려줍니다.

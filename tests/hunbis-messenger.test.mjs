@@ -491,3 +491,53 @@ test('siri wake reaches a resting assistant and warms app data', async () => {
   assert.deepEqual(warmed, [t.owner.id], '날씨 같은 기능 자료도 미리 받음');
   t.done();
 });
+
+test('a new conversation is retitled by the assistant after the first answer, in its own session', async () => {
+  const {cleanTitle, titlePrompt} = await import('../core/hunbis/title.mjs');
+  assert.equal(cleanTitle('"주말 부산 여행 계획".\n설명'), '주말 부산 여행 계획');
+  assert.equal(cleanTitle('제목: **장보기 목록**'), '장보기 목록');
+  assert.equal(cleanTitle(''), '');
+  assert.equal(cleanTitle('가'.repeat(60)).length, 40);
+  assert.match(titlePrompt('부산 가는 법', '기차가 좋아요'), /질문: 부산 가는 법\n답: 기차가 좋아요$/);
+
+  // autoTitle을 켠 메신저: 첫 요청은 답, 두 번째(제목 세션)는 제목
+  const db = openDb(':memory:');
+  const dir = mkdtempSync(join(tmpdir(), 'haru-uploads-'));
+  const calls = [];
+  const forgotten = [];
+  const answers = ['기차로 2시간 반이에요.', '"부산 가는 길"', '다음 답', '또 다른 답'];
+  const fetchImpl = async (url, options) => {
+    calls.push(JSON.parse(options.body));
+    const text = answers[calls.length - 1];
+    return sse([{type: 'response.output_text.delta', delta: text}, {type: 'response.completed', response: {output: []}}, '[DONE]']);
+  };
+  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push(session), autoTitle: true, log() {}});
+  const me = createAccountStore(db).createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
+  const first = await messenger.startChat({account: me, text: '부산은 어떻게 가는 게 좋아?', source: 'app'});
+  assert.equal(first.conversation.title, '부산은 어떻게 가는 게 좋아?', '처음엔 첫 글 앞부분');
+  assert.equal((await first.run()).ok, true);
+  await messenger.titlesDone();
+  assert.equal(messenger.store.getConversation(me.id, first.conversation.id).title, '부산 가는 길');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].user, /^haru-title-[0-9a-f]{12}$/, '대화와 다른 세션으로 물음');
+  assert.notEqual(calls[1].user, calls[0].user);
+  assert.match(calls[1].input[0].content[0].text, /질문: 부산은 어떻게 가는 게 좋아\?\n답: 기차로 2시간 반이에요\.$/);
+  assert.deepEqual(forgotten, [calls[1].user], '제목 세션은 바로 지움');
+  assert.equal(messenger.store.pendingReply(me.id, Date.now()), null, '제목을 짓는 동안에도 다음 글을 보낼 수 있음');
+
+  // 이어진 글에서는 다시 안 지음
+  const again = await messenger.startChat({account: me, conversation: messenger.store.getConversation(me.id, first.conversation.id), text: '버스는?', source: 'app'});
+  await again.run();
+  await messenger.titlesDone();
+  assert.equal(calls.length, 3);
+
+  // 사람이 먼저 이름을 바꿨으면 하루가 덮지 않음
+  const second = await messenger.startChat({account: me, text: '저녁 뭐 먹지', source: 'app'});
+  messenger.store.renameConversation(me.id, second.conversation.id, '내가 지은 이름');
+  answers[3] = '저녁 메뉴'; answers[4] = '하루가 지은 이름';
+  await second.run();
+  await messenger.titlesDone();
+  assert.equal(messenger.store.getConversation(me.id, second.conversation.id).title, '내가 지은 이름');
+  assert.equal(messenger.store.setAutoTitle(me.id, second.conversation.id, '또'), false);
+  rmSync(dir, {recursive: true, force: true});
+});

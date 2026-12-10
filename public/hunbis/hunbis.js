@@ -468,6 +468,7 @@ async function readReply(response, mine, {quiet = false} = {}) {
   const decoder = new TextDecoder();
   let buffer = '';
   let reply = null;
+  let fresh = false; // 이번에 새로 만들어진 대화인지 (제목이 곧 바뀜)
   const replace = message => {
     const index = state.messages.findIndex(m => m.id === message.id);
     if (index >= 0) state.messages[index] = message;
@@ -486,7 +487,7 @@ async function readReply(response, mine, {quiet = false} = {}) {
         if (event.type === 'start') {
           upsertConversation(event.conversation);
           if (mine !== view) continue;
-          if (!state.conversationId) { state.conversationId = event.conversation.id; remember(); } // 새 대화가 만들어짐
+          if (!state.conversationId) { state.conversationId = event.conversation.id; remember(); fresh = true; } // 새 대화가 만들어짐
           showTitle();
           reply = event.reply;
           state.messages.push(event.user, reply);
@@ -502,6 +503,8 @@ async function readReply(response, mine, {quiet = false} = {}) {
           outcome = event.type === 'done' ? {ok: true, text: event.reply.text, end: event.end === true} : {ok: false, text: '', error: event.error};
           if (event.type === 'error' && !quiet) toast(event.error);
           refreshConversations();
+          // 새 대화는 첫 답 뒤에 하루가 제목을 다시 지음(서버 title.mjs, 몇 초 걸림) → 조금 뒤에 목록을 다시 받아 제목을 바꿔 보여 줌
+          if (fresh && event.type === 'done') for (const wait of [6000, 15000]) setTimeout(refreshConversations, wait);
           if (mine !== view) continue;
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           render();

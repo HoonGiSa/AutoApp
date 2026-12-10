@@ -26,6 +26,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   account-store.mjs     계정·로그인 방법·초대·세션·기능 권한·사용 기록 SQL (이 표들의 SQL은 여기만)
   hunbis/mcp.mjs        하루(오픈클로)용 MCP 서버: 기기 토큰 인증, 모듈 도구 모으기, 권한 검사
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
+  hunbis/title.mjs      새 대화 제목 짓기: 첫 답이 끝난 뒤 뒤에서 하루에게 한 번 물어 제목을 바꿈 (묻는 글·답 다듬기)
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
   hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. **계정마다 고른 목소리**(인준·선희·현수, 마이크로소프트 한국어 음성, MP3):
@@ -228,6 +229,9 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   오픈클로가 빈 답이나 'No response from OpenClaw.'를 주면 실패로 처리(글은 저장 안 함). 게이트웨이 토큰은 `OPENCLAW_GATEWAY_TOKEN` 또는 ~/.openclaw/openclaw.json에서 읽고 화면·로그에 내지 않습니다. 답하는 중엔 새로 못 보냄(409), 10분 넘게 '답하는 중'이면 실패로 바뀜.
   대화는 여러 개(chat_conversations). 대화마다 오픈클로 세션이 따로(session `haru-c-<16자리>`, 004 이전의 대화 하나는 `haru-messenger` 그대로라 기억 이어짐).
   오픈클로 세션 키는 `agent:<비서>:openresponses-user:<session>`. 새 대화는 첫 글을 보낼 때 만들고 제목은 첫 글 앞부분(모델 호출 안 함).
+  **제목 다시 짓기**(title.mjs, 2026-12-10): 첫 답이 끝나면 기다리지 않고 뒤에서 하루에게 '질문+답 앞부분'으로 20자 안쪽 제목을 한 번 물어 바꿈(5초쯤).
+  대화와 다른 세션 `haru-title-<무작위>`로 묻고 끝나면 그 세션을 지움, '답하는 중'(409)에 안 걸림. chat_conversations.title_by가 `first`인 대화만 바꿈
+  (`user` = 사람이 바꿨거나 008 이전 대화, `ai` = 이미 지음). 실패하면 첫 글 제목 그대로, 다시 시도 안 함. 화면은 답이 끝나고 6초·15초 뒤 목록을 다시 받음. `HARU_AUTO_TITLE=0`이면 끔.
   대화 지우기: 글·첨부(파일까지)·대화 행을 지우고 `openclaw sessions delete`(뒤에서). 오픈클로는 `.jsonl.deleted.<시각>` 보관본을 남기고,
   보관본은 `session.maintenance.resetArchiveRetention: "1d"`(하루 동기화가 유지)로 하루 뒤 게이트웨이가 지움(1분마다 확인, 기본값은 디스크 한도까지 보관).
   드리밍(오픈클로가 밤마다 대화를 정리해 쌓는 장기 기억: 작업 폴더 memory/·DREAMS.md, 비서 DB 기억 색인)은 사용자 결정으로 그대로 둠 → 지운 대화에서 나온 기억 조각은 남을 수 있음

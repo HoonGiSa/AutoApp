@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -8,6 +9,7 @@ import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError, wakeHunbis} from './gateway.mjs';
 import {agentIdFor, slugFor} from './names.mjs';
+import {cleanTitle, titlePrompt, TITLE_SESSION_PREFIX} from './title.mjs';
 import {plainText, splitEndMark, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
 
 export {plainText};
@@ -26,6 +28,7 @@ export {plainText};
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 //   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
 //   POST /api/hunbis/wake                 미리 깨우기: 글을 쓰기 시작하거나 음성 대화를 열 때 (쉰 뒤 첫 답이 3초쯤 빨라짐, gateway.mjs wakeHunbis)
+// 새 대화의 제목: 처음엔 첫 글 앞부분, 첫 답이 끝나면 뒤에서 하루가 알맞게 다시 지음(title.mjs, autoTitle일 때). 화면은 목록을 다시 받을 때 바뀐 제목을 봄.
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -74,7 +77,7 @@ const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u
 // forgetSession(agentId, session): 지운 대화의 오픈클로 쪽 기억 지우기 (core/hunbis/forget-session.mjs, 서버가 넣어 줌)
 // notify(userId, {title, body, url, tag}): 휴대폰 알림 보내기 (core/push.mjs의 notifyUser, 서버가 넣어 줌)
 // prefetch: 미리 챙기기 (core/hunbis/prefetch.mjs의 createPrefetcher 결과, 서버가 넣어 줌). gather(account, text) → 질문 앞에 붙일 하루 앱 자료
-export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, notify = null, prefetch = null}) {
+export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, notify = null, prefetch = null, autoTitle = false, log = console.log}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
   const settings = gatewaySettings(env);
@@ -139,6 +142,24 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return true;
   }
 
+  // 새 대화의 첫 답이 끝난 뒤: 하루에게 제목을 물어 바꿈. 기다리지 않고 뒤에서 돌고, 실패하면 첫 글 제목 그대로.
+  // 대화와 다른 세션으로 물어 '답하는 중'(409)에 걸리지 않고, 끝나면 그 세션을 지움
+  const titling = new Set(); // 테스트가 끝나기를 기다릴 수 있게
+  function retitle(account, conversation, question, answer) {
+    const agentId = agentIdFor(account.id);
+    const session = `${TITLE_SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
+    const started = now();
+    const work = askHunbis({settings, agentId, session, content: [{type: 'input_text', text: titlePrompt(question, answer)}], fetchImpl})
+      .then(raw => {
+        const title = cleanTitle(raw);
+        const changed = Boolean(title) && store.setAutoTitle(account.id, conversation.id, title);
+        log(`대화 제목: ${changed ? '바꿈' : '그대로'} ${now() - started}ms`); // 제목·내용은 안 남김
+      })
+      .catch(() => log('대화 제목: 못 지음(첫 글 제목 그대로)'))
+      .finally(() => { titling.delete(work); forgetSession(agentId, session); });
+    titling.add(work);
+  }
+
   // 보내기 전 검사 → {text, files} (send와 시리가 같이 씀)
   function checkSend(account, body) {
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -180,6 +201,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         // 음성 대화: 하루가 '대화를 마치려는 말'이라고 판단해 [대화 끝]을 붙였으면 떼고 end로 알림
         const {text: saved, end} = hint ? splitEndMark(answer) : {text: answer, end: false};
         store.finishMessage(reply.id, {text: saved, status: 'done'});
+        if (autoTitle && !existing) retitle(account, conversation, text, saved);
         return {ok: true, end, reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
         store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
@@ -321,5 +343,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, titlesDone: () => Promise.all([...titling])};
 }

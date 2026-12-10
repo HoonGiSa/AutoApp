@@ -62,7 +62,7 @@ export function createServerApp(db, env = process.env) {
   const forget = createSessionForget({env});
   // 미리 챙기기: 질문에 맞는 하루 기능 자료(날씨·교통…)를 먼저 받아 질문과 함께 보냄 (도구의 prefetch, core/hunbis/prefetch.mjs)
   const prefetch = createPrefetcher({db, modules});
-  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
+  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
