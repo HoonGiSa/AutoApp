@@ -22,6 +22,7 @@ function readJson(key, fallback) {
 }
 
 let freshToken = '';
+let hasTokens = false; // 이 계정에 위치 토큰이 하나라도 있는지 (없으면 처음 설정 → 구역만 넣기를 막음)
 const places = placesFromTrips(readJson(TRIPS_KEY, []));
 const picked = new Set(places.map(place => place.name));
 
@@ -35,6 +36,8 @@ function emptyRow(title, note) {
 
 async function renderTokens() {
   const {tokens} = await getJson('/api/location/tokens');
+  hasTokens = tokens.length > 0;
+  updateLink();
   if (!tokens.length) return $('tokens').replaceChildren(emptyRow('아직 토큰이 없어요', '아래 ‘새 토큰 만들기’로 시작하세요'));
   $('tokens').replaceChildren(...tokens.map(token => {
     const row = el('div', 'row');
@@ -91,14 +94,17 @@ function rememberSent() {
 
 function updateLink() {
   // 토큰을 방금 만들었으면 전체 설정, 아니면 구역만(이미 설정한 폰에 길이 바뀌었을 때)
-  const ready = Boolean(freshToken) || picked.size > 0 || removedNow().length > 0;
+  const regionsOnly = !freshToken && hasTokens;
+  const ready = Boolean(freshToken) || (regionsOnly && (picked.size > 0 || removedNow().length > 0));
   $('open-app').toggleAttribute('aria-disabled', !ready);
   $('open-app').href = ready ? configLink(currentConfig()) : '#';
-  $('open-app').textContent = freshToken ? 'OwnTracks에 설정 넣기' : 'OwnTracks에 구역만 다시 넣기';
+  $('open-app').textContent = regionsOnly ? 'OwnTracks에 구역만 다시 넣기' : 'OwnTracks에 설정 넣기';
   $('copy-link').disabled = !ready;
   $('setup-note').textContent = freshToken
     ? '방금 만든 토큰과 고른 구역이 들어간 설정이에요. 이 폰에 OwnTracks가 깔려 있으면 아래 버튼으로 바로 넣을 수 있어요.'
-    : '처음 설정하는 폰이면 먼저 위에서 새 토큰을 만들어 주세요. 이미 설정한 폰은 토큰 없이 구역만 다시 넣을 수 있어요(길이 바뀌었을 때).';
+    : regionsOnly
+      ? '이미 설정한 폰은 토큰 없이 구역만 다시 넣을 수 있어요(길이 바뀌었을 때). 새 폰을 처음 설정하려면 먼저 위에서 새 토큰을 만들어 주세요.'
+      : '먼저 위 ‘1. 위치 토큰’에서 새 토큰 만들기를 눌러 주세요. 그러면 아래 버튼이 켜져요.';
 }
 
 async function renderEvents() {
@@ -129,12 +135,12 @@ if (typeof document !== 'undefined') {
   };
 
   $('open-app').onclick = event => {
-    if (!freshToken && !picked.size && !removedNow().length) { event.preventDefault(); toast('먼저 새 토큰을 만들어 주세요.'); return; }
+    if ($('open-app').hasAttribute('aria-disabled')) { event.preventDefault(); toast('먼저 위에서 새 토큰을 만들어 주세요.'); return; }
     rememberSent();
   };
 
   $('copy-link').onclick = async () => {
-    if (!freshToken && !picked.size && !removedNow().length) return;
+    if ($('copy-link').disabled) return;
     try {
       await navigator.clipboard.writeText(configLink(currentConfig()));
       rememberSent();
