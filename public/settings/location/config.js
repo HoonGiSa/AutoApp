@@ -77,7 +77,7 @@ export function toBase64(text) {
 // base64의 + / = 는 주소에서 뜻이 달라질 수 있어(안드로이드는 +를 빈칸으로 읽음) 퍼센트로 바꿔 넣음
 export const configLink = config => `owntracks:///config?inline=${encodeURIComponent(toBase64(JSON.stringify(config)))}`;
 
-const KIND_TEXT = {enter: '도착', leave: '출발', move: '이동', ping: '확인 신호', region: '구역 안', manual: '직접 보냄'};
+const KIND_TEXT = {enter: '도착', leave: '출발', move: '위치 보냄', ping: '확인 신호', region: '구역 안', manual: '직접 보냄'};
 const pad = n => String(n).padStart(2, '0');
 
 // 사건 한 줄: {title, detail}. 시각은 폰이 잰 때, 서버에 늦게 닿았으면 얼마나 늦었는지도
