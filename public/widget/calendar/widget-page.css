@@ -14,7 +14,8 @@
 .wdays span:first-child { color: var(--sun); }
 .wdays span:last-child { color: var(--sat); }
 /* 한 주: 1행 날짜 숫자, 그 아래 일정 줄(여러 날 일정은 칸을 넘어 이어짐). 줄 높이는 widget-page.js의 NUM·LINE과 같게 */
-.wweek { flex: 1 1 0; min-height: 0; overflow: hidden; grid-template-rows: 17px; grid-auto-rows: 13px; align-content: start; border-top: .5px solid var(--line); }
+.wweek { flex: 1 1 0; min-height: 0; overflow: hidden; grid-template-rows: 17px; grid-auto-rows: 13px; align-content: start; border-top: .5px solid var(--text-3); }
+.wmonth .wweek:last-child { border-bottom: .5px solid var(--text-3); }
 .wweek b { grid-row: 1; display: grid; place-items: center; min-width: 0; }
 .wweek b span { display: grid; place-items: center; min-width: 18px; height: 16px; border-radius: 8px; font-size: 11px; }
 .wweek b.sun span { color: var(--sun); }

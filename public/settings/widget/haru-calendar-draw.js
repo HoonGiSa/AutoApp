@@ -130,6 +130,31 @@ function weekRows(week, bars, fit) {
   return {lanes: lanes.slice(0, keep), more: keep < fit && hidden.some(count => count > 0) ? hidden : null};
 }
 
+// 달력 경계선(회색): 주 사이 가로줄을 그림 한 장으로 그려 달력 뒤에 깝니다. 세로줄은 두지 않음(사용자 결정 2026-12-10)
+// 밝은 바탕·검은 바탕 둘 다에서 보이도록 반투명 회색 하나를 씀. 그리기 기능이 없는 곳에서는 선 없이 그림
+function gridLines(width, height, {cell, head, row, weeks}) {
+  if (typeof DrawContext === 'undefined') return null;
+  try {
+    const ctx = new DrawContext();
+    ctx.size = new Size(width, height);
+    ctx.opaque = false;
+    ctx.respectScreenScale = true;
+    ctx.setStrokeColor(new Color('#8f8a86', 0.45));
+    ctx.setLineWidth(0.5);
+    const line = (x1, y1, x2, y2) => {
+      const path = new Path();
+      path.move(new Point(x1, y1));
+      path.addLine(new Point(x2, y2));
+      ctx.addPath(path);
+      ctx.strokePath();
+    };
+    for (let w = 0; w <= weeks; w++) line(0, Math.min(head + row * w, height - 0.5), width, Math.min(head + row * w, height - 0.5));
+    return ctx.getImage();
+  } catch (error) {
+    return null;
+  }
+}
+
 // 큰 위젯의 달력: 칸 안에 날짜와 일정 제목 (하루 캘린더의 펼친 달력처럼). 종일·여러 날은 색 막대(여러 날은 칸을 넘어 한 줄로 이어짐), 시간 일정은 왼쪽 색 줄 + 글자
 // width·height: 달력이 쓸 수 있는 크기. 칸 높이에 맞는 만큼만 제목을 넣고 넘치면 +n
 function drawBigMonth(parent, data, {width, height}) {
@@ -141,6 +166,9 @@ function drawBigMonth(parent, data, {width, height}) {
   const fit = Math.max(1, Math.floor((row - NUM - 2) / LINE));
   const box = parent.addStack();
   box.layoutVertically();
+  box.size = new Size(cell * 7, HEAD + row * data.weeks.length);
+  const lines = gridLines(cell * 7, HEAD + row * data.weeks.length, {cell, head: HEAD, row, weeks: data.weeks.length});
+  if (lines) box.backgroundImage = lines;
   const head = box.addStack();
   data.weekdays.forEach((name, i) => {
     const slot = head.addStack();

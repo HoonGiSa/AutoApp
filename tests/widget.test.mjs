@@ -146,17 +146,22 @@ test('the widget drawing code runs for every size against a fake Scriptable', as
     return node;
   };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  const names = ['HARU_URL', 'TOKEN', 'FileManager', 'Request', 'Color', 'Font', 'Size', 'ListWidget', 'Device', 'Script', 'config'];
+  const names = ['HARU_URL', 'TOKEN', 'FileManager', 'Request', 'Color', 'Font', 'Size', 'ListWidget', 'Device', 'Script', 'config', 'DrawContext', 'Path', 'Point'];
   for (const family of ['small', 'medium', 'large', 'extraLarge']) {
     for (const answer of [data, {error: '위젯 토큰이 맞지 않아요.'}]) {
       texts.length = 0;
       let set = null;
+      let strokes = 0;
       const fake = {
         FileManager: {local: () => ({joinPath: (a, b) => `${a}/${b}`, cacheDirectory: () => '/cache', writeString() {}, fileExists: () => false, readString: () => ''})},
         Request: class { async loadJSON() { return answer; } },
         Color: class { static dynamic(a, b) { return [a, b]; } },
         Font: {systemFont: n => n, boldSystemFont: n => n},
         Size: class { constructor(w, h) { assert.ok(w > 0 && h > 0, `크기 ${w}×${h}`); } },
+        // 경계선 그리기: 선 수를 셈 (주 사이 가로줄)
+        DrawContext: class { setStrokeColor() {} setLineWidth() {} addPath() {} strokePath() { strokes += 1; } getImage() { return {image: true}; } },
+        Path: class { move() {} addLine() {} },
+        Point: class { constructor(x, y) { assert.ok(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0, `점 ${x},${y}`); } },
         ListWidget: function ListWidget() { return stack(); },
         Device: {screenSize: () => ({width: 393, height: 852}), isPad: () => false},
         Script: {setWidget(widget) { set = widget; }, complete() {}},
@@ -164,6 +169,8 @@ test('the widget drawing code runs for every size against a fake Scriptable', as
       };
       await new AsyncFunction(...names, draw)('https://haru.test', 'haru_x', ...names.slice(2).map(name => fake[name]));
       assert.ok(set, `${family} 위젯을 넘김`);
+      if (!answer.error && (family === 'large' || family === 'extraLarge')) assert.equal(strokes, data.weeks.length + 1, '큰 달력에 주 사이 가로줄');
+      else assert.equal(strokes, 0);
       if (answer.error) assert.ok(texts.includes(answer.error));
       else if (family === 'large' || family === 'extraLarge') {
         if (family === 'extraLarge') assert.ok(texts.includes('오늘') || texts.includes('내일'), '달력 아래 오늘·다가오는 일정');
