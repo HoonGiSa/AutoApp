@@ -3,7 +3,7 @@ import {shortLine} from '../../public/transit/line-colors.js';
 
 // 출퇴근 길 안내 알림: 위치 사건(core/location.mjs)을 보고 코드가 직접 만들어 보냅니다(AI를 거치지 않음 → 빠르고 ChatGPT 사용량 없음).
 //   ① 출발: 저장한 길의 출발지 구역에서 leave → "○○번 약 3분 후" (첫 승차 지점 실시간 도착) + 경로 요약
-//   ② 환승: 환승 한두 정거장 전 정류장 구역에 enter(한 정거장만 타는 구간은 탄 곳) → 다음에 탈 것의 실시간 도착. 이 구역은 설정 › 위치 화면이 지금 안내하는 경로로 만들어
+//   ② 환승: 갈아타려고 내리는 정류장·역 구역에 enter(도착) → 다음에 탈 것의 실시간 도착. 이 구역은
 //      폰 앱에 넣고(public/settings/location/config.js transferPlaces), 계정에 기억한 sent 항목의 transfer {trip, ride, at}로 알아봄.
 // 어떤 경로: 그 길에 즐겨찾기한 경로가 있으면 그것, 없으면 가장 좋은 경로(소요 시간 → 환승 → 도보). 대중교통 화면 맨 위·하루 비서의 답과 같음.
 // 상태를 따로 두지 않고 최근 위치 사건 기록만 봄(서버를 다시 켜도 그대로):
@@ -104,7 +104,7 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
     if (!next || next.start !== mark.at) return null;
     const arrivals = arrivalLine(found.groups.find(group => group.start === next.start));
     return {
-      title: `곧 환승 · ${next.start}`,
+      title: `환승 · ${next.start}`,
       body: [arrivals || '도착 정보를 못 받았어요', `${lineName(next)} → ${next.end}`].join('\n'),
       url: '/transit/',
       tag: `haru-commute-${trip.id}-${mark.ride}-${stamp()}`,

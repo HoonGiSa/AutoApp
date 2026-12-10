@@ -346,6 +346,22 @@ document.addEventListener('touchend', event => {
 }, {passive: true});
 document.addEventListener('touchcancel', () => { swipe = null; }, {passive: true});
 
+// 화면 안에서 좌우로 넘기기(캘린더 달 넘기기 등): update()가 바꾼 내용을 옆으로 넘어가게 그림. 페이지 이동과 같은 모션(style.css '화면 넘김').
+// direction 'forward'(다음: 새 내용이 오른쪽에서)·'back'. 넘어갈 곳에 class="slide-area". 지원하지 않는 브라우저·방향이 없으면 그냥 바꿈.
+export function slideSwap(direction, update) {
+  const root = document.documentElement;
+  if (!direction || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(update());
+  root.dataset.slide = direction;
+  const transition = document.startViewTransition(() => update());
+  const done = () => { delete root.dataset.slide; };
+  transition.finished.then(done, done);
+  return transition.updateCallbackDone;
+}
+
+// 화면 안에서 위아래로 줄이기·펼치기(캘린더 달력 손잡이): update()가 바꾼 크기·자리를 화면 넘김과 같은 속도로 부드럽게 옮김.
+// 크기가 바뀌는 곳에 class="slide-area", 그 아래에서 따라 움직일 곳에 class="slide-follow".
+export const morphSwap = update => slideSwap('morph', update);
+
 // 끝 탭에서 더 밀었을 때 화면이 살짝 밀렸다 돌아오는 표시
 function bounce(direction) {
   const page = document.querySelector('main.page');

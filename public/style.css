@@ -425,8 +425,50 @@ button.row-plain:active { background: var(--fill); }
   border-left: 2.5px solid currentColor;
   transform: rotate(45deg);
 }
-/* 목록에서 들어오면 오른쪽에서 살짝 밀려 들어옵니다 */
-.page.pushed { animation: page-in .2s ease-out; }
+/* ── 화면 넘김 ─────────────────────────
+   화면(페이지)을 옮길 때와 화면 안에서 좌우로 넘길 때(캘린더 달) 내용이 옆으로 넘어갑니다. 브라우저의 화면 전환(View Transitions)을 쓰고,
+   방향은 theme.js가 <html data-nav>(페이지 이동)·shell.js slideSwap이 <html data-slide>(화면 안)로 알려 줍니다. 지원하지 않는 브라우저는 그냥 바뀝니다.
+   내용(.page)만 넘어가고 하단 탭·로고·맨 위 띠는 제자리. 속도는 --nav-time 하나로 맞춥니다. */
+@view-transition { navigation: auto; }
+:root { --nav-time: .28s; --nav-ease: cubic-bezier(.3, .7, .2, 1); }
+/* 이름은 페이지가 넘어가는 동안에만 붙임(data-moving, theme.js). 늘 붙여 두면 그 요소가 따로 그려지는 층이 돼서
+   하루 대화창처럼 키보드에 맞춰 움직이는 화면이 입력칸을 누를 때 출렁임(2026-12-11 사용자 지적) */
+html[data-moving] .page { view-transition-name: page; }
+html[data-moving] .tabbar { view-transition-name: tabbar; }
+html[data-moving] .brand-mark { view-transition-name: brand; }
+html[data-moving] .top-edge { view-transition-name: top-edge; }
+html[data-slide] .slide-area { view-transition-name: slide-area; }
+html[data-slide='morph'] .slide-follow { view-transition-name: slide-follow; }
+/* 바탕은 움직이지 않고 바로 새 화면 것으로 */
+::view-transition-old(root) { animation: none; opacity: 0; }
+::view-transition-new(root) { animation: none; }
+/* 하단 탭·로고·맨 위 띠는 shell.js가 조금 뒤에 그리므로, 그때까지 앞 화면 것을 그대로 보여 줌(흐려졌다 다시 나타나지 않게) */
+::view-transition-old(tabbar), ::view-transition-new(tabbar), ::view-transition-old(brand), ::view-transition-new(brand),
+::view-transition-old(top-edge), ::view-transition-new(top-edge) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(page), ::view-transition-new(page),
+::view-transition-old(slide-area), ::view-transition-new(slide-area) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(page), ::view-transition-old(slide-area) { opacity: 0; }
+html[data-nav='forward']::view-transition-old(page), html[data-slide='forward']::view-transition-old(slide-area) { opacity: 1; animation: nav-out-left var(--nav-time) var(--nav-ease) both; }
+html[data-nav='forward']::view-transition-new(page), html[data-slide='forward']::view-transition-new(slide-area) { animation: nav-in-right var(--nav-time) var(--nav-ease) both; }
+html[data-nav='back']::view-transition-old(page), html[data-slide='back']::view-transition-old(slide-area) { opacity: 1; animation: nav-out-right var(--nav-time) var(--nav-ease) both; }
+html[data-nav='back']::view-transition-new(page), html[data-slide='back']::view-transition-new(slide-area) { animation: nav-in-left var(--nav-time) var(--nav-ease) both; }
+/* 위아래로 줄이기·펼치기(캘린더 달력 손잡이): 카드가 같은 속도로 줄거나 늘고, 아래 내용(.slide-follow)이 따라 올라가거나 내려감.
+   안의 그림은 찌그러뜨리지 않고 위에 맞춰 아래쪽이 가려지게. */
+html[data-slide='morph']::view-transition-group(*) { animation-duration: var(--nav-time); animation-timing-function: var(--nav-ease); }
+html[data-slide='morph']::view-transition-group(slide-area) { overflow: clip; }
+html[data-slide='morph']::view-transition-old(slide-area), html[data-slide='morph']::view-transition-new(slide-area) { height: auto; }
+html[data-slide='morph']::view-transition-old(slide-area) { opacity: 1; animation: nav-fade-out var(--nav-time) var(--nav-ease) both; }
+html[data-slide='morph']::view-transition-new(slide-area) { animation: nav-fade-in var(--nav-time) var(--nav-ease) both; }
+@keyframes nav-fade-out { to { opacity: 0; } }
+@keyframes nav-fade-in { from { opacity: 0; } }
+@keyframes nav-out-left { to { transform: translateX(-100%); } }
+@keyframes nav-in-right { from { transform: translateX(100%); } }
+@keyframes nav-out-right { to { transform: translateX(100%); } }
+@keyframes nav-in-left { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
+/* 화면 넘김을 지원하지 않는 브라우저: 목록에서 들어오면 오른쪽에서 살짝 밀려 들어옵니다 */
+html:not([data-vt]) .page.pushed { animation: page-in .2s ease-out; }
 @keyframes page-in { from { transform: translateX(24px); opacity: .5; } }
 
 /* 켜기/끄기 스위치 */

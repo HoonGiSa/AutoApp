@@ -4,7 +4,7 @@ import {arrivalLine, inGuideTime, createCommute, routeSummary} from './commute.m
 import {routeKey} from '../../public/transit/route-pins.js';
 import {sentOf, transferPlaces} from '../../public/settings/location/config.js';
 
-// 출퇴근 길 안내 알림: 출발 때 첫 승차 지점 도착 정보 + 경로 요약, 환승 두 정거장 전에 다음 도착 정보
+// 출퇴근 길 안내 알림: 출발 때 첫 승차 지점 도착 정보 + 경로 요약, 환승하려고 내리는 곳에 도착하면 다음 도착 정보
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 10, 9, 0);
@@ -65,8 +65,8 @@ test('no guide when it is off, late, repeated, or the place starts no trip', asy
 
 test('two stops before a transfer the next ride is announced, only on that journey', async () => {
   const places = transferPlaces(trip, usual);
-  assert.deepEqual(places.map(p => [p.name, p.stop, p.rad, p.transfer]), [['퇴근 환승1', '다', 250, {trip: 't1', ride: 1, at: '시청'}]], '버스 6정류장 중 끝에서 세 번째 = 두 정거장 전');
-  assert.equal(places[0].lat, 37.03);
+  assert.deepEqual(places.map(p => [p.name, p.stop, p.rad, p.transfer]), [['퇴근 환승1', '시청역', 250, {trip: 't1', ride: 1, at: '시청'}]], '갈아타려고 내리는 정류장(버스의 마지막 정류장)');
+  assert.equal(places[0].lat, 37.05);
   const sent = sentOf(places);
   assert.deepEqual(sent[0].transfer, places[0].transfer);
   assert.equal(JSON.stringify(sent).includes('37.03'), false, '기억하는 것에 좌표는 없음');
@@ -75,7 +75,7 @@ test('two stops before a transfer the next ride is announced, only on that journ
   const enter = {kind: 'enter', place: '퇴근 환승1', at: T0 + 10 * MIN};
   const ask = extra => commute.notices({event: enter, trips: [trip], prefs: {guide: true, sent}, recent: [enter, leave()], receivedAt: enter.at + 30_000, ...extra});
   const [notice] = await ask();
-  assert.equal(notice.title, '곧 환승 · 시청');
+  assert.equal(notice.title, '환승 · 시청');
   assert.equal(notice.body, '2호선: 전역 출발\n지하철 2호선 → 집앞역');
 
   assert.deepEqual(await ask({recent: [enter]}), [], '회사에서 출발한 기록이 없으면(반대 방향·다른 날) 안내 없음');
@@ -91,7 +91,9 @@ test('a ride of one stop gets its region where it is boarded; routes without a t
   assert.deepEqual(transferPlaces(trip, fast), [], '갈아타지 않는 경로');
   const short = {...usual, segments: [{...bus, stations: stations(['회사앞', '시청역'])}, subway, {...bus, start: '집앞역', stations: stations(['집앞역', '마', '집앞'])}]};
   const places = transferPlaces(trip, short);
-  assert.deepEqual(places.map(p => [p.name, p.stop, p.transfer.ride]), [['퇴근 환승1', '회사앞', 1], ['퇴근 환승2', '시청', 2]], '한 정거장만 타는 구간은 탄 곳(한 정거장 전), 첫 구간도 만듦');
+  assert.deepEqual(places.map(p => [p.name, p.stop, p.transfer.ride]), [['퇴근 환승1', '시청역', 1], ['퇴근 환승2', '집앞역', 2]], '구간마다 내리는 곳');
+  const blank = {...usual, segments: [{...bus, stations: [{stationName: '회사앞', x: '', y: ''}]}, subway]};
+  assert.deepEqual(transferPlaces(trip, blank).map(p => p.stop), ['시청'], '내리는 곳 좌표가 없으면 다음에 타는 곳');
   assert.deepEqual(transferPlaces(trip, undefined), []);
 });
 

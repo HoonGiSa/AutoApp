@@ -1,7 +1,7 @@
 // 캘린더 화면: 월 보기(겹쳐 보기·여러 날 막대·음력·공휴일) + 고른 날 일정, 목록 보기(다가오는 일정·찾기), 왼쪽 캘린더 목록.
 // 일정 넣기·고치기와 캘린더 설정 시트는 sheets.js. 서버 API: /api/calendar/... (modules/calendar)
 import {getJson, postJson} from '/api.js';
-import {sidePanel, toast} from '/shell.js';
+import {morphSwap, sidePanel, slideSwap, toast} from '/shell.js';
 import {addMonths, dateOfDay, dayDots, dayLabel, dayOf, dayOfDate, monthGrid, spanDays, timeLines, todayNum, ymOf} from '/calendar/dates.js';
 import {createSheets} from '/calendar/sheets.js';
 
@@ -175,7 +175,7 @@ function applyCompact() {
 function setCompact(compact) {
   if (state.compact === compact) return;
   state.compact = compact;
-  applyCompact();
+  morphSwap(applyCompact); // 위아래로 줄고 늘어나는 것도 화면 넘김과 같은 모션
 }
 
 // 고른 날 일정 (달력 아래)
@@ -418,10 +418,12 @@ $('new-calendar').addEventListener('click', () => sheets.openNewCalendar());
 
 // ── 움직이기 ──
 function goMonth(month, selected) {
+  // 다음 달이면 오른쪽에서, 이전 달이면 왼쪽에서 넘어옴 (하루 화면 넘김과 같은 모션)
+  const moved = (month.y - state.month.y) * 12 + (month.m - state.month.m);
   state.month = month;
   const grid = monthGrid(month.y, month.m);
   state.selected = selected ?? (todayNum() >= grid.first && todayNum() <= grid.last ? todayNum() : grid.first);
-  render();
+  slideSwap(state.view === 'month' && moved ? (moved > 0 ? 'forward' : 'back') : '', render);
 }
 
 $('go-today').addEventListener('click', () => {

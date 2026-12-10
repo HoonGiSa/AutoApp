@@ -80,7 +80,7 @@ async function loadTransfers() {
 
 function renderPlaces() {
   if (!places.length) return $('places').replaceChildren(emptyRow('저장한 길이 없어요', '대중교통에서 집 → 회사 길을 저장하면 그 장소가 여기에 나와요'));
-  const extra = guideOn() ? transfers.map(place => emptyRow(place.name, `${place.stop} 근처 · 환승 한두 정거장 전에 다음 도착 정보를 알려요`)) : [];
+  const extra = guideOn() ? transfers.map(place => emptyRow(place.name, `${place.stop} · 여기 도착하면 다음에 탈 것의 도착 정보를 알려요`)) : [];
   $('places').replaceChildren(...places.map(place => {
     const row = el('label', 'row');
     const text = el('span', 'row-text');

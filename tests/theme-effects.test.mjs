@@ -67,3 +67,39 @@ test('effects need mood and the effects switch', () => {
   const noMood = decide({...ON, mood: false, tone: 'evening'}, rain, at('2026-04-05T14:00'));
   assert.deepEqual({...noMood}, {time: 'evening', weather: null, fx: null, season: null, windy: null});
 });
+
+// 화면 넘김 방향: 새 화면이 오른쪽에서(forward)·왼쪽에서(back) 들어옴 (theme.js navDirection, style.css '화면 넘김')
+test('page slide direction follows tab order and depth', () => {
+  const {navDirection} = loadTheme();
+  assert.equal(navDirection('/', '/apps/'), 'forward', '오른쪽 탭으로');
+  assert.equal(navDirection('/settings/', '/hunbis/'), 'back', '왼쪽 탭으로');
+  assert.equal(navDirection('/admin/', '/'), 'back');
+  assert.equal(navDirection('/apps/', '/calendar/'), 'forward', '기능 안으로');
+  assert.equal(navDirection('/transit/', '/apps/'), 'back', '기능에서 뒤로');
+  assert.equal(navDirection('/settings/', '/settings/location/'), 'forward');
+  assert.equal(navDirection('/settings/display/', '/settings/'), 'back');
+  assert.equal(navDirection('/weather/', '/'), 'back', '기능 화면(기능 탭)에서 홈 탭으로');
+  assert.equal(navDirection('/calendar/', '/hunbis/'), 'forward');
+  assert.equal(navDirection('/index.html', '/'), '', '같은 화면');
+  assert.equal(navDirection('/calendar/', '/weather/'), '', '같은 깊이의 기능 화면');
+  for (const outside of ['/login/', '/welcome/', '/widget/calendar/', '/voice/']) {
+    assert.equal(navDirection(outside, '/'), '', outside);
+    assert.equal(navDirection('/', outside), '', outside);
+  }
+});
+
+test('slide motion styles exist for pages and in-page swaps', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /@view-transition \{ navigation: auto; \}/);
+  for (const direction of ['forward', 'back']) {
+    assert.ok(css.includes(`html[data-nav='${direction}']::view-transition-new(page)`), direction);
+    assert.ok(css.includes(`html[data-slide='${direction}']::view-transition-new(slide-area)`), direction);
+  }
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ @view-transition \{ navigation: none; \} \}/);
+  const calendar = readFileSync(new URL('../public/calendar/index.html', import.meta.url), 'utf8');
+  assert.match(calendar, /id="month" class="[^"]*slide-area/);
+  // 위아래로 줄이기·펼치기: 달력 아래(손잡이·그날 일정)가 따라 움직임
+  assert.ok(calendar.split('class="slide-follow">')[1]?.trimStart().startsWith('<button type="button" id="month-grip"'));
+  assert.ok(css.includes("html[data-slide='morph'] .slide-follow { view-transition-name: slide-follow; }"));
+  assert.ok(readFileSync(new URL('../public/calendar/calendar.js', import.meta.url), 'utf8').includes('morphSwap(applyCompact)'));
+});

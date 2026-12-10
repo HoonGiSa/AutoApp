@@ -521,19 +521,111 @@ async function readReply(response, mine, {quiet = false} = {}) {
 
 // ── 화면 높이: 아이폰 키보드가 올라오면 대화방을 키보드 위까지로 줄입니다 ─────
 const root = document.documentElement;
+// 아이폰은 아래쪽 입력칸을 누르면 키보드를 올리면서 화면 전체를 위로 밀고(문서를 스크롤), 크기가 바뀌었다는 알림은 다 올라온 뒤에야 줌.
+// 그 알림을 받고서 대화방을 맞추면 화면이 밀렸다가 제자리로 튀어 '내려갔다 올라오는' 것처럼 보임(2026-12-11 사용자 지적, 폰에서 잰 값으로 확인).
+// → 키보드가 올라왔을 때의 화면 높이를 이 기기에 기억해 두고, 입력칸을 누르는 순간(초점이 가기 전) 대화방을 그 높이로 먼저 줄임.
+//   입력칸이 이미 키보드 위 자리에 있으니 아이폰이 화면을 밀지 않음. 키보드를 내릴 때는 바로 원래 높이로.
+const KEYBOARD_KEY = 'haru-keyboard-height-v1'; // {[화면 너비x키보드 없을 때 높이]: 키보드 있을 때 높이} (이 기기에만)
+const KEYBOARD_MIN_PX = 120;
+const viewHeight = () => Math.round(window.visualViewport?.height ?? innerHeight);
+// 키보드가 없을 때 보이는 높이 = 이 화면 방향에서 본 가장 큰 높이 (키보드가 오르내리는 중의 값에 흔들리지 않게)
+let fullWidth = innerWidth;
+let fullHeight = viewHeight();
+const keyboardUp = () => fullHeight - viewHeight() > KEYBOARD_MIN_PX;
+const keyboardSlot = () => `${fullWidth}x${fullHeight}`;
+const keyboardHeights = () => { try { return JSON.parse(localStorage.getItem(KEYBOARD_KEY) || '{}') || {}; } catch { return {}; } };
+function setBox(height, top) {
+  root.style.setProperty('--vv-height', `${height}px`);
+  root.style.setProperty('--vv-top', `${top}px`);
+}
+// 입력칸이 키보드와 같이 미끄러져 오르내리게: 대화방 높이를 잠깐 동안만 부드럽게 바꿈(hunbis.css html.kb-slide).
+// 그동안은 아이폰이 뒤늦게 알려 주는 크기에 맞추지 않고(중간에 튀지 않게), 끝난 뒤 한 번 맞춤.
+const KB_SLIDE_MS = 300;
+const composerBox = document.querySelector('.composer');
+let sliding = 0;
+let tabbarSpace = 0; // 탭 바가 보일 때의 높이 (글 쓰는 중엔 숨겨서 0이 되므로 기억해 둠)
+function slideBox(height, after = () => {}) {
+  const token = ++sliding;
+  root.classList.add('kb-slide');
+  document.body.classList.add('kb-moving'); // 탭 바는 제자리에: 키보드가 올라오며 덮고, 내려가며 드러냄 (입력칸이 다 내려온 순간 이미 보여 있게)
+  setBox(height, 0);
+  const until = performance.now() + KB_SLIDE_MS + 40;
+  const follow = () => { if (token !== sliding) return; keepBottomIfNear(); if (performance.now() < until) requestAnimationFrame(follow); };
+  follow();
+  setTimeout(() => {
+    if (token !== sliding) return;
+    sliding = 0;
+    root.classList.remove('kb-slide');
+    after();
+    document.body.classList.remove('kb-moving');
+  }, KB_SLIDE_MS + 40);
+}
 function fitViewport() {
   const view = window.visualViewport;
-  root.style.setProperty('--vv-height', `${view ? view.height : innerHeight}px`);
-  root.style.setProperty('--vv-top', `${view ? view.offsetTop : 0}px`);
+  const height = viewHeight();
+  if (innerWidth !== fullWidth) { fullWidth = innerWidth; fullHeight = height; } // 화면을 돌림
+  else if (height > fullHeight) fullHeight = height;
+  if (document.activeElement === input && keyboardUp()) {
+    const known = keyboardHeights();
+    if (known[keyboardSlot()] !== height) { known[keyboardSlot()] = height; try { localStorage.setItem(KEYBOARD_KEY, JSON.stringify(known)); } catch { /* 저장 못 해도 동작 */ } }
+  }
+  if (sliding) return; // 미끄러지는 중: 끝난 뒤에 맞춤
+  setBox(view ? view.height : innerHeight, view ? view.offsetTop : 0);
   keepBottomIfNear();
 }
+// 입력칸을 눌렀다 떼는 순간: 기억해 둔 키보드 높이가 있으면 대화방을 먼저 줄이고 직접 초점을 줌.
+// (누를 때 미리 줄이면 입력칸이 손가락 밑에서 달아나 눌림이 안 들어가 키보드가 안 올라옴 — 2026-12-11.
+//  아이폰은 손을 떼는 순간의 focus()에는 키보드를 올려 줌. preventScroll로 화면을 밀지도 않게)
+// 키보드가 이미 올라와 있으면(글 고치려고 누름) 손대지 않음. 초점은 남았는데 키보드만 내려간 경우(완료를 누름·앱을 나갔다 옴)도 이 길로.
+let tapStart = null;
+input.addEventListener('touchstart', event => {
+  const touch = event.touches[0];
+  tapStart = event.touches.length === 1 && !keyboardUp() ? {x: touch.clientX, y: touch.clientY} : null;
+}, {passive: true});
+input.addEventListener('touchend', event => {
+  const start = tapStart;
+  tapStart = null;
+  if (!start || keyboardUp() || input.disabled) return;
+  const touch = event.changedTouches[0];
+  if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 12) return; // 끌기는 누르기가 아님
+  const expected = keyboardHeights()[keyboardSlot()];
+  if (!expected || expected >= fullHeight) return; // 아직 높이를 모르면 예전 방식 그대로
+  event.preventDefault(); // 브라우저가 뒤이어 스스로 초점을 주며 화면을 밀지 않게
+  if (document.activeElement === input) input.blur(); // 초점만 남고 키보드가 내려간 상태: 다시 줘야 키보드가 올라옴
+  // 탭 바를 숨기면 입력칸이 그만큼 내려가므로, 먼저 높이를 그만큼 줄여 입력칸을 제자리에 두고 거기서부터 미끄러져 올라가게 함
+  const before = composerBox.getBoundingClientRect().top;
+  document.body.classList.add('kb-moving');
+  document.body.classList.add('typing');
+  const dropped = composerBox.getBoundingClientRect().top - before;
+  root.classList.remove('kb-slide');
+  setBox(fullHeight - Math.max(0, dropped), 0);
+  void composerBox.offsetHeight; // 여기까지는 바로 적용
+  slideBox(expected, fitViewport);
+  input.focus({preventScroll: true});
+  if (document.activeElement !== input) { sliding = 0; root.classList.remove('kb-slide'); document.body.classList.remove('typing', 'kb-moving'); fitViewport(); }
+});
 window.visualViewport?.addEventListener('resize', fitViewport);
 window.visualViewport?.addEventListener('scroll', fitViewport);
 fitViewport();
 input.addEventListener('focus', () => { document.body.classList.add('typing'); setTimeout(keepBottomIfNear, 300); });
-input.addEventListener('blur', () => document.body.classList.remove('typing'));
+// 키보드가 내려가는 동안 기다리지 않고 바로 원래 높이로 (위에서 초점을 다시 주려고 뗀 경우는 곧 초점이 돌아오니 건너뜀)
+input.addEventListener('blur', () => setTimeout(() => {
+  if (document.activeElement === input) return;
+  const settle = () => {
+    if (document.activeElement === input) return;
+    if (tabbarSpace) root.style.setProperty('--tabbar-space', `${tabbarSpace}px`); // 탭 바 자리를 먼저 잡아 입력칸이 바닥으로 튀지 않게
+    document.body.classList.remove('typing');
+    setBox(fullHeight, 0);
+  };
+  // 키보드와 같이 미끄러져 내려감: 탭 바가 돌아올 자리 위까지 내린 뒤, 끝나면 탭 바를 다시 보임
+  if (keyboardUp() && tabbarSpace) slideBox(fullHeight - tabbarSpace, settle);
+  else settle();
+}, 0));
 const tabbar = document.getElementById('tabbar');
-new ResizeObserver(() => root.style.setProperty('--tabbar-space', `${tabbar.offsetHeight}px`)).observe(tabbar);
+new ResizeObserver(() => {
+  if (tabbar.offsetHeight) tabbarSpace = tabbar.offsetHeight;
+  root.style.setProperty('--tabbar-space', `${tabbar.offsetHeight}px`);
+}).observe(tabbar);
 
 // ── 복사: 말풍선을 길게 누르면(컴퓨터는 오른쪽 클릭) 복사 시트 ─────────────────────────
 // 아이폰에서 말풍선 글을 바로 길게 눌러 고르면 대화창 스크롤·탭 넘기기와 엉켜 잘 안 돼서, 카카오톡처럼 길게 누르면 시트를 엽니다.

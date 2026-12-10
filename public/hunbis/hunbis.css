@@ -14,6 +14,9 @@ body.chat-body { padding-bottom: 0; overflow: hidden; background: var(--sky-soft
   padding: 0;
 }
 
+/* 키보드와 같이 입력칸이 미끄러져 오르내리는 동안만 (hunbis.js slideBox, 아이폰 키보드 움직임에 가깝게) */
+html.kb-slide .chat-page { transition: height .3s cubic-bezier(.38, .7, .125, 1); }
+
 /* 위쪽 막대 */
 .chat-head {
   flex: none;
@@ -194,8 +197,9 @@ body.chat-body { padding-bottom: 0; overflow: hidden; background: var(--sky-soft
   background: var(--bar);
   border-top: .5px solid var(--line);
 }
-body.typing .tabbar { display: none; } /* 글 쓰는 동안은 탭 바를 숨겨 대화가 넓게 보이게 */
-body.typing .composer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+body.typing:not(.kb-moving) .tabbar { display: none; } /* 미끄러지는 동안(kb-moving)은 탭 바를 그대로 둠: 키보드가 덮고, 내려가며 드러냄 */
+/* 글 쓰는 동안은 탭 바를 숨겨 대화가 넓게 보이게 */
+body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 홈 막대 자리(safe-area)를 비울 필요 없음 — 비우면 입력칸과 키보드 사이에 빈 띠가 생김 */
 .composer-row { display: flex; align-items: flex-end; gap: 8px; }
 .composer textarea {
   flex: 1;

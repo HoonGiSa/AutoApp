@@ -6,6 +6,9 @@
 //   data-fx      'rain'|'snow'|'sun'                    (날씨 효과: 비·눈·맑은 낮 햇살)
 //   data-season  'blossom'|'leaves'                     (계절 효과: 벚꽃·단풍 기간, 비·눈이 오면 날씨 효과가 우선)
 //   data-windy   '1'                                    (풍속 7m/s 이상: 바람 줄기, 입자가 비스듬히)
+//   data-nav     'forward'|'back'                       (화면이 넘어가는 동안만: 새 화면이 오른쪽/왼쪽에서 들어옴, 아래 '화면 넘김')
+//   data-moving  '1'                                    (페이지가 넘어가는 동안만: 넘어갈 요소에 이름을 붙임)
+//   data-vt      '1'                                    (브라우저가 화면 넘김 효과를 지원)
 // 효과 그리기는 /effects.js가, 색은 style.css가 맡습니다. 설정 저장 위치는 settings.js와 같습니다.
 (function () {
   var SETTINGS_KEY = 'haru-settings-v1';
@@ -114,9 +117,60 @@
   setInterval(apply, 60 * 1000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) apply(); });
 
+  // ── 화면 넘김 ─────────────────────────
+  // 화면(페이지)을 옮길 때 내용이 옆으로 넘어가는 효과의 방향. 브라우저의 화면 전환(View Transitions, style.css '@view-transition')이
+  // 앞 화면과 새 화면을 이어 주고, 여기서는 어느 쪽에서 들어올지만 정합니다.
+  //   다른 탭으로: 하단 탭 순서대로 (오른쪽 탭이면 forward = 새 화면이 오른쪽에서)
+  //   같은 탭 안: 안으로 들어가면 forward, 뒤로 나오면 back
+  //   로그인·환영·위젯·하루 음성처럼 탭 밖 화면은 효과 없음('')
+  var NAV_TABS = ['/', '/apps/', '/hunbis/', '/settings/', '/admin/'];
+  var NAV_OUTSIDE = ['login', 'welcome', 'widget', 'voice', 'api'];
+  function navPlace(path) {
+    var parts = String(path || '').split('/').filter(function (part) { return part && part !== 'index.html'; });
+    if (!parts.length) return {tab: 0, depth: 0};
+    if (NAV_OUTSIDE.indexOf(parts[0]) >= 0) return null;
+    var tab = NAV_TABS.indexOf('/' + parts[0] + '/');
+    if (tab > 0) return {tab: tab, depth: parts.length - 1};
+    return {tab: 1, depth: parts.length}; // 기능 화면(대중교통·날씨·캘린더…)은 기능 탭 안쪽
+  }
+  function navDirection(from, to) {
+    var a = navPlace(from), b = navPlace(to);
+    if (!a || !b) return '';
+    if (a.tab !== b.tab) return b.tab > a.tab ? 'forward' : 'back';
+    if (a.depth !== b.depth) return b.depth > a.depth ? 'forward' : 'back';
+    return '';
+  }
+  var NAV_FROM_KEY = 'haru-nav-from'; // 떠나는 화면의 주소 (뒤로 가기로 되살아난 화면은 referrer가 옛 값이라 따로 적어 둠)
+  if ('onpagereveal' in window) {
+    root.setAttribute('data-vt', '1');
+    var leave = function () { try { sessionStorage.setItem(NAV_FROM_KEY, location.pathname); } catch (e) {} };
+    // 떠나는 화면: 넘어가는 효과가 있을 때만 요소에 이름을 붙임 (찍히기 직전)
+    window.addEventListener('pageswap', function (event) {
+      leave();
+      if (event.viewTransition) root.setAttribute('data-moving', '1');
+    });
+    // 뒤로 가기로 되살아난 화면에 표시가 남아 있지 않게
+    window.addEventListener('pageshow', function (event) { if (event.persisted && !root.hasAttribute('data-nav')) root.removeAttribute('data-moving'); });
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pagereveal', function (event) {
+      var transition = event.viewTransition;
+      root.removeAttribute('data-moving');
+      if (!transition) return;
+      var from = '';
+      try { from = sessionStorage.getItem(NAV_FROM_KEY) || ''; } catch (e) {}
+      var direction = from ? navDirection(from, location.pathname) : '';
+      if (!direction) { transition.skipTransition(); return; }
+      root.setAttribute('data-nav', direction);
+      root.setAttribute('data-moving', '1');
+      var done = function () { root.removeAttribute('data-nav'); root.removeAttribute('data-moving'); };
+      transition.finished.then(done, done);
+    });
+  }
+
   window.HaruTheme = {
     apply: apply,
     decide: decide,
+    navDirection: navDirection,
     // 날씨 화면·위젯이 날씨를 받으면 부릅니다: {mood, condition, wind} (서버의 weather.now)
     setWeather: function (now) {
       if (!now || MOODS.indexOf(now.mood) < 0) return;
