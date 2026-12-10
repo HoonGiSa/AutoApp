@@ -2,7 +2,6 @@
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8548"/><stop offset=".5" stop-color="#9c8fc0"/><stop offset="1" stop-color="#3b8af6"/></linearGradient></defs>
 <rect width="512" height="512" fill="url(#bg)"/>
 <g transform="translate(256 256) scale(1) translate(-256 -256)">
-<g fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"><path d="M297.96 108.16A112 112 0 0 0 172.77 286.94L141.76 328.48L221.39 318.52A112 112 0 0 0 365.55 188.71"/><path stroke-width="13" d="M256 126.88L256 140.32M341.12 212L327.68 212M256 297.12L256 283.68M170.88 212L184.32 212"/><path stroke-width="17" d="M256 153.76V203.04L289.6 178.4"/><path stroke-width="17" d="M222.4 245.6Q256 281.44 289.6 245.6"/></g>
-<circle cx="256" cy="203.04" r="13" fill="#fff"/><path d="M352.32 88.8Q359.71 115.01 385.92 122.4Q359.71 129.79 352.32 156Q344.93 129.79 318.72 122.4Q344.93 115.01 352.32 88.8Z" fill="#fff"/>
-<text x="256" y="446" text-anchor="middle" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif" font-weight="700" font-size="92" fill="#fff">하루</text>
+<g fill="none" stroke="#fff" stroke-width="29.46428571428571" stroke-linecap="round" stroke-linejoin="round"><path d="M307.19 118.92A150 150 0 0 0 139.53 358.37L98 414L204.65 400.66A150 150 0 0 0 397.72 226.81"/><path stroke-width="17.410714285714285" d="M251 144L251 162M365 258L347 258M251 372L251 354M137 258L155 258"/><path stroke-width="22.767857142857142" d="M251 180V246L296 213"/><path stroke-width="22.767857142857142" d="M206 303Q251 351 296 303"/></g>
+<circle cx="251" cy="246" r="17.410714285714285" fill="#fff"/><path d="M380 93Q389.9 128.1 425 138Q389.9 147.9 380 183Q370.1 147.9 335 138Q370.1 128.1 380 93Z" fill="#fff"/>
 </g></svg>
