@@ -14,6 +14,7 @@ self.addEventListener('push', event => {
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: data.tag || undefined,
+    renotify: Boolean(data.tag), // 같은 꼬리표로 바뀌는 알림도 다시 울림(안드로이드)
     data: {url: data.url || '/'},
   }));
 });

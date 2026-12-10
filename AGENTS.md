@@ -85,7 +85,7 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
   icons/                앱 아이콘 PNG (apple-touch-icon 180, 192, 512, maskable 512) + 원본 그림 haru-icon.svg(이 그림을 브라우저로 그려 PNG를 만듦).
                         하루 음성 앱은 마이크 배지를 넣은 voice-*.png(원본 haru-voice-icon.svg)
   fonts/                예전 붓글씨 로고 글꼴 (지금은 안 씀, OFL 라이선스 파일 포함)
-public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
+public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), push-nudge.js(이 기기 알림 켜기 띠), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
   account/ display/ notifications/ voice/ widget/ location/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
@@ -266,6 +266,9 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 구독 주소는 브라우저 회사 푸시 서버만 받음(애플·구글 FCM·모질라·윈도우). 푸시 서버가 404·410이면 구독을 지움. 로그엔 호스트만(구독 주소 전체 안 남김). 계정당 기기 10개.
 - 아이폰: Safari '홈 화면에 추가'한 앱(iOS 16.4+)에서만, 권한 요청은 사용자가 누른 스위치 안에서, 받은 푸시마다 알림을 꼭 띄움(sw.js).
 - 다른 기능이 알림을 보내려면 `push.notifyUser(userId, {title, body, url, tag})` (같은 tag는 알림 하나로 바뀜).
+  **같은 tag로 바뀌는 알림은 폰에 지난 알림이 남아 있으면 배너·소리 없이 내용만 바뀜** → 매번 울려야 하는 알림(길 안내 등)은 tag에 시각을 넣어 다르게(2026-12-10 퇴근 때 못 봄). 안드로이드는 sw.js가 renotify로 다시 울림.
+- 앱을 다시 설치하면 알림 권한이 처음으로 돌아가고 자동으로 켤 수 없음(권한은 누를 때만 물을 수 있음) → 알림을 쓰는 계정(알림 켠 기기가 있었거나 길 안내·구역 알림을 켬)인데
+  이 기기가 꺼져 있으면 홈 맨 위에 '켜기' 띠(public/home/push-nudge.js, 닫으면 그 기기에선 다시 안 띄움).
 
 ## 캘린더 규칙
 - 네이버 캘린더 같은 구조(연동 아님): 캘린더 여러 개, 하루 계정끼리 공유(owner·editor·viewer, 초대하면 받는 사람이 수락), 체크한 캘린더를 겹쳐 봄.

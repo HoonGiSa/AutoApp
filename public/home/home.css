@@ -115,3 +115,12 @@
 .sheet-item .widget-icon svg { width: 22px; height: 22px; }
 .sheet-item-text strong { display: block; font-size: 16px; }
 .sheet-item-text small { display: block; font-size: 13px; color: var(--text-2); }
+
+/* 이 기기 알림 켜기 띠 (push-nudge.js) */
+.push-nudge { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 14px 16px; }
+.push-nudge[hidden] { display: none; }
+.push-nudge div { flex: 1; min-width: 0; }
+.push-nudge strong { font-size: 15px; }
+.push-nudge p { margin: 3px 0 0; font-size: 13px; color: var(--text-2); }
+.push-nudge-close { color: var(--text-3); font-size: 14px; white-space: nowrap; }
+.push-nudge .pill-button { white-space: nowrap; }

@@ -78,6 +78,8 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
     return {route, groups};
   }
 
+  const stamp = () => Math.floor(Date.now() / 60_000);
+
   async function departure(trip) {
     const found = await guideRoute(trip);
     if (!found) return null;
@@ -88,7 +90,8 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
       title: `${trip.name} · ${trip.origin.name} → ${trip.destination.name}`,
       body: [arrivals ? `${where}${arrivals}` : (first ? `${where}도착 정보를 못 받았어요` : ''), routeSummary(found.route)].filter(Boolean).join('\n'),
       url: '/transit/',
-      tag: `haru-commute-${trip.id}`,
+      // 꼬리표에 시각(분)을 넣음: 같은 꼬리표면 폰에 남아 있던 지난 알림이 소리 없이 내용만 바뀜(2026-12-10 퇴근 때 못 봄)
+      tag: `haru-commute-${trip.id}-${stamp()}`,
     };
   }
 
@@ -102,7 +105,7 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
       title: `곧 환승 · ${next.start}`,
       body: [arrivals || '도착 정보를 못 받았어요', `${lineName(next)} → ${next.end}`].join('\n'),
       url: '/transit/',
-      tag: `haru-commute-${trip.id}-${mark.ride}`,
+      tag: `haru-commute-${trip.id}-${mark.ride}-${stamp()}`,
     };
   }
 

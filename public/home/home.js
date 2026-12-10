@@ -4,6 +4,7 @@
 import {loadModules, ICONS, moduleIcon, hueFor, toast} from '/shell.js';
 import {createLayoutRepository} from '/home/layout.js';
 import {syncedStorage} from '/sync.js';
+import {mountPushNudge} from '/home/push-nudge.js';
 
 const $ = id => document.getElementById(id);
 const layout = createLayoutRepository(syncedStorage);
@@ -330,3 +331,5 @@ window.addEventListener('storage', () => render());
 
 greet();
 render();
+// 알림을 쓰는 계정인데 이 기기 알림이 꺼져 있으면 맨 위에 켜기 띠 (앱을 다시 설치한 뒤)
+mountPushNudge(document.querySelector('#push-nudge'), {toast}).catch(() => {});
