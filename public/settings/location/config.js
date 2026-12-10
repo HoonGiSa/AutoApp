@@ -23,9 +23,36 @@ export function placesFromTrips(trips) {
   return places.slice(0, REGIONS_MAX);
 }
 
-// 앱 설정: HTTP 방식(mode 3), 받는 주소, 토큰(비밀번호 칸), '큰 이동만'(monitoring 1), 구역들
-export function buildConfig({origin, token, places = [], now = Date.now()}) {
-  const tst = Math.floor(now / 1000);
+// 장소마다 늘 같은 번호(좌표로 계산). 앱은 구역을 tst·rid로 알아봐서, 같은 번호로 다시 넣으면 중복이 아니라 같은 구역으로 받음
+export function placeNumber(place) {
+  let hash = 2166136261;
+  for (const char of `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  return hash;
+}
+
+const waypointsOf = places => places.map(place => {
+  const number = placeNumber(place);
+  return {_type: 'waypoint', desc: place.name, lat: place.lat, lon: place.lon, rad: REGION_RADIUS, tst: 1_500_000_000 + (number % 100_000_000), rid: `haru${number.toString(16)}`};
+});
+
+// 앱에 넣은 구역 기억용 (좌표 없이 이름·번호만): 다음에 넣을 때 빠진 것을 알아내 지움
+export const sentOf = places => waypointsOf(places).map(({desc, tst, rid}) => ({name: desc, tst, rid}));
+
+// 지난번에 넣었는데 이번엔 없는 구역
+export function removedSince(sent, places) {
+  const now = new Set(waypointsOf(places).map(w => w.rid));
+  return (Array.isArray(sent) ? sent : []).filter(item => item && typeof item.rid === 'string' && /^haru[0-9a-f]+$/.test(item.rid)
+    && Number.isFinite(item.tst) && typeof item.name === 'string' && !now.has(item.rid));
+}
+
+// 아이폰 앱은 같은 번호(rid)의 구역이 잘못된 좌표로 오면 그 구역을 지움(owntracks/ios Settings.m setWaypoints). 안드로이드는 확인 못 해서 안 보냄
+const deletionsOf = removed => removed.map(item => ({_type: 'waypoint', desc: item.name, lat: 999, lon: 999, rad: 0, tst: item.tst, rid: item.rid}));
+
+// 앱 설정: HTTP 방식(mode 3), 받는 주소, 토큰(비밀번호 칸), '큰 이동만'(monitoring 1), 구역들.
+// 토큰이 없으면 구역만 담음(앱은 빠진 항목을 그대로 둠) → 길이 바뀌었을 때 토큰을 새로 안 만들고 구역만 다시 넣기
+export function buildConfig({origin, token, places = [], removed = []}) {
+  const waypoints = [...waypointsOf(places), ...deletionsOf(removed)];
+  if (!token) return {_type: 'configuration', waypoints};
   return {
     _type: 'configuration',
     mode: 3,
@@ -36,9 +63,7 @@ export function buildConfig({origin, token, places = [], now = Date.now()}) {
     deviceId: 'phone',
     tid: 'ha',
     monitoring: 1,
-    waypoints: places.map((place, index) => ({
-      _type: 'waypoint', desc: place.name, lat: place.lat, lon: place.lon, rad: REGION_RADIUS, tst: tst + index,
-    })),
+    waypoints,
   };
 }
 

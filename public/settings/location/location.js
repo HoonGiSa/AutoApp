@@ -4,7 +4,7 @@ import {getJson, postJson} from '/api.js';
 import {loadMe, toast} from '/shell.js';
 import {syncedStorage} from '/sync.js';
 import {agoText} from '/settings/account/devices.js';
-import {buildConfig, configLink, eventText, placesFromTrips} from '/settings/location/config.js';
+import {buildConfig, configLink, eventText, placesFromTrips, removedSince, sentOf} from '/settings/location/config.js';
 
 const $ = id => document.getElementById(id);
 const PREFS_KEY = 'haru-location-v1'; // 계정별 저장 (core/location.mjs LOCATION_KEY)
@@ -75,16 +75,30 @@ function renderPlaces() {
   }));
 }
 
-const currentConfig = () => buildConfig({origin: location.origin, token: freshToken, places: places.filter(place => picked.has(place.name))});
+const pickedPlaces = () => places.filter(place => picked.has(place.name));
+const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+// 지난번에 넣었는데 이번엔 빠진 구역은 앱에서 지우게 함(아이폰만). 넣은 목록은 계정에 기억(이름·번호만)
+const removedNow = () => (isIphone ? removedSince(readJson(PREFS_KEY, {})?.sent, pickedPlaces()) : []);
+const currentConfig = () => buildConfig({origin: location.origin, token: freshToken, places: pickedPlaces(), removed: removedNow()});
+// 링크를 눌렀거나 복사했으면 넣은 것으로 기억. 조금 뒤에 적어야 지금 누른 링크(지울 구역 포함)가 그대로 열림
+function rememberSent() {
+  const sent = sentOf(pickedPlaces());
+  setTimeout(() => {
+    syncedStorage.setItem(PREFS_KEY, JSON.stringify({...readJson(PREFS_KEY, {}), sent}));
+    updateLink();
+  }, 1500);
+}
 
 function updateLink() {
-  const ready = Boolean(freshToken);
+  // 토큰을 방금 만들었으면 전체 설정, 아니면 구역만(이미 설정한 폰에 길이 바뀌었을 때)
+  const ready = Boolean(freshToken) || picked.size > 0 || removedNow().length > 0;
   $('open-app').toggleAttribute('aria-disabled', !ready);
   $('open-app').href = ready ? configLink(currentConfig()) : '#';
+  $('open-app').textContent = freshToken ? 'OwnTracks에 설정 넣기' : 'OwnTracks에 구역만 다시 넣기';
   $('copy-link').disabled = !ready;
-  $('setup-note').textContent = ready
+  $('setup-note').textContent = freshToken
     ? '방금 만든 토큰과 고른 구역이 들어간 설정이에요. 이 폰에 OwnTracks가 깔려 있으면 아래 버튼으로 바로 넣을 수 있어요.'
-    : '먼저 위에서 새 토큰을 만들어 주세요.';
+    : '처음 설정하는 폰이면 먼저 위에서 새 토큰을 만들어 주세요. 이미 설정한 폰은 토큰 없이 구역만 다시 넣을 수 있어요(길이 바뀌었을 때).';
 }
 
 async function renderEvents() {
@@ -115,13 +129,15 @@ if (typeof document !== 'undefined') {
   };
 
   $('open-app').onclick = event => {
-    if (!freshToken) { event.preventDefault(); toast('먼저 새 토큰을 만들어 주세요.'); }
+    if (!freshToken && !picked.size && !removedNow().length) { event.preventDefault(); toast('먼저 새 토큰을 만들어 주세요.'); return; }
+    rememberSent();
   };
 
   $('copy-link').onclick = async () => {
-    if (!freshToken) return;
+    if (!freshToken && !picked.size && !removedNow().length) return;
     try {
       await navigator.clipboard.writeText(configLink(currentConfig()));
+      rememberSent();
       toast('설정 링크를 복사했어요. 그 폰의 브라우저 주소 칸에 붙여 넣어 여세요.');
     } catch {
       toast('복사하지 못했어요. 다시 눌러 주세요.');

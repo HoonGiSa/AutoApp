@@ -5,7 +5,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {createLocationRoutes, LOCATION_KEY, LOCATION_SCOPE, toLocationEvent} from '../core/location.mjs';
 import {createSettingsStore} from '../core/settings-store.mjs';
-import {buildConfig, configLink, eventText, placesFromTrips} from '../public/settings/location/config.js';
+import {buildConfig, configLink, eventText, placesFromTrips, removedSince, sentOf} from '../public/settings/location/config.js';
 
 // 위치 사건 받기 (/api/location/...): 폰의 위치 앱(OwnTracks)이 보낸 것에서 좌표는 버리고 사건만 남김
 
@@ -124,13 +124,29 @@ test('the app setup link carries the address, the token and the picked regions',
   assert.deepEqual(places, [{name: '집', lat: 37.1, lon: 127.1}, {name: '회사', lat: 37.2, lon: 127.2}, {name: '마트', lat: 37.3, lon: 127.3}]);
   assert.deepEqual(placesFromTrips(null), []);
 
-  const config = buildConfig({origin: 'https://haru.example', token: 'haru_abc', places: places.slice(0, 2), now: NOW});
+  const config = buildConfig({origin: 'https://haru.example', token: 'haru_abc', places: places.slice(0, 2)});
   assert.equal(config.mode, 3, 'HTTP 방식');
   assert.equal(config.monitoring, 1, '큰 이동만');
   assert.equal(config.url, 'https://haru.example/api/location/owntracks');
   assert.equal(config.password, 'haru_abc');
   assert.deepEqual(config.waypoints.map(w => [w._type, w.desc, w.lat, w.lon, w.rad]), [['waypoint', '집', 37.1, 127.1, 150], ['waypoint', '회사', 37.2, 127.2, 150]]);
   assert.equal(new Set(config.waypoints.map(w => w.tst)).size, 2, '구역마다 다른 tst (앱이 이것으로 구분)');
+  const again = buildConfig({origin: 'https://haru.example', token: '', places: [{name: '우리 집', lat: 37.1, lon: 127.1}]});
+  assert.deepEqual(Object.keys(again), ['_type', 'waypoints'], '토큰이 없으면 구역만 (앱의 다른 설정은 안 건드림)');
+  assert.equal(again.waypoints[0].tst, config.waypoints[0].tst, '같은 장소는 다시 넣어도 같은 번호 → 중복 구역이 안 생김');
+  assert.equal(again.waypoints[0].rid, config.waypoints[0].rid);
+  assert.match(again.waypoints[0].rid, /^haru[0-9a-f]+$/);
+
+  // 지난번에 넣은 구역이 이번에 빠졌으면 잘못된 좌표로 보내 앱이 지우게 함
+  const sent = sentOf(places);
+  assert.deepEqual(Object.keys(sent[0]), ['name', 'tst', 'rid'], '기억하는 것에 좌표는 없음');
+  assert.deepEqual(removedSince(sent, places), []);
+  const gone = removedSince([...sent, {name: '깨진 것', rid: 'x'}, null], places.slice(0, 2));
+  assert.deepEqual(gone.map(g => g.name), ['마트']);
+  assert.deepEqual(removedSince(undefined, places), []);
+  const cleanup = buildConfig({origin: '', token: '', places: places.slice(0, 2), removed: gone});
+  assert.deepEqual(cleanup.waypoints.map(w => [w.desc, w.lat]), [['집', 37.1], ['회사', 37.2], ['마트', 999]]);
+  assert.equal(cleanup.waypoints[2].rid, sent[2].rid);
 
   const link = configLink(config);
   assert.match(link, /^owntracks:\/\/\/config\?inline=[A-Za-z0-9%]+$/);
