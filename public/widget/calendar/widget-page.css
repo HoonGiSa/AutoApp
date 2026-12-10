@@ -13,16 +13,18 @@
 .wdays span { padding-bottom: 2px; color: var(--text-2); font-size: 10px; font-weight: 700; text-align: center; }
 .wdays span:first-child { color: var(--sun); }
 .wdays span:last-child { color: var(--sat); }
-.wweek { flex: 1 1 0; min-height: 0; border-top: .5px solid var(--line); }
-.wday { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 1px; overflow: hidden; }
-.wday b { align-self: center; display: grid; place-items: center; min-width: 18px; height: 16px; border-radius: 8px; font-size: 11px; }
-.wday.sun b { color: var(--sun); }
-.wday.sat b { color: var(--sat); }
-.wday.other { opacity: .38; }
-.wday.today b { background: var(--accent); color: var(--on-accent); }
-.wday i { display: block; flex: none; overflow: hidden; height: 12px; padding: 0 2px; border-left: 2px solid var(--c); border-radius: 1px; font-size: 9px; font-style: normal; font-weight: 700; line-height: 12px; white-space: nowrap; }
-.wday i.bar { border-left: 0; border-radius: 3px; background: var(--c); color: var(--cal-on); }
-.wday em { flex: none; padding-left: 3px; color: var(--text-2); font-size: 9px; font-style: normal; font-weight: 700; line-height: 11px; }
+/* 한 주: 1행 날짜 숫자, 그 아래 일정 줄(여러 날 일정은 칸을 넘어 이어짐). 줄 높이는 widget-page.js의 NUM·LINE과 같게 */
+.wweek { flex: 1 1 0; min-height: 0; overflow: hidden; grid-template-rows: 17px; grid-auto-rows: 13px; align-content: start; border-top: .5px solid var(--line); }
+.wweek b { grid-row: 1; display: grid; place-items: center; min-width: 0; }
+.wweek b span { display: grid; place-items: center; min-width: 18px; height: 16px; border-radius: 8px; font-size: 11px; }
+.wweek b.sun span { color: var(--sun); }
+.wweek b.sat span { color: var(--sat); }
+.wweek b.other { opacity: .38; }
+.wweek b.today span { background: var(--accent); color: var(--on-accent); }
+.wweek i { display: block; overflow: hidden; min-width: 0; height: 12px; margin: 0 1px; padding: 0 2px; border-left: 2px solid var(--c); border-radius: 1px; font-size: 9px; font-style: normal; font-weight: 700; line-height: 12px; white-space: nowrap; }
+.wweek i.bar { border-left: 0; border-radius: 3px; background: var(--c); color: var(--cal-on); }
+.wweek i.other { opacity: .38; }
+.wweek em { padding-left: 3px; color: var(--text-2); font-size: 9px; font-style: normal; font-weight: 700; line-height: 12px; }
 
 /* 다가오는 일정: 높이가 넉넉한 위젯에서만 */
 .wlist { flex: 2 1 0; min-height: 0; overflow: hidden; padding: 6px 4px 0; }

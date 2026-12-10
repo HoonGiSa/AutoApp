@@ -39,7 +39,9 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
   widget.mjs            휴대폰 홈 화면 위젯용 읽기 주소(/api/widget/calendar: 그리기 좋게 계산한 월 달력·다가오는 일정, 위젯 전용 토큰 scopes `widget`,
                         시리·MCP 토큰과 서로 못 씀, 쿠키 로그인 안 받음, 숨긴 캘린더·메모·장소는 안 보냄)와 토큰 만들기·끊기. 웹앱은 폰 위젯을 못 내서
-                        아이폰 Scriptable 앱이 이 주소를 읽어 그림. 색은 WIDGET_COLORS(style.css --cal-<색>과 같게, 테스트가 검사)
+                        아이폰 Scriptable 앱이 이 주소를 읽어 그림. 색은 WIDGET_COLORS(style.css --cal-<색>과 같게, 테스트가 검사).
+                        달력 칸의 일정은 주마다 줄 배치(bars: weekLanes — 여러 날 일정은 한 줄로 이어짐, 캘린더 화면과 같은 방식)를 서버가 계산해 주고,
+                        아이폰 그리기 코드·안드로이드 위젯 화면이 칸 높이에 맞는 줄만 골라 그림(weekRows, 두 파일에 같은 내용)
   location.mjs          위치 사건 받기(/api/location/...): 폰의 위치 앱 OwnTracks(아이폰·안드로이드 같음, '큰 이동만' 방식 + 집·회사 구역)가 구역을 드나들 때
                         스스로 POST /api/location/owntracks 로 알림(HTTP Basic 비밀번호 칸에 위치 전용 토큰, scopes `location`, 시리·위젯·MCP 토큰과 서로 못 씀,
                         대중교통 권한 계정만, 응답은 앱이 기대하는 `[]`). **좌표는 읽지 않고 버림** — location_events(location-store.mjs)에 사건 종류(enter·leave·move·ping…)·

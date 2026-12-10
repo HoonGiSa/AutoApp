@@ -21,7 +21,24 @@ function message(text) {
   $('w-list').replaceChildren();
 }
 
+export // 한 주에서 보일 줄 고르기: 칸 높이에 fit줄이 들어갈 때, 다 못 넣으면 마지막 줄은 +n (한 줄뿐이면 +n 대신 일정 하나를 보임)
+// week: 그 주의 날 7개, bars: 서버가 준 {lanes, hidden} (없으면 날마다의 events로 만듦 — 예전에 받아 둔 자료)
+function weekRows(week, bars, fit) {
+  const lanes = bars ? bars.lanes : [];
+  const hidden = bars ? bars.hidden.slice() : week.map(day => day.more || 0);
+  if (!bars) week.forEach((day, from) => (day.events || []).forEach((event, i) => { (lanes[i] = lanes[i] || []).push({from, span: 1, t: event.t, c: event.c, bar: event.bar}); }));
+  const over = hidden.some(count => count > 0);
+  const keep = lanes.length + (over ? 1 : 0) <= fit ? lanes.length : Math.max(1, fit - 1);
+  for (const lane of lanes.slice(keep)) for (const seg of lane) for (let d = seg.from; d < seg.from + seg.span; d++) hidden[d] += 1;
+  return {lanes: lanes.slice(0, keep), more: keep < fit && hidden.some(count => count > 0) ? hidden : null};
+}
+
+const NUM = 17; // 날짜 줄 높이
+const LINE = 13; // 일정 한 줄 높이 (widget-page.css의 줄 높이와 같게)
+let shown = null; // 마지막으로 그린 자료 (위젯 크기가 바뀌면 다시 그림)
+
 function draw(data, stale) {
+  shown = {data, stale};
   $('w-title').textContent = data.title;
   $('w-year').textContent = String(data.year);
   const state = $('w-state');
@@ -32,21 +49,37 @@ function draw(data, stale) {
   const head = el('div', 'wdays');
   for (const name of data.weekdays) head.append(el('span', '', name));
   month.append(head);
-  for (const week of data.weeks) {
+  // 한 주 높이에 들어가는 일정 줄 수
+  const rowHeight = ($('w-month').clientHeight - 14) / data.weeks.length;
+  const fit = Math.max(1, Math.floor((rowHeight - NUM) / LINE));
+  data.weeks.forEach((week, index) => {
     const row = el('div', 'wweek');
-    for (const day of week) {
-      const cell = el('div', `wday${day.tone ? ` ${day.tone}` : ''}${day.other ? ' other' : ''}${day.today ? ' today' : ''}`);
-      cell.append(el('b', '', String(day.n)));
-      for (const event of day.events) {
-        const chip = el('i', event.bar ? 'bar' : '', event.t);
-        chip.style.setProperty('--c', `var(--cal-${event.c})`);
-        cell.append(chip);
-      }
-      if (day.more) cell.append(el('em', '', `+${day.more}`));
+    week.forEach((day, i) => {
+      const cell = el('b', `${day.tone || ''}${day.other ? ' other' : ''}${day.today ? ' today' : ''}`.trim());
+      cell.append(el('span', '', String(day.n)));
+      cell.style.gridColumn = String(i + 1);
       row.append(cell);
-    }
+    });
+    // 일정 줄: 여러 날 일정은 걸친 칸만큼 이어서 (하루 캘린더 화면처럼)
+    const rows = weekRows(week, data.bars?.[index], fit);
+    rows.lanes.forEach((lane, at) => {
+      for (const seg of lane) {
+        const chip = el('i', `${seg.bar ? 'bar' : ''}${!seg.bar && week[seg.from].other ? ' other' : ''}`.trim(), seg.t);
+        chip.style.setProperty('--c', `var(--cal-${seg.c})`);
+        chip.style.gridColumn = `${seg.from + 1} / span ${seg.span}`;
+        chip.style.gridRow = String(at + 2);
+        row.append(chip);
+      }
+    });
+    (rows.more || []).forEach((count, i) => {
+      if (!count) return;
+      const more = el('em', '', `+${count}`);
+      more.style.gridColumn = String(i + 1);
+      more.style.gridRow = String(rows.lanes.length + 2);
+      row.append(more);
+    });
     month.append(row);
-  }
+  });
   $('w-month').replaceChildren(month);
 
   const list = document.createDocumentFragment();
@@ -87,4 +120,5 @@ if (typeof document !== 'undefined') {
   load();
   setInterval(load, REFRESH_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  addEventListener('resize', () => { if (shown) draw(shown.data, shown.stale); });
 }

@@ -118,7 +118,19 @@ function drawMonth(parent, data, {cell, row, num}) {
   }
 }
 
-// 큰 위젯의 달력: 칸 안에 날짜와 일정 제목 (하루 캘린더의 펼친 달력처럼). 종일·여러 날은 색 막대, 시간 일정은 왼쪽 색 줄 + 글자
+// 한 주에서 보일 줄 고르기: 칸 높이에 fit줄이 들어갈 때, 다 못 넣으면 마지막 줄은 +n (한 줄뿐이면 +n 대신 일정 하나를 보임)
+// week: 그 주의 날 7개, bars: 서버가 준 {lanes, hidden} (없으면 날마다의 events로 만듦 — 예전에 받아 둔 자료)
+function weekRows(week, bars, fit) {
+  const lanes = bars ? bars.lanes : [];
+  const hidden = bars ? bars.hidden.slice() : week.map(day => day.more || 0);
+  if (!bars) week.forEach((day, from) => (day.events || []).forEach((event, i) => { (lanes[i] = lanes[i] || []).push({from, span: 1, t: event.t, c: event.c, bar: event.bar}); }));
+  const over = hidden.some(count => count > 0);
+  const keep = lanes.length + (over ? 1 : 0) <= fit ? lanes.length : Math.max(1, fit - 1);
+  for (const lane of lanes.slice(keep)) for (const seg of lane) for (let d = seg.from; d < seg.from + seg.span; d++) hidden[d] += 1;
+  return {lanes: lanes.slice(0, keep), more: keep < fit && hidden.some(count => count > 0) ? hidden : null};
+}
+
+// 큰 위젯의 달력: 칸 안에 날짜와 일정 제목 (하루 캘린더의 펼친 달력처럼). 종일·여러 날은 색 막대(여러 날은 칸을 넘어 한 줄로 이어짐), 시간 일정은 왼쪽 색 줄 + 글자
 // width·height: 달력이 쓸 수 있는 크기. 칸 높이에 맞는 만큼만 제목을 넣고 넘치면 +n
 function drawBigMonth(parent, data, {width, height}) {
   const cell = Math.floor(width / 7);
@@ -136,16 +148,17 @@ function drawBigMonth(parent, data, {width, height}) {
     slot.centerAlignContent();
     text(slot, name, {size: 9, bold: true, color: i === 0 ? C.sun : i === 6 ? C.sat : C.sub});
   });
-  for (const week of data.weeks) {
+  data.weeks.forEach((week, index) => {
     const line = box.addStack();
+    line.size = new Size(cell * 7, row);
+    line.layoutVertically();
+    // 날짜 숫자 줄
+    const top = line.addStack();
     for (const day of week) {
-      const slot = line.addStack();
-      slot.size = new Size(cell, row);
-      slot.layoutVertically();
-      const top = slot.addStack();
-      top.size = new Size(cell, NUM);
-      top.centerAlignContent();
-      const badge = top.addStack();
+      const slot = top.addStack();
+      slot.size = new Size(cell, NUM);
+      slot.centerAlignContent();
+      const badge = slot.addStack();
       badge.size = new Size(20, NUM);
       badge.centerAlignContent();
       badge.cornerRadius = NUM / 2;
@@ -153,20 +166,24 @@ function drawBigMonth(parent, data, {width, height}) {
       if (day.other) color = C.faint;
       if (day.today) { badge.backgroundColor = C.accent; color = C.onAccent; }
       text(badge, day.n, {size: 11, bold: true, color});
-      const events = day.events || [];
-      const total = events.length + (day.more || 0);
-      // 다 못 넣으면 마지막 줄은 +n
-      const shown = total > fit ? events.slice(0, fit - 1) : events;
-      for (const event of shown) {
-        const chip = slot.addStack();
-        chip.size = new Size(cell - 2, LINE - 1);
+    }
+    // 일정 줄: 한 줄은 그 주 너비 전체, 일정마다 걸친 칸만큼의 너비
+    const rows = weekRows(week, data.bars && data.bars[index], fit);
+    for (const lane of rows.lanes) {
+      const strip = line.addStack();
+      strip.size = new Size(cell * 7, LINE - 1);
+      let at = 0;
+      for (const seg of lane) {
+        if (seg.from > at) strip.addSpacer((seg.from - at) * cell);
+        const chip = strip.addStack();
+        chip.size = new Size(seg.span * cell - 2, LINE - 1);
         chip.cornerRadius = 2;
         chip.centerAlignContent();
-        const paint = eventColor(data, event.c);
+        const paint = eventColor(data, seg.c);
         // 글이 쓸 수 있는 너비. 남는 자리는 딱 그만큼만 띄움: 늘어나는 빈칸(addSpacer())은 최소 너비가 있어 글 자리를 빼앗고 …이 붙음
-        const room = cell - 2 - (event.bar ? 2 : 4);
-        const label = clip(event.t, room, 8);
-        if (event.bar) {
+        const room = seg.span * cell - 2 - (seg.bar ? 2 : 4);
+        const label = clip(seg.t, room, 8);
+        if (seg.bar) {
           chip.backgroundColor = paint;
           chip.setPadding(0, 2, 0, 0);
           text(chip, label, {size: 8, bold: true, color: C.onAccent});
@@ -175,22 +192,29 @@ function drawBigMonth(parent, data, {width, height}) {
           stripe.size = new Size(2, LINE - 3);
           stripe.backgroundColor = paint;
           chip.addSpacer(2);
-          text(chip, label, {size: 8, bold: true, color: day.other ? C.faint : C.text});
+          text(chip, label, {size: 8, bold: true, color: week[seg.from].other ? C.faint : C.text});
         }
         const rest = Math.floor(room - textWidth(label, 8));
         if (rest > 0) chip.addSpacer(rest);
-        slot.addSpacer(1);
+        strip.addSpacer(2);
+        at = seg.from + seg.span;
       }
-      if (total > shown.length) {
-        const more = slot.addStack();
-        more.size = new Size(cell - 2, LINE - 1);
-        more.setPadding(0, 3, 0, 0);
-        text(more, `+${total - shown.length}`, {size: 8, bold: true, color: C.sub});
-        more.addSpacer();
-      }
-      slot.addSpacer();
+      if (at < 7) strip.addSpacer((7 - at) * cell);
+      line.addSpacer(1);
     }
-  }
+    if (rows.more) {
+      const strip = line.addStack();
+      strip.size = new Size(cell * 7, LINE - 1);
+      for (const count of rows.more) {
+        const slot = strip.addStack();
+        slot.size = new Size(cell, LINE - 1);
+        slot.setPadding(0, 3, 0, 0);
+        if (count) text(slot, `+${count}`, {size: 8, bold: true, color: C.sub});
+        slot.addSpacer();
+      }
+    }
+    line.addSpacer();
+  });
 }
 
 // 큰·중간 위젯의 크기 어림 (Scriptable은 위젯 크기를 알려 주지 않아 화면 너비로 계산: 390 → 338×354, 430 → 364×382)

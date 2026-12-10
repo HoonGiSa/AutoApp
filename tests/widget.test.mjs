@@ -67,6 +67,14 @@ test('the widget reads a ready-to-draw month with its own token only', async () 
   assert.deepEqual(day(10).events, [{t: '출장', c: 'blue', bar: true}]);
   assert.equal(day(8).events[1].bar, false);
   assert.equal(day(8).more, 0);
+  // 주마다 일정 줄: 여러 날 일정은 한 줄로 이어짐 (12월 6일 주: 8일 화 = 2번째 칸, 출장 9~11일 = 3칸)
+  assert.equal(data.bars.length, data.weeks.length);
+  assert.deepEqual(data.bars[1].lanes, [
+    [{from: 2, span: 1, t: '아침 운동', c: data.bars[1].lanes[0][0].c, bar: false}, {from: 3, span: 3, t: '출장', c: 'blue', bar: true}],
+    [{from: 2, span: 1, t: '점심', c: 'orange', bar: false}],
+  ]);
+  assert.deepEqual(data.bars[1].hidden, [0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(data.bars[0].lanes, []);
 
   assert.deepEqual(data.upcoming.map(e => [e.day, e.time, e.title]), [['오늘', '12:00', '점심'], ['내일', '~12.11', '출장']]);
   assert.equal(data.upcoming[0].color, 'orange');
@@ -176,4 +184,31 @@ test('the Android widget page reads its token from the address fragment', async 
   const html = await readFile(new URL('../public/widget/calendar/index.html', import.meta.url), 'utf8');
   assert.match(html, /href="\/calendar\/"/, '누르면 하루 캘린더 (안드로이드는 설치한 앱이 엶)');
   assert.equal(html.includes('shell.js'), false, '하단 탭·로그인 확인 없음');
+});
+
+test('a week lays events out in lanes: one bar across the days it spans, cut at the week edge, extras counted', async () => {
+  const {weekLanes} = await import('../core/widget.mjs');
+  const {weekRows} = await import('../public/widget/calendar/widget-page.js');
+  const DAY = 86400000;
+  const KST = 9 * 3600000;
+  const week = 20000 - ((20000 + 4) % 7); // 어느 일요일(날 번호)
+  const allDay = (title, from, to) => ({title, color: 'blue', allDay: true, start: (week + from) * DAY - KST, end: (week + to + 1) * DAY - KST});
+  const timed = (title, day, hour) => ({title, color: 'red', allDay: false, start: (week + day) * DAY - KST + hour * 3600000, end: (week + day) * DAY - KST + (hour + 1) * 3600000});
+  const events = [allDay('여행', -2, 2), allDay('출장', 2, 4), timed('회의', 2, 10), timed('점심', 2, 12), timed('병원', 2, 15), timed('운동', 2, 19)];
+  const {lanes, hidden} = weekLanes(events, week, event => event.color);
+  assert.deepEqual(lanes[0], [{from: 0, span: 3, t: '여행', c: 'blue', bar: true}], '지난주에 시작한 일정은 이번 주 첫 칸부터 한 줄로');
+  assert.deepEqual(lanes[1], [{from: 2, span: 3, t: '출장', c: 'blue', bar: true}], '겹치는 날이 있으면 다음 줄');
+  assert.deepEqual(lanes.slice(2).map(lane => lane[0].t), ['회의', '점심']);
+  assert.deepEqual(hidden, [0, 0, 2, 0, 0, 0, 0], '줄에 못 들어간 일정은 그날 수로');
+
+  const days = Array.from({length: 7}, () => ({}));
+  assert.equal(weekRows(days, {lanes, hidden}, 5).lanes.length, 4);
+  assert.deepEqual(weekRows(days, {lanes, hidden}, 5).more, [0, 0, 2, 0, 0, 0, 0]);
+  const tight = weekRows(days, {lanes, hidden}, 3);
+  assert.deepEqual([tight.lanes.length, tight.more], [2, [0, 0, 4, 0, 0, 0, 0]], '칸이 낮으면 마지막 줄은 +n');
+  const one = weekRows(days, {lanes, hidden}, 1);
+  assert.deepEqual([one.lanes.length, one.more], [1, null], '한 줄뿐이면 +n 대신 일정 하나');
+  // 예전에 받아 둔 자료(bars 없음)는 날마다의 events로
+  const old = weekRows([{events: [{t: '가', c: 'red', bar: false}], more: 1}, ...days.slice(1)], undefined, 3);
+  assert.deepEqual([old.lanes[0][0], old.more[0]], [{from: 0, span: 1, t: '가', c: 'red', bar: false}, 1]);
 });

@@ -17,7 +17,33 @@ const TOKENS_MAX = 5;
 const UPCOMING_DAYS = 30;
 const UPCOMING_MAX = 8;
 const DAY_EVENTS_MAX = 4; // 달력 한 칸에 보내는 일정 제목 수 (넘는 수는 more)
+const LANES_MAX = 4; // 달력 한 주에 놓는 일정 줄 수 (넘치는 일정은 날마다 hidden 수로)
 const FEATURE = 'calendar';
+
+// 한 주의 일정 줄 배치(하루 캘린더 화면과 같은 방식): 여러 날 일정은 한 줄로 이어서, 빈 줄을 위에서부터 채움
+//   → {lanes: [[{from: 0~6, span, t, c, bar}]], hidden: [날마다 줄에 못 들어간 일정 수]}
+export function weekLanes(events, weekStart, colorOf, max = LANES_MAX) {
+  const segments = [];
+  for (const event of events) {
+    const [first, last] = spanDays(event);
+    if (last < weekStart || first > weekStart + 6) continue;
+    segments.push({event, from: Math.max(first, weekStart) - weekStart, to: Math.min(last, weekStart + 6) - weekStart, bar: event.allDay || last > first});
+  }
+  segments.sort((a, b) => a.from - b.from || Number(b.bar) - Number(a.bar) || (b.to - b.from) - (a.to - a.from) || a.event.start - b.event.start);
+  const lanes = [];
+  const hidden = new Array(7).fill(0);
+  for (const segment of segments) {
+    let lane = lanes.findIndex(row => row.every(other => other.from + other.span - 1 < segment.from || other.from > segment.to));
+    if (lane === -1 && lanes.length < max) lane = lanes.push([]) - 1;
+    if (lane === -1) {
+      for (let d = segment.from; d <= segment.to; d++) hidden[d] += 1;
+      continue;
+    }
+    lanes[lane].push({from: segment.from, span: segment.to - segment.from + 1, t: segment.event.title, c: colorOf(segment.event), bar: segment.bar});
+  }
+  for (const row of lanes) row.sort((a, b) => a.from - b.from);
+  return {lanes, hidden};
+}
 
 // 캘린더 12색 [라이트, 다크] — public/style.css의 --cal-<색>과 같아야 함 (tests/widget.test.mjs가 검사)
 export const WIDGET_COLORS = {
@@ -56,7 +82,9 @@ export function createWidgetRoutes({db, calendar, now = Date.now}) {
     const monthData = await service.events(account, {from: dateOfDay(grid.start), to: dateOfDay(grid.end)});
     const monthEvents = only(monthData);
     const weeks = [];
+    const bars = []; // 주마다 일정 줄 배치 (큰 위젯이 여러 날 일정을 이어서 그림)
     for (let weekStart = grid.start; weekStart <= grid.end; weekStart += 7) {
+      bars.push(weekLanes(monthEvents, weekStart, colorOf));
       weeks.push(Array.from({length: 7}, (_, i) => {
         const day = weekStart + i;
         const info = monthData.days[dateOfDay(day)] || {};
@@ -69,7 +97,7 @@ export function createWidgetRoutes({db, calendar, now = Date.now}) {
           today: day === today,
           tone: i === 0 || info.holiday ? 'sun' : i === 6 ? 'sat' : '',
           dots: dayDots(monthEvents, day, colorOf),
-          // 큰 위젯의 칸 안 제목: t 제목, c 색, bar 종일·여러 날(색 막대로 그림)
+          // 칸 안 제목(예전 방식, 받아 둔 옛 그리기 코드용 — 지금은 bars로 이어서 그림): t 제목, c 색, bar 종일·여러 날
           events: onDay.slice(0, DAY_EVENTS_MAX).map(event => ({t: event.title, c: colorOf(event), bar: isBar(event)})),
           more: Math.max(0, onDay.length - DAY_EVENTS_MAX),
         };
@@ -101,6 +129,7 @@ export function createWidgetRoutes({db, calendar, now = Date.now}) {
       today: {date: dateOfDay(today), label: dayLabel(today), lunar: todayInfo.lunar || '', holiday: todayInfo.holiday || ''},
       weekdays: [...'일월화수목금토'],
       weeks,
+      bars,
       upcoming: upcoming.slice(0, UPCOMING_MAX).map(({event, day, first, last}) => ({
         day: dayName(day),
         time: event.allDay ? (last > first ? `~${dateOfDay(last).slice(5).replace('-', '.')}` : '종일') : first < day ? '계속' : hhmm(event.start),
