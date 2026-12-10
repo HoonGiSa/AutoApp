@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>위치 · 설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings/settings.css">
+</head>
+<body>
+  <!-- 위치: 폰의 위치 앱(OwnTracks)이 집·회사를 드나들 때 하루 서버(/api/location/owntracks, core/location.mjs)로 알려 줍니다. -->
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/settings/">설정</a>
+      <h1 class="large-title">위치</h1>
+    </header>
+
+    <div id="location-off" class="card empty-card" hidden>
+      <strong>대중교통 권한이 필요해요</strong>
+      <p>관리자에게 대중교통을 켜 달라고 요청하세요.</p>
+    </div>
+
+    <div id="location-on" hidden>
+      <p class="group-note lead-note">집이나 회사를 나서고 도착하는 때를 하루가 알아채게 해요. 무료 앱 ‘OwnTracks’가 폰에서 지켜보다가 구역을 드나들 때만 하루 서버로 알려 줘요. 하루는 <strong>좌표를 저장하지 않고</strong> ‘언제, 어느 구역에 도착·출발’만 남겨요(30일).</p>
+
+      <h2 class="group-label">1. 위치 토큰</h2>
+      <section id="tokens" class="card group"></section>
+      <button id="new-token" class="text-button block-button" type="button">새 토큰 만들기</button>
+
+      <section id="token-card" class="card token-card" hidden>
+        <strong>새 토큰을 만들었어요</strong>
+        <p>이 화면을 나가면 토큰을 다시 볼 수 없어요. 남에게 보여 주지 마세요. 아래 ‘OwnTracks에 설정 넣기’를 쓰면 직접 입력할 필요가 없어요.</p>
+        <code id="token-value" class="token-value"></code>
+        <p>앱에 직접 입력할 때: 방식 HTTP, 주소는 아래, 아이디 haru, 비밀번호 칸에 위 토큰.</p>
+        <code id="manual-url" class="token-value"></code>
+      </section>
+
+      <h2 class="group-label">2. 지켜볼 구역</h2>
+      <section id="places" class="card group"></section>
+      <p class="group-note">대중교통에 저장한 길의 장소예요. 켠 장소 둘레 150m가 구역이 돼요. 이 좌표는 이 폰에서 OwnTracks 앱으로만 넘어가요.</p>
+
+      <h2 class="group-label">3. 폰에 넣기</h2>
+      <section class="card token-card">
+        <p id="setup-note">먼저 위에서 새 토큰을 만들어 주세요.</p>
+        <a id="open-app" class="pill-button link-button" href="#" aria-disabled="true">OwnTracks에 설정 넣기</a>
+        <button id="copy-link" class="pill-button" type="button" disabled>설정 링크 복사</button>
+      </section>
+      <ol class="card siri-steps">
+        <li>App Store나 Play 스토어에서 <strong>OwnTracks</strong>(무료)를 설치하고 한 번 열어, 위치 권한을 <strong>항상 허용</strong>으로 줘요. 알림 권한도 허용해요.</li>
+        <li>이 화면으로 돌아와 <strong>OwnTracks에 설정 넣기</strong>를 눌러요. 앱이 열리며 설정을 받을지 물으면 받아요. 버튼이 앱을 못 열면 <strong>설정 링크 복사</strong> 후 브라우저(Safari·Chrome) 주소 칸에 붙여 넣어 여세요.</li>
+        <li>앱 지도에 구역(동그라미)이 보이고, 방식이 <strong>큰 이동만</strong>(Significant)으로 돼 있으면 끝이에요.</li>
+        <li>폰은 테일스케일이 켜져 있어야 하루 서버에 닿아요. 꺼져 있던 동안의 사건은 앱이 모아 뒀다가 나중에 보내요.</li>
+      </ol>
+
+      <h2 class="group-label">4. 잘 오는지 보기</h2>
+      <section class="card group">
+        <label class="row">
+          <span class="row-text"><strong>구역을 드나들 때 알림</strong><small>도착·출발을 알아채면 휴대폰 알림 (시험용)</small></span>
+          <input id="notify" class="switch" type="checkbox">
+        </label>
+      </section>
+      <section id="events" class="card group event-list"></section>
+      <button id="refresh-events" class="text-button block-button" type="button">새로 고침</button>
+      <button id="clear-events" class="text-button block-button" type="button" hidden>기록 지우기</button>
+      <p class="group-note">폰을 잃어버렸거나 그만 쓰려면 위에서 토큰을 끊고, OwnTracks 앱을 지우세요.</p>
+    </div>
+  </main>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/location/location.js"></script>
+</body>
+</html>

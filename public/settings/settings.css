@@ -87,6 +87,11 @@
 .token-card strong { font-size: 16px; }
 .token-card p { margin: 6px 0 10px; font-size: 13px; color: var(--text-2); }
 .token-value { display: block; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; word-break: break-all; user-select: all; }
+/* 위치 */
+.link-button { display: inline-block; text-decoration: none; }
+.link-button[aria-disabled] { opacity: 0.45; }
+.token-card .pill-button + .pill-button { margin-left: 6px; }
+
 .siri-steps { margin: 0; padding: 14px 16px 14px 36px; font-size: 15px; line-height: 1.55; }
 .siri-steps li + li { margin-top: 8px; }
 .siri-steps ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-2); }

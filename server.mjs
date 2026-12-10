@@ -10,6 +10,7 @@ import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
 import {createWidgetRoutes} from './core/widget.mjs';
+import {createLocationRoutes} from './core/location.mjs';
 import {createSettingsStore} from './core/settings-store.mjs';
 import {createEdgeSpeaker, createOpenclawSpeaker, createSpeechRoutes} from './core/hunbis/speech.mjs';
 import {createLiveRoutes} from './core/hunbis/live.mjs';
@@ -70,11 +71,13 @@ export function createServerApp(db, env = process.env) {
   const live = createLiveRoutes({env, messenger});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
   const widget = createWidgetRoutes({db, calendar: modules.find(m => m.id === 'calendar')});
+  // 폰의 위치 앱(OwnTracks)이 집·회사를 드나들 때 알려 주는 주소 (/api/location/owntracks, 위치 전용 토큰, 좌표는 저장 안 함)
+  const location = createLocationRoutes({db, notify: push.notifyUser});
   // 계정을 지우면 대화·첨부도 같이 지우고, 하루 동기화가 오픈클로 비서까지 지움
   auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
     onAccountChange: () => autoSync.schedule(),
-    accountCleanup: [messenger.store.removeUser, push.store.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
+    accountCleanup: [messenger.store.removeUser, push.store.removeUser, location.store.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
     onAccountDelete: removed => messenger.removeUploads(removed.id).catch(error => console.error(`첨부 폴더 삭제 실패: ${error.message}`)),
   });
   console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
@@ -89,7 +92,7 @@ export function createServerApp(db, env = process.env) {
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...live.routes, ...widget]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...live.routes, ...widget, ...location.routes]});
 }
 
 export function startServer() {

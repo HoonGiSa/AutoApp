@@ -19,6 +19,7 @@ loadMe().then(me => {
   // 시리 단축어 줄: 하루를 쓸 수 있는 계정만 (관리자는 항상)
   const local = me.enabled === false && ['127.0.0.1', 'localhost'].includes(location.hostname);
   document.getElementById('widget-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('calendar'));
+  document.getElementById('location-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('transit'));
   document.getElementById('siri-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('hunbis'));
   if (me.account) {
     document.getElementById('account-title').textContent = me.account.name;

@@ -43,6 +43,11 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   widget.mjs            휴대폰 홈 화면 위젯용 읽기 주소(/api/widget/calendar: 그리기 좋게 계산한 월 달력·다가오는 일정, 위젯 전용 토큰 scopes `widget`,
                         시리·MCP 토큰과 서로 못 씀, 쿠키 로그인 안 받음, 숨긴 캘린더·메모·장소는 안 보냄)와 토큰 만들기·끊기. 웹앱은 폰 위젯을 못 내서
                         아이폰 Scriptable 앱이 이 주소를 읽어 그림. 색은 WIDGET_COLORS(style.css --cal-<색>과 같게, 테스트가 검사)
+  location.mjs          위치 사건 받기(/api/location/...): 폰의 위치 앱 OwnTracks(아이폰·안드로이드 같음, '큰 이동만' 방식 + 집·회사 구역)가 구역을 드나들 때
+                        스스로 POST /api/location/owntracks 로 알림(HTTP Basic 비밀번호 칸에 위치 전용 토큰, scopes `location`, 시리·위젯·MCP 토큰과 서로 못 씀,
+                        대중교통 권한 계정만, 응답은 앱이 기대하는 `[]`). **좌표는 읽지 않고 버림** — location_events(location-store.mjs)에 사건 종류(enter·leave·move·ping…)·
+                        구역 이름·폰 시각·받은 시각·정확도만 30일. 서버가 폰에 묻는 방식(오픈클로 앱 location.get)은 아이폰이 앱을 재워 못 받아서 이 방식으로 바꿈(2026-12-10).
+                        구역 알림(시험용)은 계정별 저장 'haru-location-v1' {notify}. 출퇴근 안내 등은 createLocationRoutes의 onEvent에 붙임(아직 안 붙임)
   messenger-store.mjs   대화 목록·글·첨부 정보 SQL (chat_conversations·chat_messages·chat_files)
   user-data.mjs         계정별 저장 API (/api/account/data, 저장할 수 있는 이름 목록 USER_DATA_KEYS) + settings-store.mjs(user_settings SQL)
   db.mjs                DB(node:sqlite) 열기·변경 파일 적용·하루 한 번 백업·무작위 ID(newId)
@@ -77,8 +82,8 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  account/ display/ notifications/ siri/ widget/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
-                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사. 그 스크립트는 그리는 코드 haru-calendar-draw.js를 하루에서 받아 실행 — 위젯 모양은 이 파일만 고치면 폰에 다시 붙여 넣지 않아도 바뀜) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
+  account/ display/ notifications/ siri/ widget/ location/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+                        화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 시리 단축어(하루 권한 계정만, 토큰·만드는 법) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사. 그 스크립트는 그리는 코드 haru-calendar-draw.js를 하루에서 받아 실행 — 위젯 모양은 이 파일만 고치면 폰에 다시 붙여 넣지 않아도 바뀜) / 위치(대중교통 권한 계정만, 위치 토큰 + OwnTracks 설정 링크 owntracks:///config?inline=<base64>: 받는 주소·토큰·'큰 이동만'·저장한 길의 장소를 구역(150m)으로, 계산은 location/config.js, 받은 사건 목록) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
 public/widget/calendar/ 안드로이드 홈 화면 위젯용 캘린더 화면(웹 페이지 위젯 앱이 띄움): 로그인 없이 열리고(TOKEN_PAGES) 주소의 #t=<위젯 토큰>으로
                         /api/widget/calendar 를 읽어 그림, 하단 탭·shell.js 없음, 누르면 /calendar/ (안드로이드는 설치한 앱이 엶)
