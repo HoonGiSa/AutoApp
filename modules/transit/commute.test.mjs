@@ -87,11 +87,11 @@ test('two stops before a transfer the next ride is announced, only on that journ
   assert.deepEqual(await ask({trips: [{...trip, pinnedRoutes: []}]}), []);
 });
 
-test('transfer regions skip rides too short to warn about and routes without a transfer', () => {
+test('a ride of one stop gets its region where it is boarded; routes without a transfer get none', () => {
   assert.deepEqual(transferPlaces(trip, fast), [], '갈아타지 않는 경로');
   const short = {...usual, segments: [{...bus, stations: stations(['회사앞', '시청역'])}, subway, {...bus, start: '집앞역', stations: stations(['집앞역', '마', '집앞'])}]};
   const places = transferPlaces(trip, short);
-  assert.deepEqual(places.map(p => [p.name, p.stop, p.transfer.ride]), [['퇴근 환승1', '시청', 2]], '첫 구간이 두 정거장이 안 되면 출발 안내와 겹쳐 뺌, 다음 구간은 탄 곳');
+  assert.deepEqual(places.map(p => [p.name, p.stop, p.transfer.ride]), [['퇴근 환승1', '회사앞', 1], ['퇴근 환승2', '시청', 2]], '한 정거장만 타는 구간은 탄 곳(한 정거장 전), 첫 구간도 만듦');
   assert.deepEqual(transferPlaces(trip, undefined), []);
 });
 

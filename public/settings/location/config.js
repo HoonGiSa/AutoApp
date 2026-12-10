@@ -3,7 +3,7 @@
 
 export const REGION_RADIUS = 150; // 구역 반지름(m). 너무 작으면 드나드는 것을 놓치고, 크면 일찍 알림
 export const REGIONS_MAX = 10; // 아이폰은 앱 하나가 구역을 20개까지 지켜봄
-export const TRANSFER_RADIUS = 250; // 환승 두 정거장 전 정류장 구역(m). 타고 지나가므로 조금 넓게
+export const TRANSFER_RADIUS = 250; // 환승 한두 정거장 전 정류장 구역(m). 타고 지나가므로 조금 넓게
 export const TRANSFERS_MAX = 8;
 const WALK = 3;
 
@@ -26,16 +26,15 @@ export function placesFromTrips(trips) {
   return places.slice(0, REGIONS_MAX);
 }
 
-// 환승 안내용 구역: 지금 안내하는 경로(route)에서 갈아타기 두 정거장 전 정류장. 그 구역에 들어오면 서버가 다음에 탈 것의 도착 정보를 알려 줌(modules/transit/commute.mjs).
+// 환승 안내용 구역: 지금 안내하는 경로(route)에서 갈아타기 한두 정거장 전 정류장. 그 구역에 들어오면 서버가 다음에 탈 것의 도착 정보를 알려 줌(modules/transit/commute.mjs).
 //   → [{name: '퇴근 환승1', stop: '○○정류장', lat, lon, rad, salt, transfer: {trip: 길 id, ride: 다음에 탈 것의 차례(0부터), at: 다음 승차 지점 이름}}]
-// 두 정거장이 안 되는 짧은 구간은 탄 곳을 쓰고, 그게 길의 첫 승차 지점이면(출발 안내와 겹침) 만들지 않음
+// 한두 정거장 전: 두 정거장 전 정류장, 한 정거장만 타는 구간은 탄 곳(한 정거장 전). 길의 첫 승차 지점이 되더라도 만듦(사용자 결정 2026-12-10 — 타러 갔을 때 다음 환승 도착 정보)
 export function transferPlaces(trip, route) {
   const rides = (route?.segments || []).filter(segment => segment.type !== WALK);
   const places = [];
   for (let index = 0; index < rides.length - 1; index += 1) {
     const stations = Array.isArray(rides[index].stations) ? rides[index].stations : [];
     const at = Math.max(0, stations.length - 3);
-    if (at === 0 && index === 0) continue;
     const stop = stations[at];
     const lat = Number(stop?.y);
     const lon = Number(stop?.x);
