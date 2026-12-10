@@ -38,7 +38,7 @@ test('leaving the start of a saved trip tells the next arrival first, then the r
   const {commute, calls} = setup();
   const [notice] = await commute.notices({event: leave(), trips: [trip], prefs: {guide: true}, recent: [leave()], receivedAt: T0 + 20_000});
   assert.equal(notice.title, '퇴근 · 회사 → 집');
-  assert.equal(notice.body, '회사앞 5626: 약 3분 후 · 2정류장 전, 약 9분 후 / 5714: 도착 정보 없음\n버스 5626/5714 → 지하철 2호선 · 45분 · 환승 1번', '즐겨찾기한 경로가 가장 빠른 경로보다 먼저');
+  assert.equal(notice.body, '회사앞 5626: 이번 약 3분 후 · 2정류장 전 | 다음 약 9분 후\n5714: 도착 정보 없음\n버스 5626/5714 → 지하철 2호선 · 45분 · 환승 1번', '즐겨찾기한 경로가 가장 빠른 경로보다 먼저');
   assert.equal(notice.url, '/transit/');
   assert.equal(calls.length, 1);
 

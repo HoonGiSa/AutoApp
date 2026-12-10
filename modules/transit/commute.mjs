@@ -41,15 +41,17 @@ export const ridesOf = route => (route?.segments || []).filter(segment => segmen
 // '수도권 7호선' → '지하철 7호선' (화면의 노선 표시와 같은 줄임)
 const lineName = ride => `${KIND[ride.type] || ''} ${ride.lines.slice(0, 2).map(shortLine).join('/')}`.trim();
 
-// 승차 지점 하나의 도착 정보 → "5626: 약 3분 후 · 2정류장 전, 약 9분 후 / 5714: 곧 도착"
+// 승차 지점 하나의 도착 정보 → "5626: 이번 약 3분 후 · 2정류장 전 | 다음 약 9분 후" (노선마다 한 줄)
+// '이번·다음'을 붙여 두 대가 따로 보이게 함(쉼표로만 이으면 한 대로 읽힘, 사용자 지적 2026-12-10)
 export function arrivalLine(group) {
   const parts = (group?.items || []).map(item => {
     const name = shortLine(item.label || item.line || '');
     const next = (item.arrivals || []).slice(0, 2).map(arrival => arrival.message).filter(Boolean);
-    if (next.length) return `${name}: ${next.join(', ')}`;
+    if (next.length === 1) return `${name}: ${next[0]}`;
+    if (next.length) return `${name}: ${next.map((message, index) => `${index ? '다음' : '이번'} ${message}`).join(' | ')}`;
     return item.status === 'empty' ? `${name}: 도착 정보 없음` : '';
   }).filter(Boolean);
-  return parts.slice(0, 3).join(' / ');
+  return parts.slice(0, 3).join('\n');
 }
 
 // "버스 5626 → 지하철 2호선 · 45분 · 환승 1번"
