@@ -84,9 +84,13 @@ export function createLocationRoutes({db, notify, onEvent = () => {}, now = Date
     return found.account;
   }
 
-  const wantsNotice = userId => {
-    try { return JSON.parse(settings.list(userId)[LOCATION_KEY] || 'null')?.notify === true; } catch { return false; }
+  // 계정별 저장 값 {notify, sent: [{name, tst, rid}]}. sent = 화면이 폰 앱에 넣었다고 기억한 구역(이름·번호만)
+  const prefsOf = userId => {
+    try { return JSON.parse(settings.list(userId)[LOCATION_KEY] || 'null') || {}; } catch { return {}; }
   };
+  // 지금 쓰는 구역인지: 하루에서 뺀 장소의 구역이 폰 앱에 남아 있을 수 있음(안드로이드는 링크로 못 지움) → 그런 구역의 사건은 기록만 하고 알림·후속 처리는 안 함.
+  // 넣은 기록이 아예 없는 계정(손으로 구역을 만든 경우)은 모두 쓰는 구역으로 봄
+  const isCurrentPlace = (prefs, place) => !Array.isArray(prefs.sent) || prefs.sent.some(item => item?.name === place);
 
   async function receive({req}) {
     const account = who(req);
@@ -95,7 +99,10 @@ export function createLocationRoutes({db, notify, onEvent = () => {}, now = Date
     const received = now();
     if (!store.add({userId: account.id, ...event, now: received})) return [];
     log.log(`위치 사건: ${event.kind} (${Math.max(0, Math.round((received - event.at) / 1000))}초 뒤 도착)`); // 구역 이름·좌표는 안 남김
-    if ((event.kind === 'enter' || event.kind === 'leave') && notify && wantsNotice(account.id)) {
+    const transition = event.kind === 'enter' || event.kind === 'leave';
+    const prefs = transition ? prefsOf(account.id) : {};
+    if (transition && !isCurrentPlace(prefs, event.place)) return [];
+    if (transition && notify && prefs.notify === true) {
       const late = Math.round((received - event.at) / 1000);
       Promise.resolve(notify(account.id, {
         title: `위치 · ${event.place || '구역'} ${event.kind === 'enter' ? '도착' : '출발'}`,

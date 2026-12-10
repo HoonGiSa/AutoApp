@@ -105,6 +105,14 @@ test('a phone alert goes out on enter and leave only when the account turned it 
   assert.equal(sent[0].userId, me.id);
   assert.equal(sent[0].title, '위치 · 회사 도착');
   assert.equal(sent[0].body, '09:01 (서버에는 4분 뒤 도착)');
+
+  // 하루에서 뺀 장소의 구역이 폰에 남아 있어도 알리지 않음 (지금 넣어 둔 구역만)
+  createSettingsStore(db).set(me.id, LOCATION_KEY, JSON.stringify({notify: true, sent: [{name: '회사', tst: 1, rid: 'haru1'}]}), NOW);
+  await post(basic(token), {_type: 'transition', event: 'enter', desc: '옛 회사', tst: NOW / 1000 + 200});
+  assert.equal(sent.length, 1, '목록에 없는 구역은 알림 없음');
+  await post(basic(token), {_type: 'transition', event: 'leave', desc: '회사', tst: NOW / 1000 + 260});
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].title, '위치 · 회사 출발');
 });
 
 test('toLocationEvent keeps the device time but never a time from the future', () => {
