@@ -52,7 +52,7 @@ export function createSiriRoutes({db, messenger, now = Date.now, waitMs = SIRI_W
 
   async function ask({req, body}) {
     const account = who(req);
-    if (!account) return fail(401, '하루 시리 토큰이 맞지 않아요. 하루 설정의 시리 단축어에서 토큰을 다시 만들어 주세요.');
+    if (!account) return fail(401, '하루 시리 토큰이 맞지 않아요. 하루 설정의 음성 대화에서 토큰을 다시 만들어 주세요.');
     if (!canUse(account, HUNBIS)) return fail(403, '이 계정은 하루를 쓸 수 없어요.');
     let chat;
     try {

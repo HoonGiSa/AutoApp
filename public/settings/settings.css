@@ -87,6 +87,9 @@
 .token-card strong { font-size: 16px; }
 .token-card p { margin: 6px 0 10px; font-size: 13px; color: var(--text-2); }
 .token-value { display: block; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; word-break: break-all; user-select: all; }
+/* 음성 대화: 아이폰 | 안드로이드 고르기 */
+.phone-switch { margin: 0 0 18px; }
+
 /* 위치 */
 .link-button { display: inline-block; text-decoration: none; }
 .link-button[aria-disabled] { opacity: 0.45; }
