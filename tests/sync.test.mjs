@@ -58,13 +58,13 @@ test('chat room settings follow the account: old device-only values move into th
   const data = new Map([['haru-live-mode-v1', '1'], ['haru-live-voice-v1', 'sol'], ['haru-hunbis-font-v1', '3'], ['haru-voice-volume-v1', '2']]);
   const storage = {getItem: key => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key)};
   migrateOldPrefs(storage);
-  assert.deepEqual(readPrefs(storage), {liveMode: true, liveVoice: 'sol', font: 3, volume: 2});
+  assert.deepEqual(readPrefs(storage), {font: 3, volume: 2}, '걷어낸 실시간 대화 설정은 안 옮김');
   assert.deepEqual([...data.keys()], [PREFS_KEY], '예전 이름은 지움');
   // 계정 값에 이미 있는 항목은 예전 값으로 덮지 않음
-  data.set('haru-live-mode-v1', '0');
+  data.set('haru-hunbis-font-v1', '1');
   migrateOldPrefs(storage);
-  assert.equal(readPrefs(storage).liveMode, true);
-  savePref('liveVoice', 'cove', storage);
-  assert.deepEqual(readPrefs(storage), {liveMode: true, liveVoice: 'cove', font: 3, volume: 2});
+  assert.equal(readPrefs(storage).font, 3);
+  savePref('volume', 1, storage);
+  assert.deepEqual(readPrefs(storage), {font: 3, volume: 1});
   assert.ok(SYNCED_KEYS.includes(PREFS_KEY));
 });

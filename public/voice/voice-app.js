@@ -7,7 +7,7 @@ import {toast} from '/shell.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
 import {migrateOldPrefs} from '/hunbis/prefs.js';
 
-migrateOldPrefs(); // 예전에 이 기기에만 두던 대화방 설정 값을 계정 값으로 (실시간 대화 켜기·목소리·소리 크기는 계정을 따라감)
+migrateOldPrefs(); // 예전에 이 기기에만 두던 대화방 설정 값을 계정 값으로 (소리 크기는 계정을 따라감)
 
 const GREETING = '네, 말씀하세요.'; // 열렸다는 걸 소리로 알림 (화면을 안 보고 말로 열기 때문)
 const note = document.getElementById('voice-note');

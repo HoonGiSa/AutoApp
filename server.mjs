@@ -13,7 +13,6 @@ import {createWidgetRoutes} from './core/widget.mjs';
 import {createLocationRoutes} from './core/location.mjs';
 import {createSettingsStore} from './core/settings-store.mjs';
 import {createEdgeSpeaker, createOpenclawSpeaker, createSpeechRoutes} from './core/hunbis/speech.mjs';
-import {createLiveRoutes} from './core/hunbis/live.mjs';
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
@@ -65,10 +64,8 @@ export function createServerApp(db, env = process.env) {
   const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
-  // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선히·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
+  // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
-  // 하루 실시간 음성 대화 (/api/hunbis/live/...): 화면 ⇄ 하루 서버 ⇄ 오픈클로 실시간 음성, 주고받은 말은 하루 대화에 저장
-  const live = createLiveRoutes({env, messenger});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
   const widget = createWidgetRoutes({db, calendar: modules.find(m => m.id === 'calendar')});
   // 폰의 위치 앱(OwnTracks)이 집·회사를 드나들 때 알려 주는 주소 (/api/location/owntracks, 위치 전용 토큰, 좌표는 저장 안 함)
@@ -92,7 +89,7 @@ export function createServerApp(db, env = process.env) {
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...live.routes, ...widget, ...location.routes]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
 }
 
 export function startServer() {

@@ -130,7 +130,7 @@ export function createOpenclawSpeaker({env = process.env, spawnImpl = spawn, tim
 // 그 계정으로 로그인한 기기는 모두 같은 목소리로 읽음(안드로이드만 '폰 목소리'를 기기에서 따로 고를 수 있음, voice.js).
 export const SPEECH_VOICES = [
   {id: 'injoon', name: '인준', detail: '남성', voice: 'ko-KR-InJoonNeural'},
-  {id: 'sunhi', name: '선히', detail: '여성', voice: 'ko-KR-SunHiNeural'},
+  {id: 'sunhi', name: '선희', detail: '여성', voice: 'ko-KR-SunHiNeural'},
   {id: 'hyunsu', name: '현수', detail: '남성', voice: 'ko-KR-HyunsuMultilingualNeural'},
 ];
 export const DEFAULT_SPEECH_VOICE = 'injoon';

@@ -168,17 +168,10 @@
       <span class="font-small" aria-hidden="true">크게</span>
     </div>
     <p class="group-note">하루 목소리로 읽을 때 적용돼요. 많이 키우면 소리가 조금 거칠어질 수 있어요.</p>
-    <div id="live-settings" hidden>
-      <div class="group-label">실시간 음성 대화</div>
-      <label class="row card reply-notify">
-        <span class="row-text"><strong>전화하듯 바로 대화</strong><small>시험 중이에요. 끄면 말이 끝난 뒤 보내고 읽어 주는 기존 방식</small></span>
-        <input id="live-mode" class="switch" type="checkbox">
-      </label>
-    </div>
-    <!-- 하루 목소리: 실시간 대화를 켰으면 실시간 목소리 9개, 껐으면 읽어 주는 목소리 3개 (둘 다 계정에 저장) -->
+    <!-- 하루 목소리: 음성 대화 답을 읽어 주는 목소리 (계정에 저장) -->
     <div id="voice-pick" hidden>
-      <div class="group-label">하루 목소리 <span id="live-voice-label" class="font-label"></span></div>
-      <div id="live-voices" class="live-voices card" role="radiogroup" aria-label="하루 목소리"></div>
+      <div class="group-label">하루 목소리 <span id="voice-label" class="font-label"></span></div>
+      <div id="voice-choices" class="voice-choices card" role="radiogroup" aria-label="하루 목소리"></div>
       <p id="voice-pick-note" class="group-note"></p>
     </div>
     <div class="group-label">알림</div>

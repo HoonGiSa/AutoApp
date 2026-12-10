@@ -130,32 +130,6 @@ function applyVoice(report) {
   report.push(`하루 목소리를 ${VOICE.speakerVoice}로`);
 }
 
-// 실시간 음성 대화 (2026-12-09, 하루 앱 음성 시트 → core/hunbis/live.mjs → 게이트웨이 talk.session.*):
-// 소리를 그대로 주고받는 모델(ChatGPT 로그인으로 쓰는 gpt-live-1-codex)이 듣고 말하고, 도구가 필요한 질문은 그 계정의 하루 비서에게 맡김(agent-consult).
-// 맡긴 일은 빠른 모드·낮은 생각 수준으로(날씨 질문 기준 말 끝 → 답 10~13초 → 7초쯤, 2026-12-09 측정. 빠른 모드가 ChatGPT 사용량을 더 쓰는지는 확인 못 함).
-// instructions(이름·말투)는 넣어 두지만 지금 모델은 따르지 않음: 잡담은 "ChatGPT"라고 반말로 답함(확인함). 하루 비서에게 맡긴 답만 하루 말투.
-// 그래서 이름·존댓말은 하루 서버가 대화 시작 때 말로 먼저 부탁함(core/hunbis/live.mjs의 부탁 말).
-// 모든 말을 비서에게 맡기는 consultRouting: force-agent-consult는 이 모델에서 못 씀(세션이 안 만들어짐 → 넣지 말 것). 목소리는 세션마다 화면에서 고른 것을 보냄.
-export const LIVE = {
-  realtime: {
-    provider: 'openai', mode: 'realtime', brain: 'agent-consult',
-    instructions: '너는 가족 앱 "하루"의 AI 비서이고 이름도 하루다. 자신을 ChatGPT라고 소개하지 않는다. 항상 한국어 존댓말(해요체)로만 말하고 반말은 절대 쓰지 않는다. 두세 문장으로 짧고 자연스럽게 말한다. 목록·링크·기호는 읽지 않는다. '
-      + '일정·날씨·대중교통처럼 사용자의 정보나 지금 상황이 필요한 질문은 추측하지 말고 반드시 에이전트에게 맡겨 확인한 뒤 답한다. 맡기는 동안에는 "잠깐만요, 확인해 볼게요"처럼 짧게만 말한다.',
-  },
-  consultFastMode: true,
-  consultThinkingLevel: 'low',
-};
-function applyLive(report) {
-  const now = configGet('talk') || {};
-  const same = Object.entries(LIVE.realtime).every(([key, value]) => now.realtime?.[key] === value)
-    && now.consultFastMode === LIVE.consultFastMode && now.consultThinkingLevel === LIVE.consultThinkingLevel;
-  if (same) return;
-  configSet('talk.realtime', {...now.realtime, ...LIVE.realtime});
-  configSet('talk.consultFastMode', LIVE.consultFastMode);
-  configSet('talk.consultThinkingLevel', LIVE.consultThinkingLevel);
-  report.push('실시간 음성 대화 설정');
-}
-
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -169,7 +143,6 @@ export function main() {
   const report = [];
   applySpeedSettings(report);
   applyVoice(report);
-  applyLive(report);
   applyRetention(report);
 
   for (const account of users) {

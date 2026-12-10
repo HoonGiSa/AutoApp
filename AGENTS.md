@@ -28,15 +28,12 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
-  hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. **계정마다 고른 목소리**(인준·선히·현수, 마이크로소프트 한국어 음성, MP3):
+  hunbis/speech.mjs     하루 목소리(/api/hunbis/speech): 음성 대화 답을 소리 파일로. **계정마다 고른 목소리**(인준·선희·현수, 마이크로소프트 한국어 음성, MP3):
                         오픈클로에 든 node-edge-tts를 오픈클로 설치 폴더에서 불러 직접 읽음(요청마다 목소리 지정, 0.6초쯤, 거절(429)이면 한 번 다시, HARU_EDGE_VOICE=0이면 안 씀).
                         고른 목소리는 계정에 저장(user_settings 'haru-speech-voice-v1', /api/hunbis/speech/voices·voice·sample(들어 보기, 서버가 기억)) → 그 계정의 모든 기기에 적용.
                         게이트웨이 tts.speak·tts.convert는 목소리·비서를 지정할 수 없어서(2026-12-09 확인) 직접 부르는 것. 안 되면 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
                         읽을 글이 마이크로소프트 서버로 감, 명령은 셸 없이 node로 실행, HARU_OPENCLAW_VOICE=0이면 안 씀),
                         안 되면 미니서버 윈도우 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로, WAV). 둘 다 안 되면 503
-  hunbis/live.mjs       하루 실시간 음성 대화(/api/hunbis/live/...: voices·sample·start·audio·events·interrupt·stop, 하루 권한). 화면 ⇄ 하루 서버 ⇄ 게이트웨이
-                        (talk.session.*, gateway-relay, 16비트 PCM 24kHz). 화면은 게이트웨이에 직접 안 붙음(토큰을 폰에 안 줌) — 서버가 SDK(GatewayClient)로
-                        연결 하나를 열어 두고 계정별 세션을 중계. 자세한 규칙은 아래 '하루 규칙'의 실시간 음성 대화
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
@@ -103,17 +100,13 @@ public/hunbis/          하루 탭(하루 메신저): 카카오톡식 말풍선 
                         답 소리 크기(voice-volume.js): 하루 목소리 WAV를 틀기 전에 키움(tanh로 작은 소리를 끌어올림, 아이폰은 audio.volume을 못 바꿈).
                         MP3로 온 소리(인준)는 먼저 브라우저로 풀어 WAV로 바꾸고 앞뒤 무음을 자름(OfflineAudioContext → trimSilence → pcmToWav).
                         안드로이드도 하루 목소리가 먼저(2026-12-09 통일 — 서버 목소리가 빨라짐), 못 받으면 폰 목소리(speechSynthesis). 빅스비 목소리는 앱에 공개 안 됨.
-                        대화방 설정 '하루 목소리': 실시간 대화를 껐으면 인준·선히·현수(계정에 저장, 모든 기기 같음), 켰으면 실시간 목소리 9개(이것도 계정에 저장).
+                        대화방 설정 '하루 목소리': 인준·선희·현수 고르기·들어 보기(계정에 저장, 모든 기기 같음).
                         페이지 보안 정책에 media-src blob: (받은 소리 파일 재생).
                         끝내는 말·음성 안내(VOICE_HINT)·읽기용 글(plainText)은 voice-rules.js(시리 단축어 서버와 같이 씀). 조용하면 멈추고 동그라미를 누르면 다시 들음.
                         앱 바로가기 '음성 대화'(manifest shortcuts, /hunbis/?voice)는 시트만 엶(마이크는 사용자가 눌러야 켜짐)
-                        실시간 대화(live.js, **기본 꺼짐** — 대화방 설정에서 켠 계정만, 시험 중 2026-12-09): 켰고 서버가 할 수 있으면(/api/hunbis/live/voices) 같은 음성 시트가 실시간 대화로 시작(전화하듯 바로 대답, 말하는 중 끼어들기).
-                        마이크(getUserMedia) → 24kHz로 낮춰 0.12초마다 POST, 답 소리는 흘러오는 줄(NDJSON)을 받아 AudioContext로 바로 틂(웹소켓·워커 없음 = 보안 정책 그대로).
-                        못 하면(서버 꺼짐·오류) 위의 기존 방식으로 넘어감. 대화방 설정: 실시간 대화 켜고 끄기, 하루 목소리 9개 고르기·들어 보기.
-                        **대화방 설정은 계정을 따라감**(사용자 결정 2026-12-10): 실시간 대화 켜기·실시간 목소리·글자 크기·답 소리 크기를 값 하나
+                        **대화방 설정은 계정을 따라감**(사용자 결정 2026-12-10): 글자 크기·답 소리 크기를 값 하나
                         (`haru-hunbis-prefs-v1`, prefs.js)로 묶어 계정별 저장에 태움 → 모든 기기와 '하루 음성' 앱이 같은 값. 새 설정도 기기가 아니라 계정에 저장할 것
                         (기기에만 두는 것은 캐시·마지막으로 본 화면·알림 구독처럼 설정이 아닌 것뿐).
-                        live.js는 다른 파일을 불러오지 않음(서버 테스트가 계산 함수를 그대로 불러 씀)
 public/voice/           '하루 음성': 따로 홈 화면에 설치하는 음성 전용 앱(자기 manifest: id·scope·start_url 모두 /voice/, 하단 탭 없음, shell.js는 토스트만 씀).
                         열면(켜 둔 앱으로 돌아와도) 누르지 않고 음성 대화 시작(voice.start({auto: true})), 대화는 하루 메신저 API 그대로라 하루 탭 목록에 남음.
                         웹앱은 손으로 열었는지 말로 열었는지 알 수 없어서 말로 열 때만 쓰는 문을 따로 둔 것 — 안드로이드 '하이 빅스비, 하루 음성 열어 줘'.
@@ -239,22 +232,12 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
   도구 정책에서 `group:openclaw`을 막으면 웹 검색·웹 읽기·PDF까지 막힙니다(기본 도구 전체 묶음). PC 차단은 runtime·fs·automation 등 개별 묶음으로.
 - 하루 목소리(하루 동기화가 유지): `tts.provider: microsoft`, `tts.providers.microsoft.speakerVoice`(hunbis-sync.mjs VOICE, 열쇠 필요 없음). `tts.auto`는 꺼 둠(켜면 모든 답에 소리가 붙음).
-  게이트웨이 tts.speak는 글만 받고 목소리는 설정에서 정해짐. 실시간 음성(GPT-Live, ChatGPT 로그인으로 Plus에서 열림 확인 2026-12-09)은 아직 안 씀.
-- 실시간 음성 대화(core/hunbis/live.mjs, 하루 동기화가 설정 유지 — hunbis-sync.mjs LIVE): 게이트웨이 `talk.session.create {mode: realtime, transport: gateway-relay,
-  brain: agent-consult, voice, sessionKey}` — sessionKey는 글 대화와 같은 `agent:<비서>:openresponses-user:<대화 session>`이라 계정별 비서·권한 그대로고,
-  게이트웨이가 주고받은 말을 그 세션에 붙여 글로 이어 물어도 기억함. 하루 서버도 끝난 말(transcript final)을 하루 대화 기록에 글로 저장(새 대화 제목은 첫 말, 한마디도 없으면 대화를 지움).
-  듣고 말하는 모델은 ChatGPT 로그인으로 쓰는 `gpt-live-1-codex`(열쇠 필요 없음, 목소리 arbor·breeze·cove·ember·juniper·maple·sol·spruce·vale).
-  도구가 필요한 질문만 하루 비서에게 맡김 → 잡담은 음성 모델이 직접 답함. 이 모델은 설정의 지시(talk.realtime.instructions)·steer를 안 따르고("나는 ChatGPT야", 반말)
-  **사용자가 말로 한 부탁만 따름** → 연결되면 서버가 부탁 말(live-intro.wav "너 이름은 하루이고, 앞으로 나한테 존댓말만 해. 마무리 멘트를 들으면 '고생하셨습니다' 말하고 이거 이해했으면 '네, 하루입니다.'라고만 말해."(사용자가 정한 말), INTRO_TEXT)을 소리로 먼저 보냄.
-  하루가 "네, 하루입니다"라고 답하는 소리부터 화면에 준비 신호(그 말과 답은 기록·화면에 안 남김, 그동안 폰 마이크 소리는 버림). 듣기 시작이 10초쯤 늦어짐, 끄려면 HARU_LIVE_INTRO=0.
-  끝내기: 음성 모델은 [대화 끝] 표시를 못 붙임 → 사용자의 끝내는 말(isEndWord) 또는 **하루의 대답이 작별 인사로 끝나면**(voice-rules.js isFarewell, 끝 두 문장) 끝 표시를 보내고
-  화면이 마지막 말을 다 튼 뒤 1.5초 지나 마이크를 끔. 끝인사 판단은 부탁 말로 모델에게 맡김("고생하셨습니다"라고 답함 → isFarewell이 알아봄, 사용자 결정). 나머지 작별 인사 규칙은 그 말을 빼먹었을 때의 안전망.
-  "지금은 ~라고만 하세요"라고 넣었을 땐 뒤 질문에도 그 말만 했음. 지금 문구("이해했으면 ~라고만 말해")는 괜찮았음(실제 대화 5번) — 문구를 바꾸면 뒤 질문까지 시험할 것. (
-  모든 말을 비서에게 맡기는 `consultRouting: force-agent-consult`는 이 모델에서 세션이 안 만들어짐 — OpenAI API 열쇠가 있는 gpt-realtime 계열에서만. 2026-12-09 확인).
-  게이트웨이 주의: 준비(ready, 만든 뒤 ~2초) 전에 온 소리는 버림 → 서버가 모아 뒀다 보냄. 하루가 말하지 않을 때도 무음을 계속 보냄 → 0.5초 넘는 무음은 화면에 안 보냄.
-  끼어들면 게이트웨이가 알아서 말을 멈춤(따로 신호는 없음, 소리가 실시간 속도로 와서 화면에 쌓인 소리도 거의 없음). 소리는 실제 속도로 보내야 함(느리게 보내면 말이 끊긴 것으로 들음).
-  속도(날씨 질문, 말 끝 → 답 시작): 대화의 첫 질문 ~12초, 그 뒤 ~9초(맡긴 일은 빠른 모드·낮은 생각 수준). 잡담은 1초 안. 한 계정에 하나, 동시에 4개, 소리가 90초 안 오면·30분 넘으면 닫음.
-  목소리 견본은 `data/voice-samples/<id>.wav`(git 제외, 없으면 들어 보기 버튼이 안 보임). 끄려면 `HARU_LIVE_VOICE=0`. 로그엔 시작·끝(초·말 수)만, 말한 내용은 안 남김.
+  게이트웨이 tts.speak는 글만 받고 목소리는 설정에서 정해짐. 실시간 음성은 아래 참고.
+- 실시간 음성 대화(전화하듯 바로 대답·끼어들기)는 2026-12-09~10에 만들어 시험한 뒤 **걷어냄**(사용자 결정 2026-12-10). 이유: ChatGPT 로그인으로 쓰는 음성 모델(`gpt-live-1-codex`)은
+  잡담만 직접 답하고(하루 비서 설정·도구 없음, 이름·존댓말은 시작 때 부탁 말을 소리로 들려주는 꼼수로 맞춤, 시작 10초), 도구가 필요한 질문은 비서에게 맡겨 9~12초로 기존 방식보다 느림.
+  모든 말을 비서가 답하게 하는 `consultRouting: force-agent-consult`는 이 모델에서 세션이 안 만들어짐(OpenAI API 열쇠가 있는 gpt-realtime 계열만).
+  **오픈클로가 '음성 모델 + 비서가 전부 답하기'를 ChatGPT 로그인에서 지원하게 되면 그때 제공하는 설정에 맞춰 새로 만들 것.** 예전 구현은 git 기록(커밋 a27476b까지의
+  core/hunbis/live.mjs·public/hunbis/live.js·tests/hunbis-live.test.mjs, 게이트웨이 talk.session.* gateway-relay 중계)과 개발기록 '실시간 음성 마무리 정리'에 있음.
 - 답 속도(하루 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
