@@ -20,6 +20,7 @@ self.addEventListener('push', event => {
 });
 
 // 알림을 누르면: 열린 하루 화면이 있으면 그 화면을 앞으로 가져와 그 주소로, 없으면 새로 열기
+// 아이폰 홈 화면 앱은 열린 화면의 주소를 여기서 바꾸지 못할 때가 있어(다른 화면을 보던 채로 남음), 화면에도 '이 주소로 가라'고 알림(push.js가 받아서 이동)
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const target = new URL(event.notification.data?.url || '/', self.location.origin);
@@ -28,8 +29,9 @@ self.addEventListener('notificationclick', event => {
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     const open = windows.find(client => new URL(client.url).origin === target.origin);
     if (open) {
-      await open.focus();
-      if (open.url !== target.href) await open.navigate(target.href).catch(() => self.clients.openWindow(target.href));
+      if (open.url !== target.href) open.postMessage({type: 'haru-open', url: target.href});
+      await open.focus().catch(() => {});
+      if (open.url !== target.href) await open.navigate(target.href).catch(() => {});
       return;
     }
     await self.clients.openWindow(target.href);

@@ -3,6 +3,19 @@
 // 켜기(enablePush)는 알림 권한을 묻기 때문에 꼭 사용자가 누른 버튼·스위치 안에서 불러야 해요.
 import {getJson, postJson} from '/api.js';
 
+// 알림을 눌렀을 때 서비스 워커가 보낸 '이 주소로 가라'를 받아 이동 (sw.js notificationclick — 워커가 직접 못 옮기는 기기용)
+let listening = false;
+function listenOpen() {
+  if (listening) return;
+  listening = true;
+  navigator.serviceWorker.addEventListener('message', event => {
+    const {type, url} = event.data || {};
+    if (type !== 'haru-open' || typeof url !== 'string') return;
+    const target = new URL(url, location.origin);
+    if (target.origin === location.origin && target.href !== location.href) location.assign(target.href);
+  });
+}
+
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 // 아이폰·아이패드인데 홈 화면 앱이 아니라 Safari 탭에서 연 경우
@@ -11,6 +24,7 @@ export const needsHomeScreen = () => /iPhone|iPad|iPod/.test(navigator.userAgent
 
 export function registerWorker() {
   if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+  listenOpen();
   return navigator.serviceWorker.register('/sw.js').catch(() => null);
 }
 
