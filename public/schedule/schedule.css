@@ -1,0 +1,4 @@
+/* 예약 화면에만 있는 모양 (색·그림자는 공통 변수만) */
+.schedule-row .row-text strong { overflow-wrap: anywhere; }
+.schedule-row.off .row-text { opacity: .5; }
+.schedule-row .icon-button { flex: none; }

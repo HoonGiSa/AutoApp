@@ -157,6 +157,10 @@ async function openAccount(id) {
   for (const radio of document.querySelectorAll('input[name="role"]')) radio.checked = radio.value === account.role;
   $('field-active').checked = account.status === 'active';
   $('field-assistant').checked = account.features.includes(HUNBIS);
+  // 관리자는 스위치가 꺼져 있어도 다 쓸 수 있음(서버 canUse) → 헷갈리지 않게 안내
+  const adminNote = () => { $('admin-note').hidden = document.querySelector('input[name="role"]:checked')?.value !== 'admin'; };
+  for (const radio of document.querySelectorAll('input[name="role"]')) radio.onchange = adminNote;
+  adminNote();
 
   $('field-modules').replaceChildren(...(modules.length
     ? modules.map(module => switchRow(module.name, module.description, {value: module.id, checked: account.features.includes(module.id)}))

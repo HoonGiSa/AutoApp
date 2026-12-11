@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>예약 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/schedule/schedule.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <h1 class="large-title">예약</h1>
+    </header>
+
+    <section id="empty" class="card empty-card" hidden>
+      <strong>걸어 둔 예약이 없어요</strong>
+      <p>하루에게 말로 부탁해 보세요.<br>“20분 뒤에 빨래 꺼내라고 알려 줘”<br>“매주 월요일 8시에 분리수거 알려 줘”</p>
+    </section>
+
+    <section id="list" class="card group" aria-live="polite" hidden></section>
+    <h2 id="done-label" class="group-label" hidden>지난 예약</h2>
+    <section id="done" class="card group" hidden></section>
+    <p id="note" class="group-note" hidden>예약은 하루에게 말로 걸어요. 때가 되면 알림을 켠 기기로 알려 드려요. 끝난 예약은 하루 뒤에 목록에서 사라져요.</p>
+  </main>
+
+  <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
+    <div class="sheet-grip"></div>
+    <h2 id="delete-title" tabindex="-1" autofocus>예약 지우기</h2>
+    <p id="delete-text"></p>
+    <div class="sheet-actions">
+      <button id="delete-cancel" class="secondary" type="button">취소</button>
+      <button id="delete-confirm" class="primary-button" type="button">지우기</button>
+    </div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/schedule/schedule.js"></script>
+</body>
+</html>
