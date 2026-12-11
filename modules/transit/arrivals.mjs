@@ -26,6 +26,7 @@ const INCHEON_BUS_PROVIDERS = [6];
 const CACHE_MS = 30000;
 const CACHE_LIMIT = 300;
 const STALE_MS = 120000;
+const GHOST_MS = 5 * 60000; // 이만큼 넘게 지난 기록은 보여 주지 않음
 
 export function arrivalTargets(segment) {
   return (segment.lane || []).map(lane => {
@@ -71,24 +72,63 @@ export function parseSubway(data, target) {
       && target.nextStation
       && nextStationName(r.trainLineNm) === stationName(target.nextStation)
       && String(r.arvlCd) !== '2')
-    .map(r => ({
-      message: r.arvlMsg2 || '도착시간 정보 없음',
-      seconds: number(r.barvlDt) > 0 ? number(r.barvlDt) : null,
-      destination: r.bstatnNm || r.trainLineNm,
-      kind: r.btrainSttus || '열차',
-      sourceTime: r.recptnDt || null,
-      note: '같은 진행 방향의 열차입니다. 종착역·급행 정차 여부는 탑승 전 확인하세요.',
-    }));
+    .map(r => {
+      const arrival = {
+        message: r.arvlMsg2 || '도착시간 정보 없음',
+        seconds: number(r.barvlDt) > 0 ? number(r.barvlDt) : null,
+        destination: r.bstatnNm || r.trainLineNm,
+        kind: r.btrainSttus || '열차',
+        sourceTime: r.recptnDt || null,
+        away: stationsAway(r),
+        note: '같은 진행 방향의 열차입니다. 종착역·급행 정차 여부는 탑승 전 확인하세요.',
+      };
+      // 'N분 후'·'[N]번째 전역'처럼 시간이 흐르면 틀려지는 문구는 settle()이 지금 시각에 맞춰 다시 씀
+      const place = /\(([^)]*)\)\s*$/.exec(arrival.message)?.[1] || '';
+      if (arrival.seconds && /^\d+분/.test(arrival.message)) arrival.remake = {place};
+      else if (arrival.seconds === null && arrival.away >= 1 && /^\[\d+\]번째 전역/.test(arrival.message)) {
+        // 코레일 구간(1호선 등)은 시간을 안 주고 몇 정거장 전인지만 줌 → 정거장 수로 어림
+        arrival.seconds = estimateMinutes(arrival.away, arrival.kind === '급행') * 60;
+        arrival.remake = {place, away: arrival.away};
+        arrival.note += ' 도착 시간은 정거장 수로 어림한 값이에요.';
+      }
+      return arrival;
+    })
+    // 가까운 열차부터. 기관은 '행선지·급행별 첫째·둘째' 순으로 줘서 11정거장 밖 급행이 4정거장 밖 일반보다 앞에 오기도 함
+    // (2026-12-11 가산디지털단지 1호선에서 확인). 몇 정거장 전인지 모르는 것은 받은 순서대로 뒤에.
+    .map((arrival, index) => ({arrival, index}))
+    .sort((a, b) => (a.arrival.away ?? 999) - (b.arrival.away ?? 999) || a.index - b.index)
+    .map(item => item.arrival);
 }
+
+// 이 역까지 몇 정거장 남았는지: ordkey = 방향 1자리 + 순서 1자리 + 남은 정거장 3자리 + 행선지 + 급행 여부. 못 읽으면 null
+function stationsAway(row) {
+  const match = /^\d{2}(\d{3})/.exec(String(row.ordkey || ''));
+  return match ? Number(match[1]) : null;
+}
+
+// 시간 없이 '[N]번째 전역'만 주는 구간의 어림(분). 2026-12-11 25분 동안 잰 값(가산디지털단지·시청 1호선):
+// 일반은 정거장마다 2.5분쯤(4정거장 전 → 7~10분 뒤), 급행은 정차역이 적어 정거장마다 2분쯤. 늦게 잡으면 놓치므로 범위의 앞쪽으로.
+const estimateMinutes = (away, express) => Math.max(1, Math.floor(express ? away * 2 - 2 : away * 2.5 - 1.5));
 
 export function parseSeoulBus(data, target) {
   if (String(data.msgHeader?.headerCd) !== '0') throw new Error('서울 버스 서비스 인증·호출 한도 또는 응답 오류를 확인하세요.');
   const matches = array(data.msgBody?.itemList)
     .filter(r => String(r.busRouteId) === target.routeId && String(r.arsId).replace(/-/g, '') === target.arsId);
   if (matches.length > 1) throw new Error('같은 정류장의 운행 방향을 확정할 수 없습니다.');
-  return matches.flatMap(r => [r.arrmsg1, r.arrmsg2]
-    .filter(Boolean)
-    .map(message => ({message, seconds: null, destination: r.adirection || '', sourceTime: null})));
+  // 기관 문구('곧 도착'·'3분12초후[2번째 전]') 대신 남은 초(traTime)로 직접 씀: '곧 도착'이 3분 남았을 때도 나옴(2026-12-11 측정, 실제로는 2~4분 뒤 도착)
+  return matches.flatMap(r => [1, 2].flatMap(i => {
+    const message = r['arrmsg' + i];
+    if (!message) return [];
+    const seconds = number(r['traTime' + i]);
+    const stops = /\[(\d+)번째 전\]/.exec(message)?.[1];
+    const running = seconds > 0 && /후|곧/.test(message);
+    return [{
+      message: running ? `${seconds < 60 ? '곧 도착' : `약 ${Math.floor(seconds / 60)}분 후`}${stops ? ` · ${stops}정류장 전` : ''}` : message,
+      seconds: running ? seconds : null,
+      destination: r.adirection || '',
+      sourceTime: null,
+    }];
+  }));
 }
 
 export function parseGyeonggiBus(data, target) {
@@ -195,11 +235,34 @@ function unavailable(target, env) {
 }
 
 // 기관 생성 시각이 2분 넘게 지난 정보는 stale로 표시합니다 (숨기지는 않습니다).
+const sourceMs = s => (s ? Date.parse(s.replace(' ', 'T') + (/[Z+]|\+\d\d:\d\d$/.test(s) ? '' : '+09:00')) : NaN);
+
 function markStale(arrivals, now) {
   for (const arrival of arrivals) {
-    const s = arrival.sourceTime;
-    const time = s ? Date.parse(s.replace(' ', 'T') + (/[Z+]|\+\d\d:\d\d$/.test(s) ? '' : '+09:00')) : NaN;
+    const time = sourceMs(arrival.sourceTime);
     arrival.stale = Number.isFinite(time) && now - time > STALE_MS;
+    arrival.ghost = Number.isFinite(time) && now - time > GHOST_MS;
+  }
+  // 한참 지난 기록은 아예 뺌: 19분 전에 '도착'했다는 기록이 맨 앞에 남아 '이번 열차'로 보인 적이 있음(2026-12-11 시청 1호선)
+  for (let index = arrivals.length - 1; index >= 0; index -= 1) {
+    if (arrivals[index].ghost) arrivals.splice(index, 1);
+    else delete arrivals[index].ghost;
+  }
+}
+
+// 기관이 자료를 만든 뒤 흐른 시간만큼 남은 시간을 줄이고 문구를 다시 씀.
+// 지하철 자료는 보통 40초~1분 전에 만들어진 것인데 그대로 보여 주면 열차가 표시보다 1분 반쯤 일찍 옴(2026-12-11 측정).
+function settle(arrivals, now) {
+  for (const arrival of arrivals) {
+    const {remake} = arrival;
+    delete arrival.remake;
+    const made = sourceMs(arrival.sourceTime);
+    // 정거장 수 어림은 받은 시각 기준으로 잰 값이라 그대로 둠
+    if (arrival.seconds > 0 && !remake?.away && Number.isFinite(made) && now > made) arrival.seconds = Math.max(0, Math.round(arrival.seconds - (now - made) / 1000));
+    if (!remake) continue;
+    const place = remake.place ? ` (${remake.place})` : '';
+    if (remake.away) arrival.message = `약 ${Math.max(1, Math.round(arrival.seconds / 60))}분 후 · ${remake.away}정거장 전${place}`;
+    else arrival.message = arrival.seconds < 60 ? `곧 도착${place}` : `약 ${Math.floor(arrival.seconds / 60)}분 후${place}`;
   }
 }
 
@@ -223,6 +286,7 @@ export function createArrivalService({env = process.env, fetchJson, fetchText = 
       const {url, parse, text} = requestFor(target, secret);
       const arrivals = parse(await (text ? fetchText(url) : fetchJson(url)), target);
       markStale(arrivals, now());
+      settle(arrivals, now());
       return {
         ...base,
         status: arrivals.length ? 'ok' : 'empty',

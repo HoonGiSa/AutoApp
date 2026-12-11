@@ -120,3 +120,12 @@ test('guides only in the hours picked for that trip, and on weekdays when asked'
   const enter = {kind: 'enter', place: '퇴근 환승1', at: noon + 10 * MIN};
   assert.deepEqual(await commute.notices({event: enter, trips: [trip], prefs: {guide: true, sent, ...evening}, recent: [leave(noon), enter], receivedAt: enter.at}), []);
 });
+
+test('arrival line marks express trains as [급행]', async () => {
+  const {arrivalLine} = await import('./commute.mjs');
+  const group = {items: [{label: '수도권 1호선', arrivals: [
+    {message: '약 3분 후 (독산)', seconds: 190, kind: '일반'},
+    {message: '약 8분 후 · 4정거장 전 (관악)', seconds: 480, kind: '급행'},
+  ]}, {label: '종로11', arrivals: [{message: '출발대기', seconds: null}]}]};
+  assert.equal(arrivalLine(group), '1호선: 이번 약 3분 후 (독산) | 다음 약 8분 후 · 4정거장 전 (관악) [급행]\n종로11: 출발대기');
+});

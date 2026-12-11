@@ -46,7 +46,7 @@ const lineName = ride => `${KIND[ride.type] || ''} ${ride.lines.slice(0, 2).map(
 export function arrivalLine(group) {
   const parts = (group?.items || []).map(item => {
     const name = shortLine(item.label || item.line || '');
-    const next = (item.arrivals || []).slice(0, 2).map(arrival => arrival.message).filter(Boolean);
+    const next = (item.arrivals || []).slice(0, 2).map(arrival => arrival.message && `${arrival.message}${arrival.kind === '급행' ? ' [급행]' : ''}`).filter(Boolean);
     if (next.length === 1) return `${name}: ${next[0]}`;
     if (next.length) return `${name}: ${next.map((message, index) => `${index ? '다음' : '이번'} ${message}`).join(' | ')}`;
     return item.status === 'empty' ? `${name}: 도착 정보 없음` : '';

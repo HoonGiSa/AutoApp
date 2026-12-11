@@ -60,3 +60,57 @@ test('Incheon bus: XML items for the same route and stop, nearest two, last bus;
  assert.equal(asked.searchParams.get('bstopId'),'366000197');assert.equal(asked.searchParams.get('routeId'),'365000180');
  assert.equal((await createArrivalService({env:{},fetchJson:async()=>({})}).get(t)).status,'needs_setup');
 });
+
+// 1호선 실제 응답에서 본 문제(2026-12-11): 기관이 준 순서가 가까운 순서가 아니고, 한참 지난 기록이 맨 앞에 남음
+test('subway arrivals are ordered nearest first and long-stale records are dropped', async () => {
+  const row = {subwayId: '1001', statnNm: '가산디지털단지', trainLineNm: '청량리행 - 구로방면', barvlDt: '0', arvlCd: '99'};
+  const list = [
+    {...row, ordkey: '01000구로0', arvlCd: '1', arvlMsg2: '가산디지털단지 도착', btrainSttus: '일반'},
+    {...row, ordkey: '01011청량리1', arvlMsg2: '[11]번째 전역 (성균관대)', btrainSttus: '급행'},
+    {...row, ordkey: '02004청량리0', arvlMsg2: '[4]번째 전역 (관악)', btrainSttus: '일반'},
+    {...row, ordkey: '02027청량리1', arvlMsg2: '[27]번째 전역 (천안)', btrainSttus: '급행'},
+    {...row, arvlMsg2: '순서 정보 없음'},
+  ];
+  const parsed = parseSubway({realtimeArrivalList: list}, target);
+  assert.deepEqual(parsed.map(a => a.away), [0, 4, 11, 27, null], '가까운 열차부터, 모르는 것은 뒤에');
+  assert.equal(parsed[1].message, '[4]번째 전역 (관악)');
+
+  const clock = Date.parse('2026-12-11T09:10:00+09:00');
+  const at = time => ({...row, ordkey: '01001구로0', arvlMsg2: time, recptnDt: `2026-12-11 ${time}`});
+  const service = createArrivalService({env: {SEOUL_SUBWAY_API_KEY: 'test-only'}, now: () => clock,
+    fetchJson: async () => ({realtimeArrivalList: [at('08:50:51'), at('09:07:00'), at('09:09:40')]})});
+  const result = await service.get(target);
+  assert.deepEqual(result.arrivals.map(a => [a.message, a.stale]), [['09:07:00', true], ['09:09:40', false]], '5분 넘게 지난 기록은 빼고, 2분 넘은 것은 표시만');
+  assert.ok(result.arrivals.every(a => !('ghost' in a)));
+});
+
+// 2026-12-11 25분 측정: 지하철 자료는 40초~1분 전 것이라 그대로 보여 주면 열차가 1분 반 일찍 옴, 서울 버스 '곧 도착'은 3분 남아도 나옴
+test('remaining time is corrected for data age and rebuilt from seconds', async () => {
+  const clock = Date.parse('2026-12-11T09:10:00+09:00');
+  const row = {subwayId: '1001', statnNm: '가산디지털단지', trainLineNm: '청량리행 - 구로방면', arvlCd: '99', btrainSttus: '일반'};
+  const list = [
+    {...row, ordkey: '01002구로0', barvlDt: '240', arvlMsg2: '4분 후 (금천구청)', recptnDt: '2026-12-11 09:09:10'},
+    {...row, ordkey: '01001구로0', barvlDt: '90', arvlMsg2: '1분 30초 후 (독산)', recptnDt: '2026-12-11 09:09:10'},
+    {...row, ordkey: '01001구로0', barvlDt: '120', arvlCd: '5', arvlMsg2: '전역 도착', recptnDt: '2026-12-11 09:09:10'},
+    {...row, ordkey: '02004청량리0', barvlDt: '0', arvlMsg2: '[4]번째 전역 (관악)', recptnDt: '2026-12-11 09:08:30'},
+    {...row, ordkey: '02005청량리1', barvlDt: '0', arvlMsg2: '[5]번째 전역 (안양)', btrainSttus: '급행', recptnDt: '2026-12-11 09:08:30'},
+  ];
+  const service = createArrivalService({env: {SEOUL_SUBWAY_API_KEY: 'test-only'}, now: () => clock, fetchJson: async () => ({realtimeArrivalList: list})});
+  const result = (await service.get(target)).arrivals;
+  assert.deepEqual(result.map(a => [a.message, a.seconds]), [
+    ['곧 도착 (독산)', 40],
+    ['전역 도착', 70],
+    ['약 3분 후 (금천구청)', 190],
+    ['약 8분 후 · 4정거장 전 (관악)', 480],
+    ['약 8분 후 · 5정거장 전 (안양)', 480],
+  ]);
+  assert.ok(result.every(a => !('remake' in a)));
+  assert.match(result[3].note, /어림/);
+
+  const t = {routeId: '100900007', arsId: '02507'};
+  const bus = {busRouteId: t.routeId, arsId: t.arsId, arrmsg1: '곧 도착', traTime1: '157', arrmsg2: '16분후[5번째 전]', traTime2: '951'};
+  const parsed = parseSeoulBus({msgHeader: {headerCd: '0'}, msgBody: {itemList: [bus]}}, t);
+  assert.deepEqual(parsed.map(a => [a.message, a.seconds]), [['약 2분 후', 157], ['약 15분 후 · 5정류장 전', 951]]);
+  const idle = parseSeoulBus({msgHeader: {headerCd: '0'}, msgBody: {itemList: [{...bus, arrmsg1: '출발대기', traTime1: '0', arrmsg2: '곧 도착', traTime2: '30'}]}}, t);
+  assert.deepEqual(idle.map(a => [a.message, a.seconds]), [['출발대기', null], ['곧 도착', 30]]);
+});
