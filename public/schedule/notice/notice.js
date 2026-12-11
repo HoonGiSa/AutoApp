@@ -59,8 +59,9 @@ function row(item) {
 
 async function load() {
   try {
-    const {items} = await getJson('/api/schedule/list');
+    const {items, limit} = await getJson('/api/schedule/list');
     const open = items.filter(item => !item.done);
+    $('count').textContent = `${open.length}/${limit}`;
     const done = items.filter(item => item.done);
     $('list').replaceChildren(...open.map(row));
     $('done').replaceChildren(...done.map(row));

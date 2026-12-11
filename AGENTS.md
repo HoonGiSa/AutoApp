@@ -127,7 +127,7 @@ public/voice/           '하루 음성': 따로 홈 화면에 설치하는 음�
 public/transit/         대중교통 화면, 홈 위젯(widgets.js), transit.css, 전용 아이콘(icons.js)
 modules/schedule/       예약 모듈(때 맞춰 휴대폰 알림). 두 가지를 따로 둠 — 알림: store(SQL, schedules 표)·service(규칙·시각 계산·tick)·tools(하루 도구 add·list·update·delete),
                         브리핑: briefing-store(briefings·briefing_items 표)·briefing-service·briefing-tools(schedule_briefing_add·list·update·delete). 때 계산(plan·nextTime)만 같이 씀. 아래 '예약 규칙'
-public/schedule/        예약 메인 화면(알림·브리핑으로 들어가는 두 줄 + 곧 울릴 예약), schedule.css는 세 화면이 같이 씀
+public/schedule/        예약 메인 화면(알림·브리핑으로 들어가는 두 줄(걸어 둔 수/최대 수) + '다가올 예약' 가까운 순 몇 개), schedule.css는 세 화면이 같이 씀
   notice/               알림 화면: 걸어 둔 알림 목록, 켜고 끄기, 지우기(시트로 확인), 누르면 고치기, '새 알림' 시트(글·반복·요일·날짜·시각, 10분·30분·1시간 뒤 바로 채우기)
   briefing/             브리핑 화면: 시간대 목록(켜고 끄기·지우기·누르면 고치기)과 '새 시간대' 시트(반복·시각 → 이때 알고 싶은 것 여러 칸 → 이름), '한 번만' 목록과 '한 번 브리핑' 시트
 public/calendar/        캘린더 화면: 월(밀어서 달 넘기기, 날 길게 눌러 새 일정, 날을 누르면 달력이 줄어 일정은 색깔 점으로·아래 손잡이로 다시 펼침)·목록·검색, 왼쪽 캘린더 패널(체크로 겹쳐 보기, 길게 눌러 이것만 보기, 초대),

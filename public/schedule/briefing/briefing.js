@@ -123,7 +123,7 @@ async function load() {
     $('slot-count').textContent = `${data.slots.length}/${limits.slots}`;
     $('once').replaceChildren(...data.once.map(row));
     $('once').hidden = !data.once.length;
-    $('once-count').textContent = data.once.length ? `${data.once.length}/${limits.once}` : '';
+    $('once-count').textContent = `${data.once.length}/${limits.once}`;
   } catch (error) {
     toast(error.message);
   }

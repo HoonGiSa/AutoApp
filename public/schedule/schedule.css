@@ -24,6 +24,11 @@ button.schedule-open:active { opacity: .6; }
 .day-pick[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 
 /* 브리핑 화면 */
+/* 메인의 개수 표기(시간대 2/5 · 한 번 1/5)는 작게 — 설명 글이 한 줄에 들어가도록 */
+.row-link .row-value { max-width: 60%; flex: none; font-size: 12px; letter-spacing: -.2px; }
+.row-link .row-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-link .row-text { min-width: 0; }
+.group a.row-link { gap: 6px; }
 .head-count { margin-left: 4px; font-size: 14px; font-weight: 500; color: var(--text-3); }
 .schedule-row .brief-item { display: block; overflow-wrap: anywhere; }
 .schedule-row .brief-item::before { content: "· "; }
