@@ -78,6 +78,76 @@ $('delete-confirm').onclick = async () => {
   load();
 };
 
+// ── 새 예약 (화면에서 직접 만들기. 시각 계산·검사는 서버가 함) ──
+const WEEKDAYS = '일월화수목금토';
+const pad = n => String(n).padStart(2, '0');
+const dateText = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const timeText = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+let days = [];
+
+function setWhen(minutesAfter) {
+  const d = new Date(Date.now() + minutesAfter * 60000 + 59999); // 초는 올림
+  $('new-date').value = dateText(d);
+  $('new-time').value = timeText(d);
+}
+
+function renderRepeat() {
+  const repeat = $('new-repeat').value;
+  $('new-days-row').hidden = repeat !== 'weekly';
+  // 매일·평일·매주는 날짜가 필요 없음. 매월은 그 날짜의 '일'마다
+  $('new-date-row').hidden = ['daily', 'weekdays', 'weekly'].includes(repeat);
+  $('new-date-label').textContent = repeat === 'monthly' ? '시작 날짜' : '날짜';
+  for (const button of document.querySelectorAll('.quick-times button')) button.disabled = repeat !== 'none';
+  if (repeat !== 'weekly') return;
+  if (!days.length) days = [new Date().getDay()];
+  $('new-days').replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(wd => {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'day-pick';
+    toggle.textContent = WEEKDAYS[wd];
+    toggle.setAttribute('aria-pressed', String(days.includes(wd)));
+    toggle.onclick = () => {
+      days = days.includes(wd) ? days.filter(d => d !== wd) : [...days, wd];
+      if (!days.length) days = [wd];
+      renderRepeat();
+    };
+    return toggle;
+  }));
+}
+
+$('new-schedule').onclick = () => {
+  $('new-form').reset();
+  days = [];
+  $('new-error').hidden = true;
+  setWhen(60);
+  renderRepeat();
+  $('new-sheet').showModal();
+};
+$('new-repeat').onchange = renderRepeat;
+$('new-cancel').onclick = () => $('new-sheet').close();
+for (const button of document.querySelectorAll('.quick-times button')) button.onclick = () => setWhen(Number(button.dataset.after));
+
+$('new-form').onsubmit = async event => {
+  event.preventDefault();
+  const repeat = $('new-repeat').value;
+  const input = {text: $('new-text').value, time: $('new-time').value, repeat};
+  if (!$('new-date-row').hidden && $('new-date').value) input.date = $('new-date').value;
+  if (repeat === 'weekly') input.days = days.map(wd => WEEKDAYS[wd]);
+  const error = $('new-error');
+  error.hidden = true;
+  if (!input.text.trim()) { error.textContent = '무엇을 알려 드릴지 적어 주세요.'; error.hidden = false; return; }
+  if (!input.time) { error.textContent = '시각을 골라 주세요.'; error.hidden = false; return; }
+  try {
+    const made = await postJson('/api/schedule/create', input);
+    $('new-sheet').close();
+    toast(`${made.repeat || made.when}에 알려 드릴게요`);
+    load();
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  }
+};
+
 // 앱으로 돌아오면 다시 받음 (그사이 울려서 끝난 예약 반영)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 load();

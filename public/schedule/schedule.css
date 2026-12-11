@@ -2,3 +2,21 @@
 .schedule-row .row-text strong { overflow-wrap: anywhere; }
 .schedule-row.off .row-text { opacity: .5; }
 .schedule-row .icon-button { flex: none; }
+
+/* 새 예약 시트 */
+.quick-times { display: flex; gap: 8px; margin-top: 10px; }
+.quick-times button:disabled { opacity: .4; }
+.form-rows { margin-top: 12px; overflow: hidden; border-radius: 14px; background: var(--fill); }
+.form-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; }
+.form-row[hidden] { display: none; }
+.form-row + .form-row { border-top: .5px solid var(--line); }
+.form-row > span:first-child { flex: none; min-width: 64px; color: var(--text-2); font-size: 14px; }
+.schedule-sheet .form-row input, .schedule-sheet .form-row select {
+  flex: 1; min-width: 0; width: auto; padding: 8px 0; border: 0; border-radius: 0; background: none;
+  color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: right;
+}
+.schedule-sheet .form-row select { appearance: none; -webkit-appearance: none; direction: rtl; }
+.schedule-sheet .form-row select option { direction: ltr; }
+.day-picks { display: flex; flex: 1; justify-content: flex-end; gap: 4px; }
+.day-pick { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--card); color: var(--text-2); font-size: 13px; font-weight: 600; }
+.day-pick[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }

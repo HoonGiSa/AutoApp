@@ -22,16 +22,47 @@
       <h1 class="large-title">예약</h1>
     </header>
 
+    <div class="section-head">
+      <h2>걸어 둔 예약</h2>
+      <button id="new-schedule" class="text-button" type="button">새 예약</button>
+    </div>
+
     <section id="empty" class="card empty-card" hidden>
       <strong>걸어 둔 예약이 없어요</strong>
-      <p>하루에게 말로 부탁해 보세요.<br>“20분 뒤에 빨래 꺼내라고 알려 줘”<br>“매주 월요일 8시에 분리수거 알려 줘”</p>
+      <p>위의 ‘새 예약’으로 만들거나, 하루 탭에서 글이나 음성으로 부탁해 보세요.<br>“20분 뒤에 빨래 꺼내라고 알려 줘”<br>“매주 월요일 8시에 분리수거 알려 줘”</p>
     </section>
 
     <section id="list" class="card group" aria-live="polite" hidden></section>
     <h2 id="done-label" class="group-label" hidden>지난 예약</h2>
     <section id="done" class="card group" hidden></section>
-    <p id="note" class="group-note" hidden>예약은 하루에게 말로 걸어요. 때가 되면 알림을 켠 기기로 알려 드려요. 끝난 예약은 하루 뒤에 목록에서 사라져요.</p>
+    <p id="note" class="group-note" hidden>예약은 ‘새 예약’으로 만들거나 하루 탭에서 글이나 음성으로 부탁해 걸어요. 때가 되면 알림을 켠 기기로 알려 드려요. 끝난 예약은 하루 뒤에 목록에서 사라져요.</p>
   </main>
+
+  <dialog id="new-sheet" class="sheet schedule-sheet" aria-labelledby="new-title">
+    <form id="new-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="new-title" tabindex="-1" autofocus>새 예약</h2>
+      <input id="new-text" type="text" maxlength="200" placeholder="무엇을 알려 드릴까요? (예: 빨래 꺼내기)" aria-label="알림 글" autocomplete="off" enterkeyhint="done">
+      <div class="quick-times" role="group" aria-label="빠른 시각">
+        <button type="button" class="pill-button" data-after="10">10분 뒤</button>
+        <button type="button" class="pill-button" data-after="30">30분 뒤</button>
+        <button type="button" class="pill-button" data-after="60">1시간 뒤</button>
+      </div>
+      <div class="form-rows">
+        <label class="form-row"><span>반복</span><select id="new-repeat">
+          <option value="none">안 함</option><option value="daily">매일</option><option value="weekdays">평일</option><option value="weekly">매주</option><option value="monthly">매월</option>
+        </select></label>
+        <div class="form-row" id="new-days-row" hidden><span>요일</span><span id="new-days" class="day-picks"></span></div>
+        <label class="form-row" id="new-date-row"><span id="new-date-label">날짜</span><input id="new-date" type="date"></label>
+        <label class="form-row"><span>시각</span><input id="new-time" type="time"></label>
+      </div>
+      <p id="new-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button id="new-cancel" class="secondary" type="button">취소</button>
+        <button class="primary-button" type="submit">예약 걸기</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
     <div class="sheet-grip"></div>

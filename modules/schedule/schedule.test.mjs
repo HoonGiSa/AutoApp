@@ -163,6 +163,10 @@ test('routes and account removal', async () => {
   const {items, limit} = route('GET', 'list').handle({account: people.me});
   assert.deepEqual([items.length, limit], [1, LIMIT]);
   assert.equal(route('POST', 'toggle').handle({account: people.me, body: {id: items[0].id, enabled: false}}).enabled, false);
+  // 화면의 '새 예약'도 같은 규칙
+  const made = route('POST', 'create').handle({account: people.me, body: {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월', '목']}});
+  assert.deepEqual([made.repeat, made.when], ['매주 월·목 08:00', '12/14(월) 08:00']);
+  assert.throws(() => route('POST', 'create').handle({account: people.me, body: {text: '', time: '08:00'}}), error => error.status === 400);
   module.removeUser(people.me.id);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schedules').get().n, 0);
   assert.equal(module.routes.every(r => !r.access), true, '모든 경로가 기본 권한(feature:schedule)');

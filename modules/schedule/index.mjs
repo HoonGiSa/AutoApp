@@ -2,7 +2,7 @@ import {CHECK_MS, createScheduleService} from './service.mjs';
 import {createScheduleStore} from './store.mjs';
 import {scheduleTools} from './tools.mjs';
 
-// 예약 모듈: 때 맞춰 휴대폰 알림. 하루에게 말로 걸고("20분 뒤에 ~ 알려 줘"), 화면(/schedule/)에서는 보고 끄고 지웁니다.
+// 예약 모듈: 때 맞춰 휴대폰 알림. 하루에게 글이나 음성으로 걸거나("20분 뒤에 ~ 알려 줘") 화면(/schedule/)의 '새 예약'으로 만들고, 화면에서 보고 끄고 지웁니다.
 // 때는 하루 서버가 재고(20초마다 확인), 알림은 코드가 바로 보냅니다(AI를 거치지 않음). 오픈클로의 자동 실행은 쓰지 않습니다.
 // API 주소는 /api/schedule/<path>. DB가 있어야 하므로 실제 서버(createServerApp)에서만 켭니다.
 
@@ -30,6 +30,8 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
     service,
     routes: [
       {method: 'GET', path: 'list', handle: ({account}) => service.list(account)},
+      // 화면의 '새 예약'. 하루 도구(schedule_add)와 같은 규칙·검사
+      {method: 'POST', path: 'create', handle: ({body, account}) => service.create(account, body || {})},
       {method: 'POST', path: 'toggle', handle: ({body, account}) => service.setEnabled(account, body || {})},
       {method: 'POST', path: 'delete', handle: ({body, account}) => service.remove(account, body || {})},
     ],
