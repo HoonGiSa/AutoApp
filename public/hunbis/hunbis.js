@@ -9,6 +9,7 @@ import {disablePush, enablePush, pushState} from '/push.js';
 import {createVoice, voiceSupported} from '/hunbis/voice.js';
 import {readVolumeLevel, VOLUME_NAMES} from '/hunbis/voice-volume.js';
 import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
+import {createFileOpener, isApple} from '/hunbis/open-file.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -90,6 +91,12 @@ function fillBubble(bubble, message) {
   }
 }
 
+// 첨부 파일은 주소로 이동하지 않고 받아서 넘김 (아이폰 홈 화면 앱은 파일 화면에서 돌아올 길이 없음, open-file.js)
+const openFile = createFileOpener({sheet: document.getElementById('file-sheet'), toast});
+const opensFile = (link, file) => link.addEventListener('click', event => { event.preventDefault(); openFile({url: file.url, name: file.name, mime: file.mime}); });
+// 사진: 아이폰은 같은 문제라 받아서 넘기고, 그 밖의 기기는 새 창으로 봄
+const opensPhoto = (link, photo) => { if (isApple()) opensFile(link, photo); };
+
 function attachmentItems(message) {
   const items = [];
   const photos = message.files.filter(f => isImage(f.mime));
@@ -101,6 +108,7 @@ function attachmentItems(message) {
       link.href = photo.url;
       link.target = '_blank';
       link.rel = 'noopener';
+      opensPhoto(link, photo);
       const img = el('img');
       img.src = photo.url;
       img.alt = photo.name;
@@ -114,6 +122,7 @@ function attachmentItems(message) {
   for (const file of message.files.filter(f => !isImage(f.mime))) {
     const card = el('a', 'msg-file', `${FILE_ICON}<span><strong></strong><small></small></span>`);
     card.href = file.url;
+    opensFile(card, file);
     card.querySelector('strong').textContent = file.name;
     card.querySelector('small').textContent = sizeText(file.size);
     items.push(card);
@@ -846,10 +855,10 @@ const LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 let drawer = null;
 const shortDay = ms => new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long', day: 'numeric'}).format(ms);
 
-function drawerRow({href, icon, hue, title, detail, download}) {
+function drawerRow({href, icon, hue, title, detail, file}) {
   const row = el('a', `drawer-row ${hue}`, `${icon}<span><strong></strong><small></small></span>`);
   row.href = href;
-  if (download) row.download = '';
+  if (file) opensFile(row, file);
   else { row.target = '_blank'; row.rel = 'noopener noreferrer'; }
   row.querySelector('strong').textContent = title;
   row.querySelector('small').textContent = detail;
@@ -884,6 +893,7 @@ function renderDrawer() {
       link.href = photo.url;
       link.target = '_blank';
       link.rel = 'noopener';
+      opensPhoto(link, photo);
       const img = el('img');
       img.src = photo.url;
       img.alt = photo.name;
@@ -895,7 +905,7 @@ function renderDrawer() {
     const list = el('div', 'drawer-list card');
     for (const item of items) {
       list.append(kind === 'files'
-        ? drawerRow({href: item.url, icon: FILE_ICON, hue: 'hue-sky', title: item.name, detail: `${sizeText(item.size)} · ${shortDay(item.createdAt)}`, download: true})
+        ? drawerRow({href: item.url, icon: FILE_ICON, hue: 'hue-sky', title: item.name, detail: `${sizeText(item.size)} · ${shortDay(item.createdAt)}`, file: item})
         : drawerRow({href: item.url, icon: LINK_ICON, hue: 'hue-mint', title: item.title || item.url, detail: `${item.host} · ${shortDay(item.createdAt)}`}));
     }
     nodes.push(list);
