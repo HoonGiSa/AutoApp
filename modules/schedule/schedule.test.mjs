@@ -166,7 +166,7 @@ test('changing a schedule: text only, or the whole time', async () => {
 
 test('haru tools: add, list, delete and prefetch', async () => {
   const {module, people, tool} = setup();
-  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'update', 'delete']);
+  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'update', 'delete', 'briefing_add', 'briefing_list', 'briefing_update', 'briefing_delete']);
   const added = await tool('add', people.me, {text: '빨래 꺼내기', inMinutes: 20});
   assert.deepEqual([added.ok, added.text, added.when], [true, '빨래 꺼내기', '오늘 10:20']);
   const repeat = await tool('add', people.me, {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월']});

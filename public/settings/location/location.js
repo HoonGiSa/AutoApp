@@ -166,11 +166,18 @@ function updateLink() {
       : '먼저 위 ‘1. 위치 토큰’에서 새 토큰 만들기를 눌러 주세요. 그러면 아래 버튼이 켜져요.';
 }
 
+// 받은 기록은 최근 몇 개만 먼저 보이고, 눌러야 나머지(서버가 주는 최근 40개까지)가 펼쳐짐
+const EVENTS_SHOWN = 5;
+let allEvents = false;
+
 async function renderEvents() {
   const {events} = await getJson('/api/location/events');
+  const more = $('more-events');
+  more.hidden = events.length <= EVENTS_SHOWN;
+  more.textContent = allEvents ? '접기' : `받은 기록 더 보기 (${events.length - EVENTS_SHOWN}개)`;
   $('clear-events').hidden = !events.length;
   if (!events.length) return $('events').replaceChildren(emptyRow('아직 받은 사건이 없어요', '폰에 앱을 설정하고 집이나 회사를 드나들면 여기에 쌓여요'));
-  $('events').replaceChildren(...events.map(event => {
+  $('events').replaceChildren(...events.slice(0, allEvents ? events.length : EVENTS_SHOWN).map(event => {
     const {title, detail} = eventText(event);
     return emptyRow(title, detail);
   }));
@@ -234,6 +241,7 @@ if (typeof document !== 'undefined') {
   };
 
   $('refresh-events').onclick = () => renderEvents().catch(error => toast(error.message));
+  $('more-events').onclick = () => { allEvents = !allEvents; renderEvents().catch(error => toast(error.message)); };
   $('clear-events').onclick = async () => {
     if (!confirm('받은 위치 사건 기록을 모두 지울까요?')) return;
     try {

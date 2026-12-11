@@ -8,6 +8,7 @@ import {createApp} from '../core/app.mjs';
 import {createAccountStore} from '../core/account-store.mjs';
 import {createAuth} from '../core/auth/routes.mjs';
 import {openDb} from '../core/db.mjs';
+import {createBriefer} from '../core/hunbis/briefing.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
@@ -540,4 +541,30 @@ test('a new conversation is retitled by the assistant after the first answer, in
   assert.equal(messenger.store.getConversation(me.id, second.conversation.id).title, '내가 지은 이름');
   assert.equal(messenger.store.setAutoTitle(me.id, second.conversation.id, '또'), false);
   rmSync(dir, {recursive: true, force: true});
+});
+
+test('a briefing slot keeps its own conversation, one-off briefings share one', async () => {
+  const t = setup(answerOnce('오늘은 **맑아요**.'));
+  const brief = createBriefer({messenger: t.messenger});
+  const first = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '아침 브리핑', conversationId: null});
+  assert.deepEqual([first.ok, first.text], [true, '오늘은 맑아요.'], '알림용으로 마크다운을 걷어 냄');
+  assert.match(t.calls[0].body.input[0].content[0].text, /^\[예약 브리핑\]/);
+  const titleOf = id => t.messenger.store.getConversation(t.owner.id, id).title;
+  assert.equal(titleOf(first.conversationId), '브리핑 · 아침 브리핑');
+
+  // 다음 브리핑은 같은 대화에 쌓이고 이름을 바꾸면 제목도 따라감, 대화를 지웠으면 새로 만듦
+  const second = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '출근 전', conversationId: first.conversationId});
+  assert.equal(second.conversationId, first.conversationId);
+  assert.equal(titleOf(first.conversationId), '브리핑 · 출근 전');
+  assert.equal(t.messenger.store.listMessages(t.owner.id, first.conversationId, {limit: 10}).messages.length, 4);
+  const third = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '출근 전', conversationId: 'gone'});
+  assert.notEqual(third.conversationId, first.conversationId);
+
+  // 한 번짜리는 모두 한 대화에
+  const once = await brief({account: t.owner, text: '퇴근길 교통 알려 줘', title: '퇴근길 교통 알려 줘', shared: true});
+  const again = await brief({account: t.owner, text: '내일 비 오는지 알려 줘', title: '내일 비', shared: true});
+  assert.equal(again.conversationId, once.conversationId);
+  assert.equal(titleOf(once.conversationId), '한 번짜리 브리핑');
+  assert.notEqual(once.conversationId, first.conversationId);
+  t.done();
 });

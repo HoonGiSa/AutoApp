@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {backupDb, migrate, newId, openDb, readMigrations, schemaVersion} from '../core/db.mjs';
 import {startDatabase} from '../server.mjs';
 
-const TABLES = ['audit_log', 'calendar_events', 'calendar_members', 'calendar_reminders', 'calendars', 'chat_conversations', 'chat_files', 'chat_messages', 'device_tokens', 'invites', 'location_events', 'login_methods', 'push_subscriptions', 'schedules', 'sessions', 'user_features', 'user_settings', 'users'];
+const TABLES = ['audit_log', 'briefing_items', 'briefings', 'calendar_events', 'calendar_members', 'calendar_reminders', 'calendars', 'chat_conversations', 'chat_files', 'chat_messages', 'device_tokens', 'invites', 'location_events', 'login_methods', 'push_subscriptions', 'schedules', 'sessions', 'user_features', 'user_settings', 'users'];
 
 // 임시 폴더. Windows는 열린 DB 파일을 지울 수 없어서, 함께 넘긴 DB들을 먼저 닫고 지웁니다.
 function tempDir(t) {

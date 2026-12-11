@@ -1,9 +1,9 @@
 import {kstDate, localText} from '../calendar/recur.mjs';
 
 // 하루(AI 비서)가 쓰는 예약 도구. 도구 약속은 modules/transit/tools.mjs 머리말 참고.
-// 만들기는 하루에게 말로만 합니다(화면은 보기·끄기·지우기). 시각 계산은 서버가 해서 '20분 뒤'도 정확합니다.
+// 화면(/schedule/notice/)에서도 같은 규칙으로 만들고 고칩니다. 시각 계산은 서버가 해서 '20분 뒤'도 정확합니다. 브리핑 도구는 briefing-tools.mjs.
 
-const LIST_WORDS = /예약|알림|알람|리마인더/;
+const LIST_WORDS = /예약|알림|알람|리마인더/; // 브리핑은 briefing-tools.mjs가 챙김
 const ASK_WORDS = /목록|뭐|무엇|어떤|있어|있나|있니|보여|확인|걸려|걸어\s*둔|지워|취소|꺼/;
 
 // 미리 챙기기: 걸어 둔 예약을 묻거나 지우려는 말이면 목록을 먼저 받아 둠 ('알려 줘'로 새로 만드는 말은 제외)
@@ -18,6 +18,7 @@ export function scheduleTools({service, now = () => Date.now()}) {
       name: 'add',
       description: '때 맞춰 휴대폰 알림을 보내는 예약을 겁니다 ("20분 뒤에 빨래 꺼내라고 알려 줘", "내일 아침 7시에 우산 챙기라고 알려 줘", "매주 월요일 8시에 분리수거 알려 줘"). '
         + '캘린더 일정이 아니라 한 줄 알림입니다(일정으로 남길 것은 calendar_add). text는 알림에 그대로 나올 글. '
+        + '그때 알아봐야 답할 수 있는 부탁("매일 아침 7시에 날씨랑 일정 알려 줘")은 이 도구가 아니라 schedule_briefing_add. '
         + '"~분/시간 뒤"는 inMinutes(분)로, 시각을 말하면 time(HH:MM 24시간)과 필요하면 date(YYYY-MM-DD, 비우면 오늘 그 시각·이미 지났으면 내일). '
         + '반복은 repeat: daily(매일) | weekdays(평일) | weekly(매주, days에 요일) | monthly(매월 date의 날짜, date를 비우면 오늘 날짜). '
         + '결과의 when을 사용자에게 그대로 확인해 주세요.',

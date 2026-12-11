@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>알림 · 예약 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/schedule/schedule.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/schedule/">예약</a>
+      <h1 class="large-title">알림</h1>
+    </header>
+
+    <div class="section-head">
+      <h2>걸어 둔 알림</h2>
+      <button id="new-schedule" class="text-button" type="button">새 알림</button>
+    </div>
+
+    <section id="empty" class="card empty-card" hidden>
+      <strong>걸어 둔 알림이 없어요</strong>
+      <p>위의 ‘새 알림’으로 만들거나, 하루 탭에서 글이나 음성으로 부탁해 보세요.<br>“20분 뒤에 빨래 꺼내라고 알려 줘”<br>“매주 월요일 8시에 분리수거 알려 줘”</p>
+    </section>
+
+    <section id="list" class="card group" aria-live="polite" hidden></section>
+    <h2 id="done-label" class="group-label" hidden>지난 알림</h2>
+    <section id="done" class="card group" hidden></section>
+    <p id="note" class="group-note" hidden>알림은 정한 때에 적어 둔 글 그대로 알려 줘요. 알림을 누르면 고칠 수 있어요. 휴대폰 알림을 켠 기기로 가고, 끝난 알림은 하루 뒤에 목록에서 사라져요.</p>
+  </main>
+
+  <dialog id="new-sheet" class="sheet schedule-sheet" aria-labelledby="new-title">
+    <form id="new-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="new-title" tabindex="-1" autofocus>새 알림</h2>
+      <input id="new-text" type="text" maxlength="200" placeholder="무엇을 알려 드릴까요? (예: 빨래 꺼내기)" aria-label="알림 글" autocomplete="off" enterkeyhint="done">
+      <div class="quick-times" role="group" aria-label="빠른 시각">
+        <button type="button" class="pill-button" data-after="10">10분 뒤</button>
+        <button type="button" class="pill-button" data-after="30">30분 뒤</button>
+        <button type="button" class="pill-button" data-after="60">1시간 뒤</button>
+      </div>
+      <div class="form-rows">
+        <label class="form-row"><span>반복</span><select id="new-repeat">
+          <option value="none">안 함</option><option value="daily">매일</option><option value="weekdays">평일</option><option value="weekly">매주</option><option value="monthly">매월</option>
+        </select></label>
+        <div class="form-row" id="new-days-row" hidden><span>요일</span><span id="new-days" class="day-picks"></span></div>
+        <label class="form-row" id="new-date-row"><span id="new-date-label">날짜</span><input id="new-date" type="date"></label>
+        <label class="form-row"><span>시각</span><input id="new-time" type="time"></label>
+      </div>
+      <p id="new-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button id="new-cancel" class="secondary" type="button">취소</button>
+        <button id="new-submit" class="primary-button" type="submit">알림 걸기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
+    <div class="sheet-grip"></div>
+    <h2 id="delete-title" tabindex="-1" autofocus>알림 지우기</h2>
+    <p id="delete-text"></p>
+    <div class="sheet-actions">
+      <button id="delete-cancel" class="secondary" type="button">취소</button>
+      <button id="delete-confirm" class="primary-button" type="button">지우기</button>
+    </div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/schedule/notice/notice.js"></script>
+</body>
+</html>

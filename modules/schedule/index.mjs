@@ -1,33 +1,45 @@
+import {createBriefingService} from './briefing-service.mjs';
+import {createBriefingStore} from './briefing-store.mjs';
+import {briefingTools} from './briefing-tools.mjs';
 import {CHECK_MS, createScheduleService} from './service.mjs';
 import {createScheduleStore} from './store.mjs';
 import {scheduleTools} from './tools.mjs';
 
 // 예약 모듈: 때 맞춰 휴대폰 알림. 하루에게 글이나 음성으로 걸거나("20분 뒤에 ~ 알려 줘") 화면(/schedule/)의 '새 예약'으로 만들고, 화면에서 보고 끄고 지웁니다.
 // 때는 하루 서버가 재고(20초마다 확인), 알림은 코드가 바로 보냅니다(AI를 거치지 않음). 오픈클로의 자동 실행은 쓰지 않습니다.
-// API 주소는 /api/schedule/<path>. DB가 있어야 하므로 실제 서버(createServerApp)에서만 켭니다.
+// 예약은 두 가지: 알림(저장한 글 그대로 — service.mjs·store.mjs·tools.mjs)과 브리핑(때가 되면 하루에게 물어 답을 알림 — briefing-*.mjs, 표도 따로).
+// 브리핑이 하루에게 묻는 함수는 server.mjs가 setBriefer로 넣습니다(core/hunbis/briefing.mjs).
+// API 주소는 /api/schedule/<path> (브리핑은 /api/schedule/briefing/<path>). DB가 있어야 하므로 실제 서버(createServerApp)에서만 켭니다.
 
-export function createScheduleModule({db, accounts, notify, now = () => Date.now(), log = console}) {
+export function createScheduleModule({db, accounts, notify, now = () => Date.now(), log = console, wait}) {
   const store = createScheduleStore(db);
   const service = createScheduleService({store, accounts, notify, now, log});
+  const briefingStore = createBriefingStore(db);
+  const briefings = createBriefingService({store: briefingStore, accounts, notify, now, log, ...(wait ? {wait} : {})});
   let timer = null;
 
   return {
     id: 'schedule',
     name: '예약',
-    description: '하루에게 말로 걸어 두는 때 맞춤 알림',
+    description: '때 맞춰 받는 알림과 하루 브리핑',
     page: '/schedule/',
     hue: 'mint',
     icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2"/><path d="M5 4 2.5 6.5M19 4l2.5 2.5"/>',
-    tools: scheduleTools({service, now}),
+    tools: [...scheduleTools({service, now}), ...briefingTools({service: briefings})],
     // 계정을 완전히 지울 때 (core/account-store.mjs deleteAccount의 같은 트랜잭션 안)
-    removeUser: userId => store.removeUser(userId),
+    removeUser: userId => { store.removeUser(userId); briefingStore.removeUser(userId); },
     // 서버가 켜질 때 (테스트는 service.tick을 직접 부름)
     start() {
       if (timer) return;
-      timer = setInterval(() => { service.tick().catch(error => log.error?.(`예약 확인 실패: ${error.message}`)); }, CHECK_MS);
+      timer = setInterval(() => {
+        service.tick().catch(error => log.error?.(`예약 확인 실패: ${error.message}`));
+        briefings.tick().catch(error => log.error?.(`브리핑 확인 실패: ${error.message}`));
+      }, CHECK_MS);
       timer.unref?.();
     },
     service,
+    briefings,
+    setBriefer: fn => briefings.setBriefer(fn),
     routes: [
       {method: 'GET', path: 'list', handle: ({account}) => service.list(account)},
       // 화면의 '새 예약'. 하루 도구(schedule_add)와 같은 규칙·검사
@@ -35,6 +47,12 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
       {method: 'POST', path: 'update', handle: ({body, account}) => service.update(account, body || {})},
       {method: 'POST', path: 'toggle', handle: ({body, account}) => service.setEnabled(account, body || {})},
       {method: 'POST', path: 'delete', handle: ({body, account}) => service.remove(account, body || {})},
+      // 브리핑 (하루 권한이 없으면 list는 allowed: false, 나머지는 403)
+      {method: 'GET', path: 'briefing/list', handle: ({account}) => briefings.list(account)},
+      {method: 'POST', path: 'briefing/create', handle: ({body, account}) => briefings.create(account, body || {})},
+      {method: 'POST', path: 'briefing/update', handle: ({body, account}) => briefings.update(account, body || {})},
+      {method: 'POST', path: 'briefing/toggle', handle: ({body, account}) => briefings.setEnabled(account, body || {})},
+      {method: 'POST', path: 'briefing/delete', handle: ({body, account}) => briefings.remove(account, body || {})},
     ],
   };
 }

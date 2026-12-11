@@ -3,15 +3,15 @@ import {ApiError} from '../../core/errors.mjs';
 import {dateOfDay, dayOf, dayOfDate, isDate, startOfDay, weekdayOf} from '../calendar/recur.mjs';
 
 // 예약(때 맞춰 알림)의 규칙: 만들기·목록·켜고 끄기·지우기와, 때가 된 예약 보내기(tick).
-// 지금은 '알림'(저장한 글을 그대로 휴대폰 알림으로, AI를 거치지 않음)만 있습니다. 브리핑(하루에게 물어 답을 알림)은 나중에 kind를 더해 얹습니다.
+// 여기는 '알림'(저장한 글을 그대로 휴대폰 알림으로, AI를 거치지 않음)입니다. 브리핑(하루에게 물어 답을 알림)은 briefing-service.mjs가 따로 맡고, 때 계산(plan·nextTime)만 같이 씁니다.
 // 시각은 한국 시간 고정(캘린더와 같음). 반복 규칙: {freq: daily | weekly | monthly, clock: 0시부터 분, days?: [요일 0=일], day?: 날짜}
 
 export const FEATURE = 'schedule';
 export const LIMIT = 30; // 계정마다 걸어 둘 수 있는 예약 수
 export const TEXT_MAX = 200;
 export const CHECK_MS = 20 * 1000; // '20분 뒤'가 1분씩 늦지 않게 20초마다 확인 (DB 한 번 읽기)
-const MINUTE = 60e3;
-const CATCH_UP_MS = 10 * MINUTE; // 서버가 꺼져 있던 동안 지난 것은 10분 안의 것만 늦게라도 보냄
+export const MINUTE = 60e3;
+export const CATCH_UP_MS = 10 * MINUTE; // 서버가 꺼져 있던 동안 지난 것은 10분 안의 것만 늦게라도 보냄
 const DONE_KEEP_MS = 24 * 60 * MINUTE; // 끝난 한 번짜리를 목록에 남겨 두는 시간
 const MAX_AHEAD_DAYS = 366;
 const WEEKDAYS = '일월화수목금토';
@@ -76,7 +76,7 @@ const cleanText = value => {
 };
 
 // 입력 → 처음 울릴 시각과 반복 규칙 {nextAt, repeat}
-function plan(input, t) {
+export function plan(input, t) {
   const repeatKind = input.repeat && input.repeat !== 'none' ? String(input.repeat) : null;
   if (input.inMinutes !== undefined && input.inMinutes !== null) {
     const minutes = Number(input.inMinutes);

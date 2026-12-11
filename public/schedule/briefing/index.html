@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>브리핑 · 예약 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/schedule/schedule.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/schedule/">예약</a>
+      <h1 class="large-title">브리핑</h1>
+    </header>
+
+    <section id="blocked" class="card empty-card" hidden>
+      <strong>하루를 쓰는 계정만 쓸 수 있어요</strong>
+      <p>브리핑은 정한 때에 하루(AI 비서)가 알아봐서 알려 주는 기능이에요. 관리자에게 하루 사용을 켜 달라고 해 주세요.</p>
+    </section>
+
+    <div id="content" hidden>
+      <div class="section-head">
+        <h2>시간대 <small id="slot-count" class="head-count"></small></h2>
+        <button id="new-slot" class="text-button" type="button">새 시간대</button>
+      </div>
+      <section id="slots-empty" class="card empty-card" hidden>
+        <strong>정해 둔 시간대가 없어요</strong>
+        <p>브리핑 받을 때를 정하고, 그때 알고 싶은 것을 담아 두세요.<br>예: 매일 아침 7시 — 오늘 날씨, 오늘 일정, 출근길 교통</p>
+      </section>
+      <section id="slots" class="card group" aria-live="polite" hidden></section>
+      <p class="group-note">시간대마다 담아 둔 부탁을 하루가 한 번에 알아봐서 알림 하나로 알려 줘요. 답은 하루 탭의 ‘브리핑 · 이름’ 대화에 쌓여요. 시간대를 누르면 고칠 수 있어요.</p>
+
+      <div class="section-head">
+        <h2>한 번만 <small id="once-count" class="head-count"></small></h2>
+        <button id="new-once" class="text-button" type="button">한 번 브리핑</button>
+      </div>
+      <section id="once" class="card group" hidden></section>
+      <p class="group-note">정한 때에 한 번만 알아봐서 알려 주고 사라져요. (예: 내일 저녁 6시에 퇴근길 교통)</p>
+    </div>
+  </main>
+
+  <dialog id="slot-sheet" class="sheet schedule-sheet" aria-labelledby="slot-title">
+    <form id="slot-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="slot-title" tabindex="-1" autofocus>새 시간대</h2>
+      <div class="form-rows first">
+        <label class="form-row"><span>반복</span><select id="slot-repeat">
+          <option value="daily">매일</option><option value="weekdays">평일</option><option value="weekly">요일 고르기</option>
+        </select></label>
+        <div class="form-row" id="slot-days-row" hidden><span>요일</span><span id="slot-days" class="day-picks"></span></div>
+        <label class="form-row"><span>시각</span><input id="slot-time" type="time"></label>
+      </div>
+      <h3 class="sheet-label">이때 알고 싶은 것</h3>
+      <div id="slot-items" class="brief-items"></div>
+      <button id="slot-add" class="text-button" type="button">+ 부탁 추가</button>
+      <h3 class="sheet-label">이름</h3>
+      <input id="slot-name" type="text" maxlength="30" placeholder="비우면 ‘아침 브리핑’처럼 지어 드려요" aria-label="시간대 이름" autocomplete="off">
+      <p id="slot-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button id="slot-cancel" class="secondary" type="button">취소</button>
+        <button id="slot-submit" class="primary-button" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="once-sheet" class="sheet schedule-sheet" aria-labelledby="once-title">
+    <form id="once-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="once-title" tabindex="-1" autofocus>한 번 브리핑</h2>
+      <div id="once-items" class="brief-items"></div>
+      <button id="once-add" class="text-button" type="button">+ 부탁 추가</button>
+      <div class="quick-times" role="group" aria-label="빠른 시각">
+        <button type="button" class="pill-button" data-after="10">10분 뒤</button>
+        <button type="button" class="pill-button" data-after="30">30분 뒤</button>
+        <button type="button" class="pill-button" data-after="60">1시간 뒤</button>
+      </div>
+      <div class="form-rows">
+        <label class="form-row"><span>날짜</span><input id="once-date" type="date"></label>
+        <label class="form-row"><span>시각</span><input id="once-time" type="time"></label>
+      </div>
+      <p id="once-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button id="once-cancel" class="secondary" type="button">취소</button>
+        <button id="once-submit" class="primary-button" type="submit">브리핑 걸기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
+    <div class="sheet-grip"></div>
+    <h2 id="delete-title" tabindex="-1" autofocus>브리핑 지우기</h2>
+    <p id="delete-text"></p>
+    <div class="sheet-actions">
+      <button id="delete-cancel" class="secondary" type="button">취소</button>
+      <button id="delete-confirm" class="primary-button" type="button">지우기</button>
+    </div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/schedule/briefing/briefing.js"></script>
+</body>
+</html>

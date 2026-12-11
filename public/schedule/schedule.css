@@ -22,3 +22,15 @@ button.schedule-open:active { opacity: .6; }
 .day-picks { display: flex; flex: 1; justify-content: flex-end; gap: 4px; }
 .day-pick { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--card); color: var(--text-2); font-size: 13px; font-weight: 600; }
 .day-pick[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+
+/* 브리핑 화면 */
+.head-count { margin-left: 4px; font-size: 14px; font-weight: 500; color: var(--text-3); }
+.schedule-row .brief-item { display: block; overflow-wrap: anywhere; }
+.schedule-row .brief-item::before { content: "· "; }
+.form-rows.first { margin-top: 0; }
+.sheet-label { margin: 16px 2px 8px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.brief-items { display: grid; gap: 8px; }
+.brief-item-row { display: flex; align-items: center; gap: 6px; }
+.brief-item-row input { flex: 1; min-width: 0; }
+.brief-item-row .icon-button { flex: none; }
+.brief-items + .text-button { margin-top: 6px; }
