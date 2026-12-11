@@ -136,9 +136,37 @@ test('turning off, turning on again and deleting — only your own', async () =>
   assert.throws(() => service.create(people.me, {text: '하나 더', inMinutes: 5}), /30개까지/);
 });
 
+test('changing a schedule: text only, or the whole time', async () => {
+  const {service, people, tool, setNow} = setup();
+  const once = service.create(people.me, {text: '빨래 꺼내기', inMinutes: 20});
+  const weekly = service.create(people.me, {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월']});
+  assert.deepEqual(weekly.rule, {freq: 'weekly', clock: 480, days: [1]}, '화면이 고치기 시트를 채울 규칙');
+
+  const renamed = service.update(people.me, {id: once.id, text: ' 건조기  돌리기 '});
+  assert.deepEqual([renamed.text, renamed.when], ['건조기 돌리기', '오늘 10:20'], '글만 주면 때는 그대로');
+  assert.equal(service.update(people.me, {id: once.id, time: '21:00'}).when, '오늘 21:00');
+  assert.equal(service.update(people.me, {id: once.id, inMinutes: 5}).when, '오늘 10:05');
+  const moved = service.update(people.me, {id: weekly.id, time: '07:30', repeat: 'weekly', days: ['수', '금']});
+  assert.deepEqual([moved.text, moved.repeat, moved.when], ['분리수거', '매주 수·금 07:30', '12/16(수) 07:30']);
+  assert.equal(service.update(people.me, {id: weekly.id, time: '09:00', repeat: 'none', date: '2026-12-20'}).repeat, undefined, '반복을 없앰');
+
+  service.setEnabled(people.me, {id: weekly.id, enabled: false});
+  assert.equal(service.update(people.me, {id: weekly.id, text: '재활용'}).enabled, true, '고치면 다시 켜짐');
+  const viaTool = await tool('update', people.me, {id: once.id, text: '빨래', inMinutes: 30});
+  assert.deepEqual([viaTool.ok, viaTool.text, viaTool.when], [true, '빨래', '오늘 10:30']);
+
+  assert.throws(() => service.update(people.mom, {id: once.id, text: '남의 것'}), error => error.status === 404);
+  assert.throws(() => service.update(people.me, {id: once.id, text: ''}), error => error.status === 400);
+  assert.throws(() => service.update(people.me, {id: once.id, time: '09:00', date: '2026-12-01'}), /이미 지난 시각/);
+  assert.throws(() => service.update(people.me, {id: once.id, repeat: 'daily'}), error => error.status === 400, '때를 바꾸려면 시각이 있어야');
+  setNow(at('2026-12-11T10:31'));
+  await service.tick();
+  assert.throws(() => service.update(people.me, {id: once.id, text: '끝난 것'}), /이미 끝난 예약/);
+});
+
 test('haru tools: add, list, delete and prefetch', async () => {
   const {module, people, tool} = setup();
-  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'delete']);
+  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'update', 'delete']);
   const added = await tool('add', people.me, {text: '빨래 꺼내기', inMinutes: 20});
   assert.deepEqual([added.ok, added.text, added.when], [true, '빨래 꺼내기', '오늘 10:20']);
   const repeat = await tool('add', people.me, {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월']});

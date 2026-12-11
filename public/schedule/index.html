@@ -35,7 +35,7 @@
     <section id="list" class="card group" aria-live="polite" hidden></section>
     <h2 id="done-label" class="group-label" hidden>지난 예약</h2>
     <section id="done" class="card group" hidden></section>
-    <p id="note" class="group-note" hidden>예약은 ‘새 예약’으로 만들거나 하루 탭에서 글이나 음성으로 부탁해 걸어요. 때가 되면 알림을 켠 기기로 알려 드려요. 끝난 예약은 하루 뒤에 목록에서 사라져요.</p>
+    <p id="note" class="group-note" hidden>예약은 ‘새 예약’으로 만들거나 하루 탭에서 글이나 음성으로 부탁해 걸어요. 예약을 누르면 고칠 수 있어요. 때가 되면 알림을 켠 기기로 알려 드려요. 끝난 예약은 하루 뒤에 목록에서 사라져요.</p>
   </main>
 
   <dialog id="new-sheet" class="sheet schedule-sheet" aria-labelledby="new-title">
@@ -59,7 +59,7 @@
       <p id="new-error" class="error" role="alert" hidden></p>
       <div class="sheet-actions">
         <button id="new-cancel" class="secondary" type="button">취소</button>
-        <button class="primary-button" type="submit">예약 걸기</button>
+        <button id="new-submit" class="primary-button" type="submit">예약 걸기</button>
       </div>
     </form>
   </dialog>

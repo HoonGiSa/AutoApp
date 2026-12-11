@@ -50,7 +50,7 @@ export function whenText(at, now) {
   const day = dayOf(at);
   const gap = day - dayOf(now);
   const date = gap === 0 ? '오늘' : gap === 1 ? '내일' : gap === 2 ? '모레' : `${dateOfDay(day).slice(5).replace('-', '/')}(${WEEKDAYS[weekdayOf(day)]})`;
-  return `${date} ${clockText(Math.round((at - startOfDay(day)) / MINUTE))}`;
+  return `${date} ${clockText(Math.floor((at - startOfDay(day)) / MINUTE))}`;
 }
 
 // 반복 말 → 규칙. days: ['월', '수'] 또는 [1, 3]
@@ -68,11 +68,48 @@ function repeatRule(kind, {clock, days, date, now}) {
   throw new ApiError(400, 'repeat는 none·daily·weekdays·weekly·monthly 중 하나예요.');
 }
 
+const cleanText = value => {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) throw new ApiError(400, '무엇을 알려 드릴지 text에 적어 주세요.');
+  if (text.length > TEXT_MAX) throw new ApiError(400, `알림 글은 ${TEXT_MAX}자까지예요.`);
+  return text;
+};
+
+// 입력 → 처음 울릴 시각과 반복 규칙 {nextAt, repeat}
+function plan(input, t) {
+  const repeatKind = input.repeat && input.repeat !== 'none' ? String(input.repeat) : null;
+  if (input.inMinutes !== undefined && input.inMinutes !== null) {
+    const minutes = Number(input.inMinutes);
+    if (repeatKind) throw new ApiError(400, '반복 예약은 inMinutes 대신 time(HH:MM)으로 주세요.');
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_AHEAD_DAYS * 1440) throw new ApiError(400, 'inMinutes는 1분 이상, 1년 안으로 주세요.');
+    return {nextAt: t + minutes * MINUTE, repeat: null};
+  }
+  const clock = clockOf(input.time);
+  if (clock === null) throw new ApiError(400, '언제 알릴지 inMinutes(몇 분 뒤)나 time(HH:MM, 24시간)을 주세요.');
+  if (input.date && !isDate(input.date)) throw new ApiError(400, 'date는 YYYY-MM-DD로 주세요.');
+  let nextAt;
+  let repeat = null;
+  if (repeatKind) {
+    repeat = repeatRule(repeatKind, {clock, days: input.days, date: input.date, now: t});
+    // 날짜를 줬으면 그날부터, 아니면 지금 다음에 오는 때부터
+    nextAt = nextTime(repeat, input.date ? Math.max(t, startOfDay(dayOfDate(input.date)) - 1) : t);
+  } else if (input.date) {
+    nextAt = startOfDay(dayOfDate(input.date)) + clock * MINUTE;
+    if (nextAt <= t) throw new ApiError(400, '이미 지난 시각이에요. 날짜와 시각을 다시 확인해 주세요.');
+  } else {
+    // 날짜가 없으면 오늘 그 시각, 이미 지났으면 내일
+    nextAt = startOfDay(dayOf(t)) + clock * MINUTE;
+    if (nextAt <= t) nextAt += 1440 * MINUTE;
+  }
+  if (nextAt === null || nextAt - t > MAX_AHEAD_DAYS * 1440 * MINUTE) throw new ApiError(400, '예약은 1년 안의 시각까지 걸 수 있어요.');
+  return {nextAt, repeat};
+}
+
 export function createScheduleService({store, accounts, notify, now = () => Date.now(), log = console}) {
   const view = (item, t) => ({
     id: item.id, text: item.text, at: item.nextAt, enabled: item.enabled, done: item.nextAt === null,
     when: item.nextAt === null ? '끝남' : whenText(item.nextAt, t),
-    ...(item.repeat ? {repeat: repeatText(item.repeat)} : {}),
+    ...(item.repeat ? {repeat: repeatText(item.repeat), rule: item.repeat} : {}),
   });
 
   function own(account, id) {
@@ -90,40 +127,24 @@ export function createScheduleService({store, accounts, notify, now = () => Date
     // {text, inMinutes?} 또는 {text, time: 'HH:MM', date?: 'YYYY-MM-DD', repeat?, days?}
     create(account, input = {}) {
       const t = now();
-      const text = String(input.text || '').replace(/\s+/g, ' ').trim();
-      if (!text) throw new ApiError(400, '무엇을 알려 드릴지 text에 적어 주세요.');
-      if (text.length > TEXT_MAX) throw new ApiError(400, `알림 글은 ${TEXT_MAX}자까지예요.`);
       if (store.countOpen(account.id) >= LIMIT) throw new ApiError(400, `예약은 ${LIMIT}개까지 걸어 둘 수 있어요. 안 쓰는 예약을 지워 주세요.`);
-      const repeatKind = input.repeat && input.repeat !== 'none' ? String(input.repeat) : null;
-
-      let nextAt;
-      let repeat = null;
-      if (input.inMinutes !== undefined && input.inMinutes !== null) {
-        const minutes = Number(input.inMinutes);
-        if (repeatKind) throw new ApiError(400, '반복 예약은 inMinutes 대신 time(HH:MM)으로 주세요.');
-        if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_AHEAD_DAYS * 1440) throw new ApiError(400, 'inMinutes는 1분 이상, 1년 안으로 주세요.');
-        nextAt = t + minutes * MINUTE;
-      } else {
-        const clock = clockOf(input.time);
-        if (clock === null) throw new ApiError(400, '언제 알릴지 inMinutes(몇 분 뒤)나 time(HH:MM, 24시간)을 주세요.');
-        if (input.date && !isDate(input.date)) throw new ApiError(400, 'date는 YYYY-MM-DD로 주세요.');
-        if (repeatKind) {
-          repeat = repeatRule(repeatKind, {clock, days: input.days, date: input.date, now: t});
-          // 날짜를 줬으면 그날부터, 아니면 지금 다음에 오는 때부터
-          const from = input.date ? Math.max(t, startOfDay(dayOfDate(input.date)) - 1) : t;
-          nextAt = nextTime(repeat, from);
-        } else if (input.date) {
-          nextAt = startOfDay(dayOfDate(input.date)) + clock * MINUTE;
-          if (nextAt <= t) throw new ApiError(400, '이미 지난 시각이에요. 날짜와 시각을 다시 확인해 주세요.');
-        } else {
-          // 날짜가 없으면 오늘 그 시각, 이미 지났으면 내일
-          nextAt = startOfDay(dayOf(t)) + clock * MINUTE;
-          if (nextAt <= t) nextAt += 1440 * MINUTE;
-        }
-        if (nextAt === null || nextAt - t > MAX_AHEAD_DAYS * 1440 * MINUTE) throw new ApiError(400, '예약은 1년 안의 시각까지 걸 수 있어요.');
-      }
-      const id = store.create({userId: account.id, kind: 'notice', text, nextAt, repeat, now: t});
+      const id = store.create({userId: account.id, kind: 'notice', text: cleanText(input.text), ...plan(input, t), now: t});
       return view(store.get(id, account.id), t);
+    },
+
+    // 고치기: 준 것만 바꿈. 때(inMinutes·time·date·repeat·days)를 하나라도 주면 때를 통째로 다시 정함(만들 때와 같은 규칙). 고치면 켜짐
+    update(account, input = {}) {
+      const item = own(account, input.id);
+      if (item.nextAt === null) throw new ApiError(400, '이미 끝난 예약이에요. 새로 만들어 주세요.');
+      const t = now();
+      const text = input.text === undefined ? item.text : cleanText(input.text);
+      const timed = ['inMinutes', 'time', 'date', 'repeat', 'days'].some(key => input[key] !== undefined && input[key] !== null);
+      let {nextAt, repeat} = item;
+      if (timed) ({nextAt, repeat} = plan(input, t));
+      else if (nextAt <= t) nextAt = repeat ? nextTime(repeat, t) : nextAt;
+      if (nextAt <= t) throw new ApiError(400, '이미 지난 예약이에요. 언제 알릴지도 같이 정해 주세요.');
+      store.update(item.id, account.id, {text, nextAt, repeat});
+      return view(store.get(item.id, account.id), t);
     },
 
     // 켜고 끄기. 다시 켜는 반복 예약은 지금 다음 때부터

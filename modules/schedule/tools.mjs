@@ -55,6 +55,29 @@ export function scheduleTools({service, now = () => Date.now()}) {
       },
     },
     {
+      name: 'update',
+      description: '걸어 둔 예약 알림을 고칩니다 (schedule_list의 id). 바꿀 것만 주세요: text만 주면 글만 바뀝니다. '
+        + '때를 바꾸려면 schedule_add와 같은 방식으로 때 전체를 다시 주세요(inMinutes, 또는 time과 필요하면 date·repeat·days — 반복 예약의 시각만 바꿀 때도 repeat를 같이). 꺼 둔 예약은 고치면 다시 켜집니다.',
+      input: {
+        type: 'object',
+        properties: {
+          id: {type: 'string'},
+          text: {type: 'string'},
+          inMinutes: {type: 'integer'},
+          time: {type: 'string', description: '시각 HH:MM (24시간)'},
+          date: {type: 'string', description: '날짜 YYYY-MM-DD'},
+          repeat: {type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly', 'monthly']},
+          days: {type: 'array', items: {type: 'string', enum: ['월', '화', '수', '목', '금', '토', '일']}},
+        },
+        required: ['id'],
+        additionalProperties: false,
+      },
+      run: async ({args, account}) => {
+        const item = service.update(account, args);
+        return {ok: true, id: item.id, text: item.text, when: item.repeat || item.when, ...(item.repeat ? {next: item.when} : {})};
+      },
+    },
+    {
       name: 'delete',
       description: '예약 알림을 지웁니다 (schedule_list의 id). 어떤 예약인지 헷갈리면 사용자에게 먼저 확인하세요.',
       input: {type: 'object', properties: {id: {type: 'string'}}, required: ['id'], additionalProperties: false},

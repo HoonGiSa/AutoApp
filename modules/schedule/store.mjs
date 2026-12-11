@@ -38,6 +38,9 @@ export function createScheduleStore(db) {
       run('UPDATE schedules SET next_at = ?, enabled = CASE WHEN ? IS NULL THEN 0 ELSE enabled END, last_sent_at = COALESCE(?, last_sent_at) WHERE id = ?',
         nextAt, nextAt, sentAt, id);
     },
+    update(id, userId, {text, nextAt, repeat}) {
+      run('UPDATE schedules SET text = ?, next_at = ?, repeat = ?, enabled = 1 WHERE id = ? AND user_id = ?', text, nextAt, repeat ? JSON.stringify(repeat) : null, id, userId);
+    },
     setEnabled(id, userId, enabled, nextAt) {
       run('UPDATE schedules SET enabled = ?, next_at = ? WHERE id = ? AND user_id = ?', enabled ? 1 : 0, nextAt, id, userId);
     },

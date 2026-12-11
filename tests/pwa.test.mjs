@@ -26,7 +26,7 @@ test('manifest describes the installable app and its icons match their sizes', a
   assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
   assert.deepEqual(manifest.shortcuts.map(s => s.url), ['/hunbis/?voice'], '앱 아이콘 길게 누르기 → 음성 대화 (갤럭시 측면 버튼·루틴에서도 씀)');
   for (const icon of manifest.icons) assert.equal(await pngSize(icon.src), icon.sizes, icon.src);
-  assert.equal(await pngSize('/icons/apple-touch-icon.png'), '180x180');
+  assert.equal(await pngSize('/icons/apple-touch-icon.png'), '1024x1024'); // 아이폰이 줄여 씀(애플워치 알림에서 180은 뭉개져 보였음)
 });
 
 test('every screen links the manifest and home-screen icon', async () => {

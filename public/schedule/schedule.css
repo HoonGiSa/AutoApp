@@ -1,6 +1,8 @@
 /* 예약 화면에만 있는 모양 (색·그림자는 공통 변수만) */
 .schedule-row .row-text strong { overflow-wrap: anywhere; }
 .schedule-row.off .row-text { opacity: .5; }
+button.schedule-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+button.schedule-open:active { opacity: .6; }
 .schedule-row .icon-button { flex: none; }
 
 /* 새 예약 시트 */

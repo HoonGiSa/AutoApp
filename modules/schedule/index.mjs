@@ -32,6 +32,7 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
       {method: 'GET', path: 'list', handle: ({account}) => service.list(account)},
       // 화면의 '새 예약'. 하루 도구(schedule_add)와 같은 규칙·검사
       {method: 'POST', path: 'create', handle: ({body, account}) => service.create(account, body || {})},
+      {method: 'POST', path: 'update', handle: ({body, account}) => service.update(account, body || {})},
       {method: 'POST', path: 'toggle', handle: ({body, account}) => service.setEnabled(account, body || {})},
       {method: 'POST', path: 'delete', handle: ({body, account}) => service.remove(account, body || {})},
     ],
