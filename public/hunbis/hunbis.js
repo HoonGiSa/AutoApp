@@ -34,6 +34,7 @@ const state = {
   hasMore: false,
   loadingOlder: false,
   streaming: false, // 이 화면에서 보내고 답을 받는 중
+  working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
 };
 
@@ -201,7 +202,7 @@ function keepBottomIfNear() { if (stickToBottom) toBottom(); }
 // ── 대화 불러오기 ─────────────────────────
 async function loadLatest() {
   const id = state.conversationId;
-  if (!id) return; // 새 대화: 불러올 글 없음
+  if (!id) { state.working = 0; return; } // 새 대화: 불러올 글 없음
   const data = await (await api(`/api/hunbis/messages?${new URLSearchParams({conversation: id})}`)).json();
   if (id !== state.conversationId) return; // 그 사이 다른 대화로 바꿈
   // 이미 더 이전 대화를 불러왔으면 그 부분은 둡니다.
@@ -209,6 +210,7 @@ async function loadLatest() {
   const older = first ? state.messages.filter(m => m.createdAt < first) : [];
   state.messages = [...older, ...data.messages];
   if (!older.length) state.hasMore = data.hasMore;
+  state.working = data.working || 0;
 }
 
 async function loadOlder() {
@@ -234,14 +236,19 @@ async function loadOlder() {
 let pollTimer;
 function pollWhilePending() {
   clearTimeout(pollTimer);
-  if (state.streaming || !state.messages.some(m => m.status === 'pending')) return;
+  if (state.streaming || !(state.working || state.messages.some(m => m.status === 'pending'))) return;
   pollTimer = setTimeout(async () => {
     if (document.visibilityState === 'visible' && !state.streaming) {
       try {
         const wasNear = nearBottom();
+        // 뒤 작업을 기다리는 동안은 오래 걸리니, 바뀐 것이 있을 때만 다시 그림 (글을 고르거나 읽는 중에 화면이 흔들리지 않게)
+        const mark = () => { const last = state.messages.at(-1); return `${state.messages.length}:${last?.id}:${last?.status}:${last?.text.length}`; };
+        const before = mark();
         await loadLatest();
-        render();
-        if (wasNear) toBottom();
+        if (mark() !== before) {
+          render();
+          if (wasNear) toBottom();
+        }
       } catch { /* 다음에 다시 */ }
     }
     pollWhilePending();
@@ -509,6 +516,8 @@ async function readReply(response, mine, {quiet = false} = {}) {
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           render();
           keepBottomIfNear();
+          // 뒤에서 하는 작업이 있으면 결과 글이 올라올 때까지 가끔 다시 받음
+          state.working = event.working || 0;
         }
       }
     }

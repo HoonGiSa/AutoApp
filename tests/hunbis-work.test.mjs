@@ -1,0 +1,212 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createAccountStore} from '../core/account-store.mjs';
+import {HUNBIS} from '../core/auth/access.mjs';
+import {openDb} from '../core/db.mjs';
+import {collectTools} from '../core/hunbis/mcp.mjs';
+import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
+import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
+import {createWork, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {workerInstructions, workerTools, agentInstructions} from '../scripts/hunbis-sync.mjs';
+
+// 하루의 뒤 작업: 하루가 작업을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 하루의 글로 결과를 올림
+
+const ENV = {OPENCLAW_GATEWAY_TOKEN: 'gw-test'};
+
+const sse = text => new Response(new ReadableStream({
+  start(controller) {
+    const line = event => controller.enqueue(new TextEncoder().encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+    if (text === null) line({type: 'response.failed', response: {error: {message: 'boom'}}});
+    else line({type: 'response.output_text.delta', delta: text});
+    controller.close();
+  },
+}), {status: 200, headers: {'Content-Type': 'text/event-stream'}});
+
+// answer({model, text, call}) → 답 글(null이면 실패). 하루가 답하는 도중에 도구를 부르는 것은 answer 안에서 work.start를 불러 흉내 냄
+function setup(answer) {
+  const db = openDb(':memory:');
+  const dir = mkdtempSync(join(tmpdir(), 'haru-work-'));
+  const store = createAccountStore(db);
+  const owner = store.createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
+  const calls = [];
+  const notices = [];
+  const forgotten = [];
+  const t = {db, store, owner, calls, notices, forgotten, dir, done: () => rmSync(dir, {recursive: true, force: true})};
+  const fetchImpl = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    const call = {model: body.model, session: body.user, text: body.input[0].content[0].text, parts: body.input[0].content};
+    calls.push(call);
+    return sse(await answer(call, t));
+  };
+  t.messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, notify: async (userId, message) => { notices.push({userId, ...message}); }, log: () => {}});
+  t.work = createWork({messenger: t.messenger, env: ENV, fetchImpl, log: () => {}, forgetSession: (agentId, session) => forgotten.push({agentId, session}),
+    wait: () => new Promise(resolve => setImmediate(resolve)), outDir: (_userId, id) => join(dir, 'out', id),
+    pdfMaker: {fromMarkdown: async (markdown, title) => Buffer.from(`%PDF-${title}:${markdown}`)}});
+  t.tool = name => t.work.toolModule.tools.find(tool => tool.name === name);
+  t.texts = conversationId => t.messenger.store.listMessages(owner.id, conversationId).messages.map(m => `${m.role}:${m.status}:${m.text}`);
+  return t;
+}
+
+test('work started mid-answer runs on the worker and the result comes back as a Haru message', async () => {
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return '완성한 글: 겨울 여행기';
+    if (call.text.startsWith('[작업 결과]')) return '여행기 초안을 다 썼어요.\n\n겨울 여행기';
+    // 하루가 답하는 도중 도구를 부름
+    const result = t.tool('work_start').run({args: {task: '겨울 여행 블로그 글을 500자로 써 줘'}, account: t.owner});
+    assert.deepEqual(result, {started: true, say: WORK_SAY});
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '블로그 글 좀 써 줘', source: 'app'});
+  const first = await chat.run();
+  assert.equal(first.reply.text, WORK_SAY);
+  await t.work.settled();
+
+  assert.deepEqual(t.texts(chat.conversation.id), ['user:done:블로그 글 좀 써 줘', `assistant:done:${WORK_SAY}`, 'assistant:done:여행기 초안을 다 썼어요.\n\n겨울 여행기']);
+  const worker = t.calls.find(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.ok(worker.text.startsWith(WORK_HINT) && worker.text.endsWith('겨울 여행 블로그 글을 500자로 써 줘'));
+  assert.match(worker.session, /^haru-work-[0-9a-f]{12}$/);
+  assert.deepEqual(t.forgotten, [{agentId: workerIdFor(t.owner.id), session: worker.session}], '일꾼 세션은 끝나면 지움');
+  const report = t.calls.at(-1);
+  assert.equal(report.model, `openclaw/${agentIdFor(t.owner.id)}`);
+  assert.equal(report.session, chat.conversation.session, '결과는 같은 대화의 하루에게');
+  assert.match(report.text, /완성한 글: 겨울 여행기/);
+  assert.match(report.text, /하루 자신이 한 일로/);
+  // 앱을 보고 있지 않으니 알림 (꼬리표는 매번 다르게)
+  assert.equal(t.notices.length, 1);
+  assert.equal(t.notices[0].url, `/hunbis/?c=${chat.conversation.id}`);
+  assert.match(t.notices[0].tag, /^hunbis-work-/);
+  assert.match(t.notices[0].body, /^여행기 초안을 다 썼어요/);
+  assert.equal(t.work.count(t.owner.id, chat.conversation.id), 0);
+  t.done();
+});
+
+test('a failed worker or a Haru that cannot report still leaves a message', async () => {
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return call.text.includes('실패할 일') ? null : '찾은 내용';
+    if (call.text.startsWith('[작업 결과]')) return call.text.includes('작업을 끝내지 못했어요') ? '죄송해요, 끝내지 못했어요.' : null;
+    t.work.start(t.owner, call.text.includes('실패') ? '실패할 일' : '찾아 줘');
+    return WORK_SAY;
+  });
+  const one = await t.messenger.startChat({account: t.owner, conversation: null, text: '실패 시험', source: 'app'});
+  await one.run();
+  await t.work.settled();
+  assert.equal(t.texts(one.conversation.id).at(-1), 'assistant:done:죄송해요, 끝내지 못했어요.');
+  assert.match(t.calls.at(-1).text, /작업을 끝내지 못했어요\. 이유: /);
+
+  const two = await t.messenger.startChat({account: t.owner, conversation: null, text: '정리해 줘', source: 'app'});
+  await two.run();
+  await t.work.settled();
+  assert.equal(t.texts(two.conversation.id).at(-1), 'assistant:done:작업이 끝났어요.\n\n찾은 내용', '하루가 정리하지 못하면 결과를 그대로');
+  t.done();
+});
+
+test('files the worker leaves in its out folder are attached to the result, and the attachment the user sent goes to the worker', async () => {
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) {
+      const out = join(t.dir, 'out', call.text.match(/out[/]([0-9a-f]{12})[/]/)[1]);
+      t.out = out;
+      assert.ok(existsSync(out), '폴더는 미리 만들어 둠');
+      writeFileSync(join(out, '여행기.md'), '# 겨울 여행기');
+      writeFileSync(join(out, '표.csv'), 'a,b;1,2');
+      writeFileSync(join(out, '실행.exe'), 'x');
+      writeFileSync(join(out, '보고서.docx.md'), '# 보고서');
+      writeFileSync(join(out, '가계부.xlsx.csv'), '항목,금액;기차,55000'.replace(';', String.fromCharCode(10)));
+      writeFileSync(join(out, '틀린표.xlsx.json'), '{not json');
+      writeFileSync(join(out, '발표.pptx.md'), '# 발표');
+      writeFileSync(join(out, '안내문.pdf.md'), '# 안내문');
+      writeFileSync(join(out, '빈.txt'), '');
+      return '여행기.md와 표.csv를 만들었습니다.';
+    }
+    if (call.text.startsWith('[작업 결과]')) return '여행기를 다 썼고 파일을 첨부했어요.';
+    t.work.start(t.owner, '여행기를 파일로 만들어 줘');
+    return WORK_SAY;
+  });
+  // 사용자가 파일을 올리고 부탁
+  const upload = t.messenger.store.addFile({userId: t.owner.id, name: '메모.txt', mime: 'text/plain', size: 4});
+  const {mkdirSync} = await import('node:fs');
+  const {slugFor} = await import('../core/hunbis/names.mjs');
+  mkdirSync(join(t.dir, slugFor(t.owner.id)), {recursive: true});
+  writeFileSync(join(t.dir, slugFor(t.owner.id), upload.id), 'memo');
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '이 메모로 여행기 써 줘', files: [upload], source: 'app'});
+  await chat.run();
+  await t.work.settled();
+
+  const worker = t.calls.find(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.equal(worker.parts.length, 2, '글 + 사용자가 준 파일');
+  assert.equal(worker.parts[1].type, 'input_file');
+  assert.equal(worker.parts[1].source.filename, '메모.txt');
+  assert.match(worker.text, /사용자가 준 파일을 함께 보내요/);
+
+  const report = t.calls.at(-1);
+  assert.ok(report.text.includes('): 가계부.xlsx, 발표.pptx, 보고서.docx, 안내문.pdf, 여행기.md, 표.csv'), '만든 파일 이름을 하루에게 알림 (워드·엑셀은 바꾼 이름)');
+  assert.ok(report.text.includes('): 빈.txt, 실행.exe, 틀린표.xlsx.json'), '못 준 파일도 알림');
+  const last = t.messenger.store.listMessages(t.owner.id, chat.conversation.id).messages.at(-1);
+  assert.equal(last.text, '여행기를 다 썼고 파일을 첨부했어요.');
+  assert.deepEqual(last.files.map(f => f.name), ['가계부.xlsx', '발표.pptx', '보고서.docx', '안내문.pdf', '여행기.md', '표.csv']);
+  assert.match(last.files[0].mime, /spreadsheetml/);
+  assert.match(last.files[1].mime, /presentationml/);
+  assert.match(last.files[2].mime, /wordprocessingml/);
+  assert.equal(readFileSync(join(t.dir, slugFor(t.owner.id), last.files[3].id), 'utf8'), '%PDF-안내문:# 안내문');
+  for (const file of last.files.slice(0, 3)) assert.equal(readFileSync(join(t.dir, slugFor(t.owner.id), file.id)).subarray(0, 2).toString(), 'PK', '오피스 파일(ZIP 묶음)로 바뀜');
+  assert.equal(readFileSync(join(t.dir, slugFor(t.owner.id), last.files[4].id), 'utf8'), '# 겨울 여행기');
+  assert.ok(!existsSync(t.out), '결과 폴더는 옮긴 뒤 지움');
+  t.done();
+});
+
+test('work needs a conversation in progress, a task, and stays within the limit', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) { await held; return '끝'; }
+    if (call.text.startsWith('[작업 결과]')) return '끝났어요';
+    for (let i = 0; i < WORK_MAX; i += 1) t.work.start(t.owner, `일 ${i}`);
+    assert.throws(() => t.work.start(t.owner, '하나 더'), {status: 409});
+    assert.throws(() => t.work.start(t.owner, '  '), {status: 400});
+    assert.throws(() => t.work.start(t.owner, 'ㄱ'.repeat(TASK_MAX + 1)), {status: 400});
+    return WORK_SAY;
+  });
+  assert.throws(() => t.work.start(t.owner, '대화 밖에서'), {status: 409}, '하루가 답하는 중이 아니면 시작 못 함');
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '세 가지 해 줘', source: 'app'});
+  await chat.run();
+  assert.equal(t.work.count(t.owner.id, chat.conversation.id), WORK_MAX);
+  const listed = t.tool('work_list').run({account: t.owner});
+  assert.deepEqual(listed.working.map(w => w.task), ['일 0', '일 1', '일 2']);
+  release();
+  await t.work.settled();
+  assert.equal(t.work.count(t.owner.id, chat.conversation.id), 0);
+  assert.equal(t.texts(chat.conversation.id).filter(line => line === 'assistant:done:끝났어요').length, WORK_MAX);
+  t.done();
+});
+
+test('the result is dropped quietly when the conversation is gone or Haru is turned off', async () => {
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return '끝';
+    if (call.text.startsWith('[작업 결과]')) return '끝났어요';
+    t.work.start(t.owner, '일');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '해 줘', source: 'app'});
+  t.messenger.store.deleteConversation(t.owner.id, chat.conversation.id);
+  await chat.run();
+  await t.work.settled();
+  assert.equal(t.notices.length, 0);
+  assert.equal(t.calls.filter(c => c.text.startsWith('[작업 결과]')).length, 0);
+  t.done();
+});
+
+test('work tools belong to the hunbis permission and the worker cannot reach Haru tools', () => {
+  const t = setup(async () => '');
+  assert.deepEqual(collectTools([t.work.toolModule]).map(tool => `${tool.module}:${tool.fullName}`), [`${HUNBIS}:hunbis_work_start`, `${HUNBIS}:hunbis_work_list`]);
+  const tools = workerTools(['haru-aaa', 'haru-bbb']);
+  for (const denied of ['group:runtime', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'terminal', 'file_fetch', 'file_write', 'haru-aaa__*', 'haru-bbb__*']) assert.ok(tools.deny.includes(denied), denied);
+  assert.ok(!tools.deny.includes('browser') && !tools.deny.includes('group:ui') && !tools.deny.includes('group:fs'));
+  assert.equal(tools.fs.workspaceOnly, true);
+  assert.match(workerInstructions(), /작업 폴더 안에만/);
+  const haru = agentInstructions({name: '주인'});
+  assert.ok(haru.includes(WORK_SAY), '하루 안내의 시작 말은 도구가 주는 말과 같음');
+  assert.match(haru, /hunbis_work_start/);
+  t.done();
+});

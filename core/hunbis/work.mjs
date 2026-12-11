@@ -1,0 +1,186 @@
+import {randomBytes} from 'node:crypto';
+import {lstat, mkdir, readdir, readFile, rm} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {extname, join} from 'node:path';
+import {HUNBIS} from '../auth/access.mjs';
+import {ApiError} from '../errors.mjs';
+import {docxFromMarkdown, pptxFromMarkdown, xlsxFromCsv, xlsxFromJson} from '../office.mjs';
+import {createPdfMaker} from '../pdf.mjs';
+import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
+import {workerIdFor} from './names.mjs';
+
+// 하루의 뒤 작업: 오래 걸리는 일(글 초안, 여러 곳을 찾아 정리, 웹사이트 열어 보기)을 하루가 도구(hunbis_work_start)로 시작하면
+// 하루 서버가 그 계정의 일꾼 비서(오픈클로 haru-work-<표시>, 하루 동기화가 만듦)에게 따로 시키고, 하루는 바로 '시작했어요'라고 답합니다.
+// 일꾼이 끝나면 하루 서버가 그 대화에서 하루에게 결과를 넘겨, 하루가 직접 한 일처럼 정리한 글을 대화에 올리고 휴대폰 알림을 보냅니다.
+// - 사용자에게는 하루 하나만 보입니다(일꾼이라는 말은 하지 않음, 사용자 결정 2026-12-11).
+// - 오픈클로의 하위 비서 기능(sessions_spawn)은 쓰지 않습니다: 하루 앱은 질문 하나에 답 하나를 받는 연결이라 늦게 끝난 결과를 받을 곳이 없고,
+//   기다리게 하면 들쭉날쭉했음(2026-12-11 시험). 그래서 맡기고 받아 오는 일은 하루 서버가 합니다(브리핑과 같은 방식).
+// - 파일: 일꾼이 자기 작업 폴더의 out/<작업 id>/ 에 만든 파일은 결과 글에 첨부로 붙습니다(하루 서버가 읽어 메신저 첨부로 옮기고 그 폴더는 지움).
+//   사용자가 방금 보낸 글에 첨부가 있으면 일꾼에게도 같이 넘깁니다('이 파일 고쳐 줘').
+// - 하는 중인 작업은 서버 메모리에만 둡니다. 서버를 다시 켜면 하던 작업은 사라집니다(일꾼 연결도 같이 끊김).
+
+export const WORK_SAY = '알겠습니다. 작업을 시작하고 끝나면 알려드릴게요. 작업이 진행되는 동안 다른 말씀 하셔도 돼요.';
+export const WORK_MAX = 3; // 계정마다 동시에 하는 작업
+export const TASK_MAX = 4000;
+const RESULT_MAX = 12000; // 하루에게 넘기는 결과 최대 글자 수
+const WORK_TIMEOUT_MS = 15 * 60 * 1000;
+const RETRY_MS = 30 * 1000; // 하루가 다른 답을 하는 중이면 기다렸다 다시
+const RETRY_MAX = 20;
+const SESSION_PREFIX = 'haru-work-';
+// 결과로 줄 수 있는 파일 (확장자 → 형식). 일꾼은 명령을 못 돌려 글로 된 파일과 그림 정도를 만듦
+export const OUT_TYPES = {
+  '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.html': 'text/html', '.pdf': 'application/pdf',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+export const OUT_FILES_MAX = 8;
+export const OUT_SIZE_MAX = 10 * 1024 * 1024;
+const outHint = id => `사용자에게 파일로 줘야 하는 결과물(문서·표·그림 등)은 작업 폴더의 out/${id}/ 폴더 안에 만드세요(${OUT_FILES_MAX}개까지, 한 개 10MB까지, 형식: ${Object.keys(OUT_TYPES).map(ext => ext.slice(1)).join('·')}). 그 폴더에 둔 파일만 사용자에게 첨부로 전달돼요. 워드·엑셀·파워포인트·PDF 파일은 직접 만들지 말고 이렇게 쓰면 하루 서버가 바꿔서 전달해요: 워드 = 내용을 마크다운으로 쓴 '이름.docx.md'(제목 #, 목록, 표, 굵게), PDF = 같은 식으로 쓴 '이름.pdf.md', 파워포인트 = '이름.pptx.md'(맨 위 '# 발표 제목'과 그 아래 한두 줄이 표지, '## 슬라이드 제목'마다 새 슬라이드, 한 장에 글머리표 서너 줄에서 여섯 줄, 표도 됨), 엑셀 = '이름.xlsx.csv'(시트 하나, 첫 줄은 제목 줄) 또는 '이름.xlsx.json'({"sheets":[{"name":"시트 이름","rows":[["제목",…],[값,…]]}]} — 숫자는 숫자로, 수식은 "=SUM(B2:B5)"처럼). 파일로 줄 필요가 없는 일이면 만들지 않아도 돼요.`;
+
+// 일꾼이 글로 쓴 것을 오피스 파일·PDF로 바꾸는 이름 규칙 (일꾼은 명령을 못 돌려 직접 못 만듦 → 하루 서버 코드가 만듦, core/office.mjs·core/pdf.mjs)
+const CONVERT = [
+  {suffix: '.docx.md', ext: '.docx', make: data => docxFromMarkdown(data.toString('utf8'))},
+  {suffix: '.pptx.md', ext: '.pptx', make: data => pptxFromMarkdown(data.toString('utf8'))},
+  {suffix: '.pdf.md', ext: '.pdf', make: (data, title, {pdf}) => pdf.fromMarkdown(data.toString('utf8'), title)},
+  {suffix: '.xlsx.csv', ext: '.xlsx', make: (data, title) => xlsxFromCsv(data.toString('utf8'), title)},
+  {suffix: '.xlsx.json', ext: '.xlsx', make: data => xlsxFromJson(data.toString('utf8'))},
+];
+
+// 일꾼이 out 폴더에 둔 파일 읽기 → {files: [{name, mime, data}], skipped: [이름]} (폴더 안의 보통 파일만, 하위 폴더·링크는 안 봄)
+export async function collectFiles(dir, {pdf = createPdfMaker()} = {}) {
+  const files = [];
+  const skipped = [];
+  let names = [];
+  try { names = (await readdir(dir)).sort(); } catch { return {files, skipped}; }
+  for (const name of names) {
+    const path = join(dir, name);
+    const info = await lstat(path).catch(() => null);
+    if (!info?.isFile()) continue;
+    const convert = CONVERT.find(rule => name.toLowerCase().endsWith(rule.suffix) && name.length > rule.suffix.length);
+    const outName = convert ? `${name.slice(0, -convert.suffix.length)}${convert.ext}` : name;
+    const mime = OUT_TYPES[extname(outName).toLowerCase()];
+    if (!mime || !info.size || info.size > OUT_SIZE_MAX || files.length >= OUT_FILES_MAX) { skipped.push(name); continue; }
+    let data = await readFile(path);
+    if (convert) {
+      try { data = await convert.make(data, name.slice(0, -convert.suffix.length), {pdf}); } catch { skipped.push(name); continue; } // 형식이 틀린 표·JSON, PDF 인쇄 실패
+    }
+    files.push({name: outName, mime, data});
+  }
+  return {files, skipped};
+}
+
+export const WORK_HINT = '[하루가 맡긴 작업] 아래 일을 끝까지 하고 결과만 보고하세요. 물어볼 사람이 없으니 되묻지 말고, 정해지지 않은 것은 알맞게 정한 뒤 무엇을 그렇게 정했는지 적으세요. 글·문서를 써 달라는 일이면 완성한 글 전체를 보고에 담으세요. 하지 못한 부분은 무엇이 막혔는지(로그인·권한·접속 차단 등) 그대로 적으세요.';
+
+export const reportPrompt = ({task, ok, text, files = [], skipped = []}) => [
+  '[작업 결과] 아까 이 대화에서 시작한 작업이 끝나서 하루 서버가 알려 드려요. 사용자가 보낸 글이 아니에요.',
+  `시작한 작업: ${task}`,
+  ok ? `결과:\n${text}` : `작업을 끝내지 못했어요. 이유: ${text}`,
+  files.length ? `만든 파일(이 글에 첨부로 함께 전달돼요. 파일을 첨부했다고 말해 주세요): ${files.join(', ')}` : '',
+  skipped.length ? `전달하지 못한 파일(형식이 맞지 않거나 너무 크거나 개수를 넘음): ${skipped.join(', ')}` : '',
+  '이제 사용자에게 이 결과를 알려 주세요. 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 사용자는 알림으로 앞부분만 먼저 보니 첫 문장에 무엇이 끝났는지 쓰세요. 완성한 글이나 정리한 내용은 줄이지 말고 그대로 전하고, 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.',
+].filter(Boolean).join('\n\n');
+
+// 하루에게 물을 수 없을 때(계속 답하는 중이거나 실패) 대화에 그대로 올리는 글
+const fallbackText = ({ok, text}) => (ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`);
+
+// outDir(userId, 작업 id): 일꾼이 결과 파일을 두는 폴더 (기본: 오픈클로의 일꾼 작업 폴더 아래 out/<작업 id>)
+export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null,
+  outDir = (userId, id) => join(env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), `workspace-${workerIdFor(userId)}`, 'out', id),
+  wait = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); })}) {
+  const settings = gatewaySettings(env);
+  const pdf = pdfMaker || createPdfMaker({env});
+  const jobs = new Map(); // id → {id, userId, conversationId, task, startedAt}
+  const running = new Set(); // 테스트가 끝나기를 기다릴 수 있게
+  const jobsOf = userId => [...jobs.values()].filter(job => job.userId === userId);
+
+  // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
+  async function deliver(account, job, outcome) {
+    const base = {account, conversationId: job.conversationId, fallback: fallbackText(outcome), files: outcome.files};
+    for (let attempt = 0; attempt < RETRY_MAX; attempt += 1) {
+      try {
+        return await messenger.report({...base, prompt: reportPrompt({task: job.task, ...outcome, files: outcome.files.map(f => f.name)})});
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        await wait(RETRY_MS);
+      }
+    }
+    return messenger.report({...base, prompt: ''});
+  }
+
+  async function run(account, job) {
+    const workerId = workerIdFor(account.id);
+    const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
+    const dir = outDir(account.id, job.id);
+    let outcome;
+    try {
+      await mkdir(dir, {recursive: true}).catch(() => {});
+      const attached = await messenger.attachedContent(account.id, job.conversationId).catch(() => []);
+      const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl,
+        content: [{type: 'input_text', text: `${WORK_HINT}\n${outHint(job.id)}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}\n\n${job.task}`}, ...attached]});
+      outcome = {ok: true, text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : text};
+    } catch (error) {
+      outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
+    }
+    forgetSession(workerId, session);
+    Object.assign(outcome, await collectFiles(dir, {pdf}));
+    await rm(dir, {recursive: true, force: true}).catch(() => {});
+    try {
+      const sent = await deliver(account, job, outcome);
+      log(`하루 작업: ${outcome.ok ? '끝' : '실패'} ${Math.round((now() - job.startedAt) / 1000)}초 파일 ${outcome.files.length}개${sent ? '' : ' (알릴 대화가 없음)'}`); // 작업 내용은 안 남김
+    } catch (error) {
+      log(`하루 작업: 결과를 알리지 못함 (${error.status || '오류'})`);
+    } finally {
+      jobs.delete(job.id);
+    }
+  }
+
+  // 하루가 지금 답하고 있는 대화에서 작업을 시작 (도구는 답하는 중에만 불리므로 그 대화가 곧 부탁받은 대화)
+  function start(account, taskInput) {
+    const task = typeof taskInput === 'string' ? taskInput.trim() : '';
+    if (!task) throw new ApiError(400, '무슨 작업인지 task에 적어 주세요.');
+    if (task.length > TASK_MAX) throw new ApiError(400, `작업 설명은 ${TASK_MAX}자까지예요. 줄여서 다시 시작해 주세요.`);
+    if (jobsOf(account.id).length >= WORK_MAX) throw new ApiError(409, `지금 하는 작업이 ${WORK_MAX}개라 더 시작할 수 없어요. 하나가 끝나면 다시 말씀해 달라고 전해 주세요.`);
+    const pending = messenger.store.pendingReply(account.id, now());
+    if (!pending) throw new ApiError(409, '지금은 작업을 시작할 수 없어요. 사용자에게 다시 말씀해 달라고 전해 주세요.');
+    const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId: pending.conversationId, task, startedAt: now()};
+    jobs.set(job.id, job);
+    const work = run(account, job).finally(() => running.delete(work));
+    running.add(work);
+    return job;
+  }
+
+  const count = (userId, conversationId) => jobsOf(userId).filter(job => job.conversationId === conversationId).length;
+  messenger.setWorkCount(count);
+
+  // 하루 도구 (MCP 이름: hunbis_work_start·hunbis_work_list). 하루 권한이 있는 계정에게만 보임
+  const tools = [
+    {
+      name: 'work_start',
+      description: '오래 걸리거나 손이 많이 가는 일을 뒤에서 시작합니다: 글·문서·메일 초안 쓰기, 여러 곳을 찾아 비교·정리하기, 웹사이트를 직접 열어 확인하기 등. 바로 답할 수 있는 질문이나 하루의 다른 도구(날씨·교통·일정·예약)로 되는 일에는 쓰지 않습니다. 부르면 바로 돌아오고, 결과는 끝난 뒤 하루 서버가 이 대화로 알려 줍니다(그때 사용자에게 전하면 됨). 부른 뒤에는 결과를 기다리거나 지어내지 말고 say에 적힌 말로 답하세요. 사용자에게는 언제나 하루 자신이 하는 일로 말하고, 다른 비서에게 맡긴다는 말은 하지 않습니다.',
+      input: {
+        type: 'object',
+        properties: {
+          task: {type: 'string', description: `할 일 전체. 이 대화를 못 본 사람도 그대로 할 수 있게 목적·조건·분량·말투·꼭 들어갈 내용, 대화에서 나온 필요한 정보(이름·날짜·사용자가 준 글)를 빠짐없이 적습니다. ${TASK_MAX}자까지.`},
+        },
+        required: ['task'],
+      },
+      run: ({args, account}) => {
+        start(account, args.task);
+        return {started: true, say: WORK_SAY};
+      },
+    },
+    {
+      name: 'work_list',
+      description: '뒤에서 하고 있는 작업 목록(무슨 일인지, 몇 분째인지). 사용자가 아까 시킨 일이 어떻게 됐는지 물을 때 씁니다. 끝난 작업은 목록에 없고 결과가 이미 대화에 올라와 있습니다.',
+      input: {type: 'object', properties: {}},
+      run: ({account}) => ({
+        working: jobsOf(account.id).map(job => ({task: job.task.slice(0, 120), minutes: Math.floor((now() - job.startedAt) / 60000)})),
+        max: WORK_MAX,
+      }),
+    },
+  ];
+
+  return {start, count, toolModule: {id: HUNBIS, tools}, settled: () => Promise.all([...running])};
+}

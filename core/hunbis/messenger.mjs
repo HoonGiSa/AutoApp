@@ -4,7 +4,7 @@ import {mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createAccountStore} from '../account-store.mjs';
-import {HUNBIS} from '../auth/access.mjs';
+import {canUse, HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError, wakeHunbis} from './gateway.mjs';
@@ -27,6 +27,7 @@ export {plainText};
 //   POST /api/hunbis/send {conversation, text, files, voice} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분, voice면 짧은 음성용 답).
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 //   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
+//   뒤 작업(core/hunbis/work.mjs): messages 응답과 send의 done 줄에 working(이 대화에서 하는 중인 작업 수)이 붙음 → 화면이 결과가 올라올 때까지 가끔 다시 받음
 //   POST /api/hunbis/wake                 미리 깨우기: 글을 쓰기 시작하거나 음성 대화를 열 때 (쉰 뒤 첫 답이 3초쯤 빨라짐, gateway.mjs wakeHunbis)
 // 새 대화의 제목: 처음엔 첫 글 앞부분, 첫 답이 끝나면 뒤에서 하루가 알맞게 다시 지음(title.mjs, autoTitle일 때). 화면은 목록을 다시 받을 때 바뀐 제목을 봄.
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
@@ -214,15 +215,57 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return {conversation: store.getConversation(account.id, conversation.id), user: store.getMessage(account.id, userMessage.id), reply, run};
   }
 
+  // 그 대화에서 사용자가 마지막으로 보낸 글의 첨부를 오픈클로에 보낼 내용으로 (뒤 작업이 '이 파일 고쳐 줘'를 할 수 있게, 없으면 빈 배열)
+  async function attachedContent(userId, conversationId) {
+    const last = store.listMessages(userId, conversationId, {limit: 4}).messages.filter(m => m.role === 'user').at(-1);
+    return last?.files.length ? (await buildContent(userId, '', last.files)).slice(1) : [];
+  }
+
+  // 하는 중인 뒤 작업 수 (core/hunbis/work.mjs가 넣어 줌)
+  let workCount = () => 0;
+
+  // 하루 서버가 시켜서 하루가 먼저 말하기 (뒤 작업 결과 알리기, work.mjs). 사용자 글 없이 하루 글만 대화에 올림.
+  // prompt를 하루에게 보내 받은 답을 올리고, prompt가 비었거나 하루가 답하지 못하면 fallback을 그대로 올림.
+  // files [{name, mime, data}]: 그 글에 붙일 첨부(작업이 만든 파일). 형식·크기 검사는 부르는 쪽이 함.
+  // 하루가 다른 답을 하는 중이면 ApiError(409) (부르는 쪽이 기다렸다 다시). 대화가 지워졌거나 하루 권한이 꺼졌으면 아무것도 안 하고 null.
+  async function report({account: given, conversationId, prompt, fallback, files = []}) {
+    const account = accounts.getAccount(given.id);
+    const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
+    if (!conversation) return null;
+    if (store.pendingReply(account.id, now())) throw new ApiError(409, '하루가 아직 답하는 중이에요.');
+    const reply = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', status: 'pending', now: now()});
+    const agentId = agentIdFor(account.id);
+    let text = fallback;
+    if (prompt) {
+      lastUsed.set(agentId, Infinity);
+      try {
+        text = await askHunbis({settings, agentId, session: conversation.session, content: [{type: 'input_text', text: prompt}], fetchImpl});
+      } catch { /* 하루가 정리하지 못하면 결과 글을 그대로 */ } finally {
+        lastUsed.set(agentId, now());
+      }
+    }
+    if (files.length) await mkdir(fileDir(account.id), {recursive: true});
+    for (const file of files) {
+      const saved = store.addFile({userId: account.id, name: cleanName(file.name), mime: file.mime, size: file.data.length, now: now()});
+      await writeFile(filePath(account.id, saved.id), file.data);
+      store.attachFiles(reply.id, [saved.id]);
+    }
+    store.finishMessage(reply.id, {text, status: 'done'});
+    const result = {ok: true, reply: store.getMessage(account.id, reply.id)};
+    // 매번 울리도록 꼬리표에 시각을 넣음 (같은 꼬리표면 폰에 남은 지난 알림이 소리 없이 내용만 바뀜)
+    if (!isWatching(account.id)) notifyReply(account, conversation, result, `hunbis-work-${reply.id}`);
+    return result;
+  }
+
   // 답이 끝났다는 휴대폰 알림 (알림을 켠 기기가 없으면 아무것도 안 함)
-  function notifyReply(account, conversation, result) {
+  function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`) {
     if (!notify) return;
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
       title: `하루 · ${conversation.title}`.slice(0, 60),
       body: text.length > NOTICE_MAX ? `${text.slice(0, NOTICE_MAX - 1)}…` : text || '답이 왔어요.',
       url: `/hunbis/?c=${encodeURIComponent(conversation.id)}`,
-      tag: `hunbis-${conversation.id}`,
+      tag,
     }).catch(error => console.error(`답 알림 실패: ${error.message}`));
   }
 
@@ -256,7 +299,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const conversation = conversationOf(account, url.searchParams.get('conversation'));
       const before = Number(url.searchParams.get('before')) || null;
       const {messages, hasMore} = store.listMessages(account.id, conversation.id, {before});
-      return {messages: messages.map(withUrls), hasMore};
+      return {messages: messages.map(withUrls), hasMore, working: workCount(account.id, conversation.id)};
     }},
 
     {method: 'GET', path: '/api/hunbis/search', access, handle: ({url, account}) => {
@@ -323,7 +366,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const send = line => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
       send({type: 'start', conversation: publicConversation(chat.conversation), user: withUrls(chat.user), reply: withUrls(chat.reply)});
       const result = await chat.run(piece => send({type: 'delta', text: piece}));
-      if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined});
+      if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined, working: workCount(account.id, chat.conversation.id) || undefined});
       else send({type: 'error', error: result.error, reply: withUrls(result.reply)});
       // 앱을 닫았거나(연결 끊김) 다른 화면·다른 앱을 보는 중이면 휴대폰 알림
       if (res.destroyed || !isWatching(account.id)) notifyReply(account, chat.conversation, result);
@@ -343,5 +386,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, attachedContent, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
 }

@@ -5,6 +5,7 @@ import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createBriefer} from './core/hunbis/briefing.mjs';
+import {createWork} from './core/hunbis/work.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
@@ -68,6 +69,8 @@ export function createServerApp(db, env = process.env) {
   const siri = createSiriRoutes({db, messenger});
   // 브리핑 예약: 때가 되면 예약 모듈이 하루에게 대신 물음 (core/hunbis/briefing.mjs)
   modules.find(m => m.id === 'schedule')?.setBriefer(createBriefer({messenger}));
+  // 뒤 작업: 하루가 오래 걸리는 일을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 결과를 올림 (core/hunbis/work.mjs)
+  const work = createWork({messenger, env, forgetSession: forget.forget});
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
@@ -104,7 +107,7 @@ export function createServerApp(db, env = process.env) {
   // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
-  const mcp = createMcpRoutes({db, store: auth.store, modules});
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule]});
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
 }
 

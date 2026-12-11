@@ -5,3 +5,5 @@ import {createHash} from 'node:crypto';
 export const slugFor = userId => createHash('sha256').update(userId).digest('hex').slice(0, 10);
 export const agentIdFor = userId => `hunbis-${slugFor(userId)}`;
 export const serverFor = userId => `haru-${slugFor(userId)}`;
+// 뒤 작업을 하는 일꾼 비서 (core/hunbis/work.mjs, 사용자에게는 보이지 않음)
+export const workerIdFor = userId => `haru-work-${slugFor(userId)}`;

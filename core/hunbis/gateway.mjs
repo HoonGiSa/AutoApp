@@ -93,7 +93,7 @@ export function wakeHunbis({settings, agentId, fetchImpl = fetch, holdMs = WAKE_
 }
 
 // 하루에게 묻고, 글이 오는 대로 onDelta(조각)를 부릅니다. 다 받으면 전체 글을 돌려줍니다.
-export async function askHunbis({settings, agentId, session = SESSION_USER, content, onDelta = () => {}, fetchImpl = fetch}) {
+export async function askHunbis({settings, agentId, session = SESSION_USER, content, onDelta = () => {}, fetchImpl = fetch, timeoutMs = REPLY_TIMEOUT_MS}) {
   let response;
   try {
     response = await fetchImpl(`${settings.url}/v1/responses`, {
@@ -105,7 +105,7 @@ export async function askHunbis({settings, agentId, session = SESSION_USER, cont
         stream: true,
         input: [{type: 'message', role: 'user', content}],
       }),
-      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new GatewayError('하루에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
