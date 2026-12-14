@@ -386,3 +386,30 @@ test('only an account with a logged-in Naver profile gets the Naver rules, and t
   assert.match(await run({HARU_NAVER_PROFILES: 'owner@example.com=haru-shop'}), /\[네이버\] 이 사용자의 네이버는 브라우저 프로필 "haru-shop"/);
   assert.doesNotMatch(await run({HARU_NAVER_PROFILES: 'someone@example.com=haru-shop'}), /\[네이버\]/); // 다른 계정의 프로필은 안 알려 줌
 });
+
+test('같은 계정의 작업은 일꾼에게 한 번에 하나씩 맡김 (겹치면 먼저 돌던 작업의 브라우저가 끊김)', async () => {
+  let active = 0;
+  let most = 0;
+  const order = [];
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) {
+      active += 1; most = Math.max(most, active);
+      order.push(call.text.includes('일 가') ? '가' : '나');
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+      active -= 1;
+      if (call.text.includes('일 가')) throw new Error('앞 작업이 실패해도 뒤 작업은 돎');
+      return '끝';
+    }
+    if (call.text.startsWith('[작업 결과]')) return '끝났어요';
+    t.work.start(t.owner, '일 가');
+    t.work.start(t.owner, '일 나');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '두 가지 해 줘', source: 'app'});
+  await chat.run();
+  await t.work.settled();
+  assert.equal(most, 1, '일꾼에게 동시에 둘을 맡기지 않음');
+  assert.deepEqual(order, ['가', '나'], '시작한 순서대로');
+  assert.equal(t.work.count(t.owner.id, chat.conversation.id), 0);
+  t.done();
+});

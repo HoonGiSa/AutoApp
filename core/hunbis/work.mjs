@@ -182,6 +182,16 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   const pdf = pdfMaker || createPdfMaker({env});
   const jobs = new Map(); // id → {id, userId, conversationId, task, startedAt}
   const running = new Set(); // 테스트가 끝나기를 기다릴 수 있게
+  // 같은 계정의 작업은 일꾼에게 한 번에 하나씩: 오픈클로는 일꾼마다 브라우저 연결을 하나만 둬서, 작업이 도는 중에 그 일꾼에게 새 세션이 시작되면
+  // 먼저 돌던 작업의 브라우저가 끊김(Can't reach the OpenClaw browser control service — 2026-12-14 재현). 뒤 작업은 앞 작업의 일꾼 차례가 끝나면 시작.
+  const lines = new Map(); // userId → 마지막 차례
+  function inTurn(userId, fn) {
+    const mine = (lines.get(userId) || Promise.resolve()).then(fn, fn);
+    const tail = mine.catch(() => {});
+    lines.set(userId, tail);
+    tail.then(() => { if (lines.get(userId) === tail) lines.delete(userId); });
+    return mine;
+  }
   const jobsOf = userId => [...jobs.values()].filter(job => job.userId === userId);
 
   // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
@@ -205,6 +215,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     const dir = outDir(account.id, job.id);
     const inDir = (userId, id) => join(dirname(dirname(outDir(userId, id))), 'in', id); // out/<id> 옆의 in/<id>
     let outcome;
+    await inTurn(account.id, async () => {
     try {
       await mkdir(dir, {recursive: true}).catch(() => {});
       const attached = await messenger.attachedContent(account.id, job.conversationId).catch(() => []);
@@ -223,6 +234,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     } catch (error) {
       outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
     }
+    });
     forgetSession(workerId, session);
     Object.assign(outcome, await collectFiles(dir, {pdf}));
     await rm(dir, {recursive: true, force: true}).catch(() => {});
