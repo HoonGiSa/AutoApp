@@ -335,8 +335,15 @@ button:disabled { opacity: .4; cursor: default; }
   color: var(--bg);
   font-size: 14px;
   text-align: center;
+  white-space: pre-line; /* 문구 안의 줄바꿈을 그대로 */
+  word-break: keep-all;  /* 낱말 중간에서 끊지 않음 */
   transform: translateX(-50%);
   transition: opacity .2s, transform .2s;
+  /* 시트·옆 패널 위로 올릴 때(shell.js raiseToast, popover) 브라우저 기본 모양을 지움 */
+  top: auto;
+  right: auto;
+  border: 0;
+  overflow: visible;
 }
 .toast:empty, .toast.hide { opacity: 0; transform: translate(-50%, 8px); pointer-events: none; }
 

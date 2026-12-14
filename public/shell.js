@@ -205,11 +205,29 @@ function renderTopEdge() {
 
 // 화면 아래에 잠깐 보였다가 사라지는 안내 문구입니다.
 let toastTimer;
+// 시트·옆 패널(모달 dialog)이 열려 있으면 그것들이 화면 맨 위 층이라 토스트가 뒤에 가려짐 → 그때는 토스트도 맨 위 층으로 올림(popover).
+// 열린 것이 없으면 평소 자리로 되돌림. popover를 모르는 브라우저는 예전 그대로
+function raiseToast(element) {
+  try {
+    if (!element.showPopover) return;
+    const open = element.hasAttribute('popover') && element.matches(':popover-open');
+    if (document.querySelector('dialog:modal')) {
+      element.popover = 'manual';
+      if (open) element.hidePopover(); // 다시 띄워야 나중에 열린 시트보다 위로 감
+      element.showPopover();
+    } else if (element.hasAttribute('popover')) {
+      if (open) element.hidePopover();
+      element.removeAttribute('popover');
+    }
+  } catch { /* 못 올리면 평소 자리 그대로 */ }
+}
+
 export function toast(text, ms = 3500) {
   const element = document.getElementById('toast');
   if (!element) return;
   clearTimeout(toastTimer);
   element.textContent = text;
+  raiseToast(element);
   element.classList.remove('hide');
   if (text) toastTimer = setTimeout(() => element.classList.add('hide'), ms);
 }

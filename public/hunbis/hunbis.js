@@ -1335,7 +1335,8 @@ convPin.addEventListener('click', async () => {
     renderPanel();
     toast(conversation.pinned ? '맨 위에 고정했어요.' : '고정을 풀었어요.');
   } catch (error) {
-    toast(error.message);
+    convSheet.close(); // 5개 넘게 고정하려 할 때 등
+    toast(error.message.replace('. ', '.\n')); // 두 문장은 한 줄씩 ('…고정할 수 있어요.' / '…다시 해 주세요.')
   }
 });
 document.getElementById('conv-delete').addEventListener('click', async () => {
