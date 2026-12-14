@@ -12,8 +12,37 @@ function listenOpen() {
     const {type, url} = event.data || {};
     if (type !== 'haru-open' || typeof url !== 'string') return;
     const target = new URL(url, location.origin);
-    if (target.origin === location.origin && target.href !== location.href) location.assign(target.href);
+    if (target.origin !== location.origin) return;
+    forgetOpen();
+    if (target.href !== location.href) location.assign(target.href);
   });
+  // 워커의 말이 안 닿는 때(아이폰: 뒤에서 자던 앱이 깨어날 때, 앱이 꺼져 있다가 첫 화면으로 열릴 때)를 위해
+  // 워커가 적어 둔 '갈 곳'(sw.js OPEN_NOTE)을 화면을 열 때·앱으로 돌아올 때 읽어서 이동
+  followOpen(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') followOpen(false); });
+  window.addEventListener('pageshow', event => { if (event.persisted) followOpen(false); });
+}
+
+const OPEN_CACHE = 'haru-open-v1';
+const OPEN_NOTE = '/__haru-open';
+const OPEN_FRESH_MS = 30 * 1000; // 알림을 누른 지 이만큼 안쪽일 때만 따라감 (오래된 쪽지는 버림)
+const forgetOpen = () => window.caches?.open(OPEN_CACHE).then(cache => cache.delete(OPEN_NOTE)).catch(() => {});
+
+// loading: 화면을 막 연 참인지 — 그때는 '처음 열린 주소'와 비교(하루 화면은 열자마자 주소의 ?c= 를 지워서, 지금 주소와 비교하면 한 번 더 열게 됨)
+async function followOpen(loading) {
+  try {
+    if (!window.caches) return;
+    const cache = await caches.open(OPEN_CACHE);
+    const note = await cache.match(OPEN_NOTE);
+    if (!note) return;
+    await cache.delete(OPEN_NOTE);
+    const {url, at} = await note.json();
+    if (typeof url !== 'string' || !(Date.now() - at < OPEN_FRESH_MS)) return;
+    const target = new URL(url, location.origin);
+    if (target.origin !== location.origin) return;
+    const opened = loading ? performance.getEntriesByType?.('navigation')[0]?.name : '';
+    if (target.href !== location.href && target.href !== opened) location.assign(target.href);
+  } catch { /* 쪽지를 못 읽으면 지금 화면 그대로 */ }
 }
 
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;

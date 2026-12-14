@@ -106,7 +106,8 @@ export function createBriefingService({store, accounts, notify, now = () => Date
 
     // {items: [부탁…] (또는 text 하나), name?, 때: inMinutes 또는 time(HH:MM) + date? + repeat? + days? — 알림 예약과 같은 규칙}
     // 같은 때에 울리는 시간대가 이미 있으면 새로 만들지 않고 그 시간대에 부탁을 더함(결과에 merged: true)
-    create(account, input = {}) {
+    // conversationId: 결과를 올릴 대화를 정해 둘 때(하루 비서 대화에서 건 브리핑). 없으면 브리핑 전용 대화
+    create(account, input = {}, {conversationId = null} = {}) {
       check(account);
       const t = now();
       const added = cleanItems(input);
@@ -120,6 +121,7 @@ export function createBriefingService({store, accounts, notify, now = () => Date
       }
       checkCount(account, repeat);
       const id = store.create({userId: account.id, name: short(tidy(input.name), NAME_MAX) || defaultName(added, repeat), items: added, nextAt, repeat, now: t});
+      if (conversationId) store.setConversation(id, conversationId);
       return view(store.get(id, account.id), t);
     },
 

@@ -433,6 +433,11 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 }
 .conv-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .conv-row.current .conv-title { font-weight: 700; }
+/* 하루 비서 대화: 목록 맨 위에 고정 (핀 표시, 이름 바꾸기·지우기 없음) */
+.conv-row.pinned { margin: 4px 0 6px; background: var(--accent-soft); }
+.conv-row.pinned .conv-title { font-weight: 700; }
+.conv-pin { flex: none; display: grid; place-items: center; margin-right: 6px; color: var(--accent); }
+.conv-pin svg { width: 16px; height: 16px; }
 .conv-pending { flex: none; padding: 0; }
 .conv-pending i { width: 5px; height: 5px; }
 .conv-more {

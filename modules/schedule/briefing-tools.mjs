@@ -34,7 +34,8 @@ export function briefingTools({service}) {
         required: ['items'],
         additionalProperties: false,
       },
-      run: async ({args, account}) => result(service.create(account, args)),
+      // talk.room: 하루 비서 대화에서 부탁받았으면 그 대화 id → 결과를 그 대화에 올림
+      run: async ({args, account, talk}) => result(service.create(account, args, {conversationId: talk?.room || null})),
     },
     {
       name: 'briefing_list',

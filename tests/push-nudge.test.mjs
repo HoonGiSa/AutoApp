@@ -26,3 +26,14 @@ test('길 안내 알림 꼬리표는 매번 달라 지난 알림을 조용히 �
   assert.equal((code.match(/tag: `haru-commute-[^`]*\$\{stamp\(\)\}`/g) || []).length, 2);
   assert.match(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), /renotify: Boolean\(data\.tag\)/);
 });
+
+test('알림을 누르면 갈 곳을 적어 두고, 화면이 열릴 때·돌아올 때 읽어서 이동함 (워커와 화면이 같은 이름을 씀)', () => {
+  const worker = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../public/push.js', import.meta.url), 'utf8');
+  for (const name of ['haru-open-v1', '/__haru-open']) {
+    assert.ok(worker.includes(`'${name}'`), `sw.js ${name}`);
+    assert.ok(page.includes(`'${name}'`), `push.js ${name}`);
+  }
+  assert.ok(worker.includes("open.postMessage({type: 'haru-open', url: target.href});"));
+  assert.ok(page.includes("visibilitychange") && page.includes('followOpen(true)'));
+});

@@ -35,7 +35,8 @@ export function collectTools(modules) {
   return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
 }
 
-export function createMcpRoutes({db, store, modules}) {
+// talk(account): 하루가 지금 답하고 있는 대화 정보(없으면 null) — 도구가 '어느 대화에서 부탁받았는지' 알아야 할 때 (server.mjs가 넣음)
+export function createMcpRoutes({db, store, modules, talk = () => null}) {
   const settings = createSettingsStore(db);
   const tools = collectTools(modules);
 
@@ -56,7 +57,7 @@ export function createMcpRoutes({db, store, modules}) {
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     store.audit({userId: found.account.id, via: 'hunbis', action: 'tool', detail: {tool: tool.fullName}});
     try {
-      const result = await tool.run({args, account: found.account, userData: userData(found.account.id)});
+      const result = await tool.run({args, account: found.account, userData: userData(found.account.id), talk: talk(found.account)});
       const text = JSON.stringify(result);
       return {content: [{type: 'text', text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(생략)` : text}]};
     } catch (error) {

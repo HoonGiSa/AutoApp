@@ -11,6 +11,7 @@
 
   /* 바탕·글자 */
   --bg:           light-dark(#fbf7f2, #171412);   /* 따뜻한 크림색 / 짙은 갈색빛 검정 */
+  --outside:      light-dark(#e6ddd3, #0d0b0a);   /* 넓은 화면(컴퓨터)에서 앱 화면 바깥 */
   --card:         light-dark(#ffffff, #24201d);
   --card-pressed: light-dark(#f6efe8, #2f2a26);
   --fill:         light-dark(#f3ede6, #322c28);
@@ -190,6 +191,13 @@ button:disabled { opacity: .4; cursor: default; }
   max-width: 640px;
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 12px) 16px 24px;
+}
+/* 컴퓨터처럼 넓은 화면: 앱 화면(가운데 640px)과 바깥 바탕이 같은 색이라 경계가 안 보였음 → 바깥은 한 톤 어둡게,
+   앱 화면(body)은 가운데 기둥으로 두고 옆 선·그림자. 화면에 고정된 것(하단 탭·맨 위 띠·효과 층)도 기둥 폭에 맞춤. 모든 화면 공통 */
+@media (min-width: 700px) {
+  :root { background: var(--outside); }
+  body { max-width: 640px; margin-inline: auto; border-inline: 1px solid var(--line); box-shadow: var(--shadow-lift); }
+  .tabbar, .top-edge, .fx-layer { left: max(0px, calc(50% - 320px)); right: max(0px, calc(50% - 320px)); }
 }
 .page-head { padding: 12px 4px 16px; }
 .page-head .eyebrow { margin: 0; color: var(--text-2); font-size: 15px; font-weight: 600; }

@@ -1168,7 +1168,8 @@ const convList = document.getElementById('conv-list');
 const chatTitle = document.getElementById('chat-title');
 const convSheet = document.getElementById('conv-sheet');
 const convName = document.getElementById('conv-name');
-const MORE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+const PIN_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 3.5 20.5 8.5 18 9.6 14.9 12.7 15.6 17 14.2 18.4 10 14.2 5.4 18.8 4.2 19.8 5.2 18.6 9.8 14 5.6 9.8 7 8.4 11.3 9.1 14.4 6z"/></svg>';
+const MORE_ICON ='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
 
 const currentConversation = () => state.conversations.find(c => c.id === state.conversationId) || null;
@@ -1177,7 +1178,7 @@ function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationI
 
 function upsertConversation(conversation) {
   state.conversations = [conversation, ...state.conversations.filter(c => c.id !== conversation.id)]
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort((a, b) => Boolean(b.pinned) - Boolean(a.pinned) || b.updatedAt - a.updatedAt); // 하루 비서 대화(고정)가 맨 위
   if (panel.open) renderPanel();
 }
 
@@ -1198,7 +1199,7 @@ function startConversation() {
   try { saved = sessionStorage.getItem(CONV_KEY); } catch { /* 없음 */ }
   if (saved === 'new') return null;
   if (saved && state.conversations.some(c => c.id === saved)) return saved;
-  const recent = state.conversations[0];
+  const recent = state.conversations.reduce((best, c) => (!best || c.updatedAt > best.updatedAt ? c : best), null); // 고정 대화가 맨 위라 순서가 아니라 시각으로
   return recent && (recent.pending || Date.now() - recent.updatedAt < RESUME_MS) ? recent.id : null;
 }
 
@@ -1253,18 +1254,19 @@ function renderPanel() {
   const nodes = [];
   let label = '';
   for (const conversation of state.conversations) {
-    const group = groupLabel(conversation.updatedAt);
+    const group = conversation.pinned ? '' : groupLabel(conversation.updatedAt); // 고정 대화(하루 비서)는 날짜 묶음 없이 맨 위
     if (group !== label) {
       label = group;
       const heading = el('p', 'conv-group');
       heading.textContent = group;
       nodes.push(heading);
     }
-    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}`);
+    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}${conversation.pinned ? ' pinned' : ''}`);
     const open = el('button', 'conv-open');
     open.type = 'button';
     const title = el('span', 'conv-title');
     title.textContent = conversation.title || '새 대화';
+    if (conversation.pinned) open.append(el('span', 'conv-pin', PIN_ICON));
     open.append(title);
     if (conversation.pending) open.append(el('span', 'typing-dots conv-pending', '<i></i><i></i><i></i>'));
     if (conversation.id === state.conversationId) open.setAttribute('aria-current', 'true');
@@ -1272,6 +1274,7 @@ function renderPanel() {
       closePanel();
       if (conversation.id !== state.conversationId) openConversation(conversation.id);
     });
+    if (conversation.pinned) { row.append(open); nodes.push(row); continue; } // 고정 대화는 이름 바꾸기·지우기가 없음
     const more = el('button', 'conv-more', MORE_ICON);
     more.type = 'button';
     more.setAttribute('aria-label', `${conversation.title} 이름 바꾸기·지우기`);

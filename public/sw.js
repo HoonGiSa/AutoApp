@@ -26,10 +26,13 @@ self.addEventListener('notificationclick', event => {
   const target = new URL(event.notification.data?.url || '/', self.location.origin);
   if (target.origin !== self.location.origin) return;
   event.waitUntil((async () => {
+    // 갈 곳을 적어 둠: 아래 방법이 다 안 통하는 때(아이폰에서 자던 앱이 깨어나거나 첫 화면으로 열림)에도 화면이 읽고 이동(push.js followOpen)
+    await caches.open('haru-open-v1').then(cache => cache.put('/__haru-open', new Response(JSON.stringify({url: target.href, at: Date.now()})))).catch(() => {});
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     const open = windows.find(client => new URL(client.url).origin === target.origin);
     if (open) {
-      if (open.url !== target.href) open.postMessage({type: 'haru-open', url: target.href});
+      // 화면에는 언제나 알림(워커가 아는 주소는 옛 주소일 수 있음 — 하루 화면은 대화를 바꿔도 주소가 그대로). 같은 곳인지는 화면이 판단
+      open.postMessage({type: 'haru-open', url: target.href});
       await open.focus().catch(() => {});
       if (open.url !== target.href) await open.navigate(target.href).catch(() => {});
       return;

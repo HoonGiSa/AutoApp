@@ -147,3 +147,16 @@ test('briefing routes exist and removing an account removes its briefings', () =
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefings').get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM briefing_items').get().n, 1);
 });
+
+test('a briefing asked for in the assistant room is tied to that room (results go there)', async () => {
+  const {module, people, brief, asked, setNow} = setup();
+  module.setBriefer(brief);
+  const add = (args, talk) => module.tools.find(t => t.name === 'briefing_add').run({args, account: people.me, talk});
+  await add({items: ['오늘 뉴스 정리해 줘'], time: '11:00', repeat: 'daily'}, {conversationId: 'room-1', room: 'room-1'});
+  await add({items: ['환율 알려 줘'], time: '11:00'}, {conversationId: 'room-1', room: 'room-1'});
+  await add({items: ['날씨 알려 줘'], time: '11:00', repeat: 'weekdays'}, {conversationId: 'other', room: null}); // 다른 대화에서 건 것
+  setNow(at('2026-12-11T11:00'));
+  await module.briefings.tick();
+  await module.briefings.settled();
+  assert.deepEqual(asked.map(a => [a.text, a.conversationId]).sort(), [['날씨 알려 줘', null], ['오늘 뉴스 정리해 줘', 'room-1'], ['환율 알려 줘', 'room-1']]);
+});

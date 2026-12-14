@@ -6,6 +6,7 @@ import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createBriefer} from './core/hunbis/briefing.mjs';
 import {createWork} from './core/hunbis/work.mjs';
+import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
@@ -64,7 +65,15 @@ export function createServerApp(db, env = process.env) {
   const forget = createSessionForget({env});
   // 미리 챙기기: 질문에 맞는 하루 기능 자료(날씨·교통…)를 먼저 받아 질문과 함께 보냄 (도구의 prefetch, core/hunbis/prefetch.mjs)
   const prefetch = createPrefetcher({db, modules});
-  const messenger = createMessengerRoutes({db, env, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
+  // 하루 비서 대화(계정마다 하나, 고정)의 기억: 사용자가 계속 지키라고 한 것을 적어 두고 그 대화에 매번 붙여 보냄 (core/hunbis/memory.mjs)
+  const memory = createMemory({db});
+  // 도구에 넘기는 대화 정보: 하루가 지금 답하고 있는 대화, 그것이 하루 비서 대화면 room (거기서 건 브리핑은 결과를 그 대화에 올림)
+  const talk = account => {
+    const pending = messenger.store.pendingReply(account.id);
+    const conversation = pending ? messenger.store.getConversation(account.id, pending.conversationId) : null;
+    return conversation ? {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null} : null;
+  };
+  const messenger = createMessengerRoutes({db, env, memory, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
   // 브리핑 예약: 때가 되면 예약 모듈이 하루에게 대신 물음 (core/hunbis/briefing.mjs)
@@ -107,7 +116,7 @@ export function createServerApp(db, env = process.env) {
   // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule]});
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule], talk});
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
 }
 
