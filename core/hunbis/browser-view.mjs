@@ -40,8 +40,9 @@ export function ownedBy(info, workerId) {
 
 // 컨테이너 안에서 크로미움에게 직접 물음(일꾼·AI를 안 거침, 1초 안쪽): 열린 탭 주소 목록, 새 탭으로 주소 열기.
 // 크로미움의 조종 포트는 컨테이너 안 127.0.0.1에만 열려 있음(오픈클로 시작 프로그램: 밖에 내는 포트 9222 + 1).
-// show <주소>: 그 사이트의 탭이 없으면 새로 열고, **그 탭을 앞으로 가져오고 빈 탭은 닫음** — 브라우저가 켜질 때 생기는 빈 탭(about:blank)이 로그인 탭을 가려
-//   사용자에게 빈 화면만 보였음(2026-12-14 실제 시험). 주소 없이 show면 열려 있는 웹 화면 가운데 가장 최근에 보던 것을 앞으로(목록은 최근 것부터). 새 탭 주소는 통째로 바꿔 적어야 &·%가 그대로 감.
+// show <주소>: 그 사이트의 탭이 없으면 새로 열고, **그 탭을 앞으로 가져옴** — 브라우저가 켜질 때 생기는 빈 탭(about:blank)이 로그인 탭을 가려
+//   사용자에게 빈 화면만 보였음(2026-12-14 실제 시험). 탭은 닫지 않음: 빈 탭까지 닫았더니 남은 탭이 없어져 브라우저가 스스로 꺼졌음(같은 날).
+//   주소 없이 show면 열려 있는 웹 화면 가운데 가장 최근에 보던 것을 앞으로(목록은 최근 것부터). 새 탭 주소는 통째로 바꿔 적어야 &·%가 그대로 감.
 const TAB_SCRIPT = [
   'import sys, json, urllib.request, urllib.parse',
   "base = 'http://127.0.0.1:9223/json'",
@@ -55,10 +56,7 @@ const TAB_SCRIPT = [
   "        get('/new?' + urllib.parse.quote(want, safe=''), 'PUT')",
   "        web = [t for t in pages() if t.get('url', '').startswith('http')]",
   "    front = ([t for t in web if host(t['url']) == host(want)] if want else web[:1])",
-  "    if front:",
-  "        for t in pages():",
-  "            if not t.get('url', '').startswith('http'): get('/close/' + t['id'])",
-  "        get('/activate/' + front[0]['id'])",
+  "    if front: get('/activate/' + front[0]['id'])",
   "print(json.dumps([t.get('url', '') for t in pages()]))",
 ].join(String.fromCharCode(10));
 // 열린 탭 주소 목록. show가 참이면 위처럼 앞으로 가져온 뒤의 목록 (url: 꼭 떠 있어야 할 주소)
@@ -113,7 +111,8 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
   const wallOf = userId => { const wall = walls.get(userId); return wall && Date.now() - wall.at < WALL_MS ? wall.url : ''; };
   const NOTHING = '열려 있는 로그인 화면이 없어요. 하루에게 그 일을 다시 시켜 주세요.';
 
-  // 일꾼에게 그 사이트의 로그인 화면을 열게 함 → 브라우저 컨테이너가 없으면 이때 오픈클로가 만듦
+  // 브라우저 컨테이너가 꺼져 있으면 일꾼에게 빈 화면을 열게 해서 켬(오픈클로가 이때 만듦) → 로그인 주소는 그 뒤 서버가 직접 엶
+  // (일꾼이 연 탭은 그 세션이 끝나면 닫힐 수 있고, 일꾼이 주소를 안 여는 일도 있었음)
   // site가 없으면(하루가 일하다 로그인 화면을 만났을 때) 브라우저가 지금 보고 있는 화면을 그대로 보여 줌 — 일꾼이 로그인 화면을 연 채 멈춰 있음
   async function open(account, {site} = {}) {
     const target = site ? SITES[site] : null;
@@ -137,7 +136,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     const session = `haru-view-${randomBytes(6).toString('hex')}`;
     try {
       await askHunbis({settings, agentId: workerId, session, fetchImpl, timeoutMs: OPEN_TIMEOUT_MS,
-        content: [{type: 'input_text', text: `브라우저 도구로 ${target ? target.url : wall || 'https://www.google.com'} 을 여세요(profile·target은 지정하지 않음). 그것만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
+        content: [{type: 'input_text', text: `브라우저 도구로 about:blank 을 여세요(profile·target은 지정하지 않음). 그것만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
     } catch {
       // 일꾼이 답을 못 해도 브라우저는 떠 있을 수 있어 아래에서 다시 확인
     } finally {
