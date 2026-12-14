@@ -503,7 +503,7 @@ test('승인 단추: 눌렀다는 기록이 있어야 다음 작업에 [승인] 
   await say(chat.conversation, '승인했어요. 진행해 주세요.');
   const workers = t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
   assert.ok(!workers[0].text.includes('[승인] <사용자>'), '단추를 누르기 전 작업에는 없음');
-  assert.ok(workers[1].text.startsWith('[승인] <사용자>') && workers[1].text.includes('볼펜 1개 1,000원이에요.'), '승인한 내용이 그대로 붙음');
+  assert.ok(workers[1].text.startsWith('[승인] <사용자>') && workers[1].text.split('[하루가 맡긴 작업]')[0].includes('주문서를 준비했어요. 이대로 진행할까요?'), '승인한 내용 = 일꾼이 정리해 올린 원래 보고');
   assert.ok(!workers[1].text.split('[할 일]')[0].includes(APPROVE_MARK), '단추 표시는 떼고 넘김');
   assert.throws(() => t.work.approve(t.owner, {conversationId, messageId: card.id}), {status: 409}, '그 뒤로 말이 오갔으면 지난 요청');
 

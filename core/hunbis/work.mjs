@@ -164,6 +164,8 @@ export const REDO_SAY = '알겠습니다. 하던 작업은 멈추고 말씀하�
 export const APPROVE_MARK = '[승인 요청]';
 export const APPROVE_MS = 10 * 60 * 1000; // 단추를 누른 뒤 이 시간 안에 시작한 작업에만
 const APPROVE_TEXT_MAX = 3000;
+const ASK_MS = 60 * 60 * 1000; // 일꾼이 물은 뒤 이 시간 안의 승인만 그 보고에 묶음
+const ASKS_GO = /진행할까요/; // 일꾼이 마지막 단추 앞에서 멈추고 묻는 말 (SITE_RULES)
 export const approvedHint = text => [
   '[승인] <사용자>가 방금 화면의 승인 단추를 눌러 아래 내용대로 진행하라고 했어요 (하루 서버가 확인하고 붙인 줄이에요).',
   '아래 내용과 지금 화면(상품·옵션·수량·금액·날짜·시간 등)이 같을 때만 마지막 단추를 누르고, 다르면 누르지 말고 무엇이 다른지 보고해요.',
@@ -176,7 +178,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
   ok ? `결과:\n${text}` : `작업을 끝내지 못했어요. 이유: ${text}`,
   files.length ? `만든 파일(이 글에 첨부로 함께 전달돼요. 파일을 첨부했다고 말해 주세요): ${files.join(', ')}` : '',
   skipped.length ? `전달하지 못한 파일(형식이 맞지 않거나 너무 크거나 개수를 넘음): ${skipped.join(', ')}` : '',
-  /진행할까요/.test(text) ? `결과가 "이대로 진행할까요?"처럼 사용자의 승인을 기다리고 있으면: 무엇을 하려는지(상품·금액·날짜 등)를 정리해 보여 주고 답 맨 끝에 \`${APPROVE_MARK}\`라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 승인은 그 단추로만 받아요.` : '',
+  ASKS_GO.test(text) ? `결과가 "이대로 진행할까요?"처럼 사용자의 승인을 기다리고 있으면: 무엇을 하려는지(상품·금액·날짜 등)를 정리해 보여 주고 답 맨 끝에 \`${APPROVE_MARK}\`라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 승인은 그 단추로만 받아요.` : '',
   /로그인이 필요/.test(text) ? '결과에 로그인이 필요하다고 나와 있으면: 무슨 일을 하다 어느 사이트의 로그인이 필요해졌는지 말하고 로그인해 달라고 부탁하면서, 답에 `[로그인 화면 열기]`라고 따로 한 줄 적으세요(사용자 화면에 그 로그인 화면을 여는 단추로 보여요). 설정으로 가라고 하지 말고 아이디·비밀번호를 묻지도 마세요.' : '',
   long
     ? '이제 사용자에게 작업이 끝났다고 알려 주세요. **위 결과 전체는 하루 서버가 네 답 바로 아래에 그대로 붙여서 보여 줘요. 그러니 결과를 다시 쓰거나 요약해 늘어놓지 말고**, 무엇이 끝났는지와 가장 중요한 점을 두세 문장으로만 말하세요(사용자는 알림으로 이 앞부분을 먼저 봐요). 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.'
@@ -206,6 +208,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   }
   const jobsOf = userId => [...jobs.values()].filter(job => job.userId === userId);
   const approvals = new Map(); // 'userId conversationId' → {text, at} : 승인 단추를 누른 기록 (그 대화의 다음 작업이 한 번 씀)
+  const asks = new Map(); // 'userId conversationId' → {text, at} : 일꾼이 마지막 단추 앞에서 멈추고 정리해 올린 보고 (승인하면 이 내용이 승인한 내용이 됨)
   const approvalKey = (userId, conversationId) => `${userId} ${conversationId}`;
 
   // 작업 멈추기: 일꾼과의 연결을 끊음(오픈클로가 그 실행을 멈춤). 결과 글은 올리지 않음. 이미 한 일(담은 물건 등)은 되돌려지지 않음.
@@ -229,7 +232,12 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     if (!last || last.id !== messageId || last.role !== 'assistant' || last.status !== 'done' || !last.text.includes(APPROVE_MARK)) {
       throw new ApiError(409, '지난 요청이에요. 하루에게 다시 말씀해 주세요.');
     }
-    approvals.set(approvalKey(account.id, conversationId), {text: last.text.split(APPROVE_MARK).join('').trim().slice(0, APPROVE_TEXT_MAX), at: now()});
+    // 승인한 내용: 일꾼이 올린 원래 보고(1시간 안)가 있으면 그것 — 하루가 단추를 다시 보여 주며 쓴 글("단추를 눌러 주세요")이 승인 내용이 되지 않게. 없으면(서버를 다시 켬) 그 글.
+    const key = approvalKey(account.id, conversationId);
+    const asked = asks.get(key);
+    const text = asked && now() - asked.at <= ASK_MS ? asked.text : last.text.split(APPROVE_MARK).join('').trim();
+    asks.delete(key);
+    approvals.set(key, {text: text.slice(0, APPROVE_TEXT_MAX), at: now()});
     return {approved: true};
   }
   function takeApproval(userId, conversationId) {
@@ -276,6 +284,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
         content: [{type: 'input_text', text: `${job.approved ? `${approvedHint(job.approved)}\n\n` : ''}${WORK_HINT}${job.redo ? `\n[앞서 멈춘 작업] 이 일을 하기 직전에 다음 작업을 하다가 <사용자>가 고쳐 말해서 멈췄어요: "${job.redo}" — 거기서 이미 해 둔 것(담아 둔 물건·써 둔 글·열어 둔 화면)이 남아 있을 수 있어요.` : ''}\n${outHint(job.id)}${naver ? `\n\n${naver}` : ''}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}${context ? `\n\n${context}` : ''}\n\n[할 일]\n${job.task}`}, ...attached]});
       const wall = takeLoginUrl(text);
       if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
+      if (ASKS_GO.test(wall.text)) asks.set(approvalKey(account.id, job.conversationId), {text: wall.text, at: now()});
       outcome = {ok: true, text: wall.text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : wall.text};
     } catch (error) {
       outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
