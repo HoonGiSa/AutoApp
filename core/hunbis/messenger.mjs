@@ -218,7 +218,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
   async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
     // 하루 비서 대화면 그 대화의 안내와 기억해 둔 것을 앞머리에 (하루에게만 보임 — 대화가 압축돼도 잊지 않게 매번 붙임)
-    const lead = [hint, memory && existing?.source === ROOM_SOURCE ? memory.hint(account.id) : ''].filter(Boolean).join('\n\n');
+    // turnNote: 이번 말에 대해 서버가 확인한 사실(승인 요청 바로 다음의 "승인"이라는 말 — core/hunbis/work.mjs), 하루에게만 보임
+    const lead = [hint, existing ? turnNote(account.id, existing.id, text) : '', memory && existing?.source === ROOM_SOURCE ? memory.hint(account.id) : ''].filter(Boolean).join('\n\n');
     const content = await buildContent(account.id, text, files, lead);
     // 이어 묻기('오늘이랑 비교해줘', '부산은?')를 알아듣도록 같은 대화의 바로 앞 질문 (미리 챙기기가 씀)
     const before = existing ? store.listMessages(account.id, existing.id, {limit: 4}).messages.filter(m => m.role === 'user').at(-1) : null;
@@ -278,6 +279,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   }
 
   // 하는 중인 뒤 작업 수 (core/hunbis/work.mjs가 넣어 줌)
+  let turnNote = () => '';
   let workCount = () => 0;
   let workList = () => []; // 그 대화에서 하는 중인 작업들 [{id, task, startedAt}] (화면의 작업 카드)
 
@@ -464,5 +466,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
 }

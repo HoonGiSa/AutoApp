@@ -166,6 +166,7 @@ export const APPROVE_MS = 10 * 60 * 1000; // 단추를 누른(또는 '승인'이
 // 말로 하는 승인(음성·시리·글): 승인 요청 바로 다음에 사용자가 한 말 전체가 '승인'일 때만 서버가 승인으로 봄 (네 승인 · 승인할게요 · 승인합니다 진행해 주세요).
 // 하루(GPT)가 알아듣는 것이 아니라 코드가 사용자의 말을 직접 봄 — "응 진행해"·"좋아"·"승인 안 해"는 승인이 아님.
 const SAID_YES = /^(네|예|응|어|그래|좋아|좋아요)?승인(이요|요|합니다|할게|할게요|해|해요|해줘|해줘요|해주세요|했어|했어요)?(진행해|진행해줘|진행해요|진행해주세요)?$/;
+export const APPROVED_NOTE = '[승인 확인] 하루 서버가 확인했어요: <사용자>가 방금 직접 승인했어요(승인 단추를 눌렀거나 "승인"이라고 말함). 승인을 기다리던 일을 지금 이어서 할 수 있어요.';
 export const saidApproval = text => SAID_YES.test(String(text || '').replace(/[\s.,!~]+/g, ''));
 const APPROVE_TEXT_MAX = 3000;
 const ASK_MS = 60 * 60 * 1000; // 일꾼이 물은 뒤 이 시간 안의 승인만 그 보고에 묶음
@@ -273,6 +274,13 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     return {text: (asked && now() - asked.at <= ASK_MS ? asked.text : word.request).slice(0, APPROVE_TEXT_MAX), at: word.at};
   }
   const takeApproval = (userId, conversationId) => take(userId, conversationId)?.text || '';
+  // 사용자가 방금 보낸 말이 승인으로 통하는지 하루에게 사실로 알림 (하루는 서버가 무엇을 승인으로 보는지 모르므로 — 안 알리면 "승인"이라고 말해도 단추를 눌러 달라고만 함)
+  const approvalNote = (userId, conversationId, text) => {
+    if (!saidApproval(text)) return '';
+    const last = messenger.store.listMessages(userId, String(conversationId || ''), {limit: 1}).messages.at(-1);
+    return last?.role === 'assistant' && last.status === 'done' && last.text.includes(APPROVE_MARK) ? APPROVED_NOTE : '';
+  };
+  messenger.setTurnNote?.(approvalNote);
 
   // 승인한 시각 — 단추를 눌렀거나 '승인'이라고 말한 때(10분 안, 한 번만 쓰임, 없으면 0) — 메일 정리·보내기처럼 작업이 아닌 일이 승인을 확인할 때 씀 (server.mjs talk의 pressedAt)
   const pressedAt = (userId, conversationId) => take(userId, conversationId)?.at || 0;

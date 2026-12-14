@@ -536,6 +536,8 @@ test('말로 하는 승인: 승인 요청 바로 다음에 "승인"이라고 한
   await say(chat.conversation, '응 진행해');
   assert.ok(!workers()[1].text.startsWith('[승인]'), '다른 말은 승인이 아님');
   await say(chat.conversation, '네, 승인할게요');
+  assert.ok(t.calls.at(-3).text.includes('[승인 확인]') || t.calls.some(c => c.text.includes('[승인 확인]') && c.text.includes('네, 승인할게요')), '하루에게 승인이 확인됐다는 사실을 알림');
+  assert.ok(!t.calls.some(c => c.text.includes('[승인 확인]') && c.text.includes('응 진행해')), '다른 말에는 안 붙음');
   assert.ok(workers()[2].text.startsWith('[승인] <사용자>') && workers()[2].text.split('[하루가 맡긴 작업]')[0].includes('주문서를 준비했어요'), '"승인"이라는 말 → 승인 줄 + 일꾼의 원래 보고');
   await say(chat.conversation, '승인');
   assert.ok(!workers()[3].text.startsWith('[승인]'), '승인 요청 바로 다음이 아니면(앞 글이 승인 요청이 아님) 안 됨');
