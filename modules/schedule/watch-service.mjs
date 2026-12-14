@@ -1,0 +1,197 @@
+import {canUse} from '../../core/auth/access.mjs';
+import {ApiError} from '../../core/errors.mjs';
+import {FEATURE, MINUTE, whenText} from './service.mjs';
+
+// 감시의 규칙: 정한 간격마다 하루가 뒤에서 **확인만** 하고, 알릴 일이 생겼을 때만 걸어 둔 대화에 글과 휴대폰 알림으로 알립니다
+// (가격이 얼마 아래로 내려가면, 표·자리가 나면, 새 글이 올라오면). 알림 예약(service.mjs)·브리핑(briefing-service.mjs)과 따로 둡니다.
+// 확인하는 일은 server.mjs가 setWatcher로 넣습니다(core/hunbis/watch.mjs — 일꾼에게 확인만 시키고, 알릴 일이면 하루가 대화에 정리해 올림).
+// 아래 한도는 하루(GPT) 사용량을 지키려는 것: 확인 한 번이 뒤 작업 한 번이라, 대화에 쓸 몫이 남게 수·간격·기간·하루 횟수를 묶어 둠.
+
+export const WATCH_MAX = 3; // 계정마다 걸어 둘 수 있는 감시 수
+export const EVERY_MIN = 60; // 확인 간격(분)
+export const EVERY_MAX = 24 * 60;
+export const EVERY_DEFAULT = 180;
+export const DAYS_DEFAULT = 7; // 지켜보는 기간(일)
+export const DAYS_MAX = 30;
+export const WATCH_TASK_MAX = 600;
+export const WATCH_NAME_MAX = 30;
+export const FAILS_MAX = 3; // 잇따라 이만큼 확인하지 못하면 멈춤
+export const DAY_CHECKS = 48; // 계정마다 하루(한국 날짜)에 하는 확인 수
+const LAST_MAX = 1500;
+const HUNBIS = 'hunbis';
+const DAY = 24 * 60 * MINUTE;
+const KST = 9 * 60 * MINUTE;
+
+const tidy = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+const short = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+export function everyText(minutes) {
+  if (minutes === EVERY_MAX) return '하루에 한 번';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours ? `${hours}시간` : ''}${hours && rest ? ' ' : ''}${rest ? `${rest}분` : ''}마다`;
+}
+const dateText = at => { const d = new Date(at + KST); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
+const STATE_TEXT = {alerted: '알리고 꺼졌어요', login: '로그인이 필요해 멈췄어요', failed: '확인하지 못해 멈췄어요'};
+
+function whole(value, min, max, what) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ApiError(400, what);
+  return n;
+}
+const everyOf = value => whole(value, EVERY_MIN, EVERY_MAX, `확인 간격은 ${EVERY_MIN}분(1시간)부터 ${EVERY_MAX}분(하루)까지 정할 수 있어요.`);
+const daysOf = value => whole(value, 1, DAYS_MAX, `지켜보는 기간은 1일부터 ${DAYS_MAX}일까지 정할 수 있어요.`);
+function taskOf(value) {
+  const task = tidy(value);
+  if (!task) throw new ApiError(400, '무엇을 확인하고 어떤 때 알릴지 적어 주세요.');
+  if (task.length > WATCH_TASK_MAX) throw new ApiError(400, `감시 내용은 ${WATCH_TASK_MAX}자까지예요.`);
+  return task;
+}
+
+export function createWatchService({store, accounts, notify, now = () => Date.now(), log = console, paused = () => false}) {
+  let watcher = null; // 확인하는 함수
+  const working = new Set();
+  const busy = new Set(); // 확인하는 중인 감시 id
+  const spent = new Map(); // userId → {day, count} : 오늘 한 확인 수 (서버 메모리)
+
+  const allowed = account => Boolean(watcher && account) && canUse(account, FEATURE) && canUse(account, HUNBIS);
+  function check(account) {
+    if (!allowed(account)) throw new ApiError(403, '감시는 하루(AI 비서)를 쓰는 계정만 걸 수 있어요.');
+  }
+  const view = (item, t) => ({
+    id: item.id, name: item.name, task: item.task, every: everyText(item.intervalMin), everyMinutes: item.intervalMin, until: dateText(item.untilAt), untilAt: item.untilAt,
+    enabled: item.enabled, keep: item.keep, ...(item.enabled ? {next: whenText(Math.max(item.nextAt, t), t)} : {}),
+    ...(!item.enabled && STATE_TEXT[item.state] ? {state: item.state, stateText: STATE_TEXT[item.state]} : {}),
+    ...(item.lastAt ? {lastAt: item.lastAt, last: short(item.lastText, 160)} : {}), ...(item.alertedAt ? {alertedAt: item.alertedAt} : {}),
+  });
+  function own(account, id) {
+    const item = store.get(String(id || ''), account.id);
+    if (!item) throw new ApiError(404, '그 감시를 찾지 못했어요.');
+    return item;
+  }
+  // 오늘 확인을 한 번 더 해도 되는지 (되면 셈)
+  function spend(userId, t) {
+    const day = Math.floor((t + KST) / DAY);
+    const mine = spent.get(userId);
+    if (!mine || mine.day !== day) { spent.set(userId, {day, count: 1}); return true; }
+    if (mine.count >= DAY_CHECKS) return false;
+    mine.count += 1;
+    return true;
+  }
+
+  // 확인 한 번: 알릴 일이면 watcher가 대화에 올리고 알림까지 보냄. 여기서는 결과를 적고, 알렸으면(계속 보기가 아니면) 끔
+  async function run(item) {
+    const account = accounts.get(item.userId);
+    let result;
+    try {
+      result = await watcher({account, id: item.id, name: item.name, task: item.task, last: item.lastText, lastAt: item.lastAt, keep: item.keep, conversationId: item.conversationId});
+    } catch (error) {
+      log.error?.(`감시 확인 실패: ${error.message}`);
+      result = {ok: false};
+    }
+    const fresh = store.get(item.id, item.userId);
+    if (!fresh) return; // 확인하는 동안 지워짐
+    if (result.conversationId && result.conversationId !== fresh.conversationId) store.setConversation(item.id, result.conversationId);
+    if (!result.ok) {
+      store.checked(item.id, {ok: false});
+      if (fresh.fails + 1 < FAILS_MAX || !fresh.enabled) return;
+      store.stop(item.id, 'failed');
+      await notify(item.userId, {
+        title: short(`감시를 멈췄어요 · ${item.name}`, 60), body: `${FAILS_MAX}번 잇따라 확인하지 못했어요. 예약 › 감시에서 다시 켤 수 있어요.`,
+        url: '/schedule/watch/', tag: `watch-${item.id}-${now()}`,
+      });
+      return;
+    }
+    if (result.login) { store.stop(item.id, 'login'); return; }
+    store.checked(item.id, {ok: true, at: now(), text: short(String(result.text || ''), LAST_MAX)});
+    if (!result.alert) return;
+    store.alerted(item.id, now());
+    if (!fresh.keep) store.stop(item.id, 'alerted');
+  }
+
+  return {
+    // watch({account, id, name, task, last, lastAt, keep, conversationId}) → {ok, alert?, login?, text?, conversationId?}
+    setWatcher(fn) { watcher = fn; },
+    settled: () => Promise.all([...working]),
+
+    list(account) {
+      const t = now();
+      const ok = allowed(account);
+      return {allowed: ok, items: ok ? store.listOf(account.id).map(item => view(item, t)) : [],
+        limits: {count: WATCH_MAX, everyMin: EVERY_MIN, everyMax: EVERY_MAX, days: DAYS_MAX}, ...(paused(account.id) ? {paused: true} : {})};
+    },
+
+    // {task, name?, everyMinutes?, days?, repeat?} — 걸면 곧바로 한 번 확인함(지금 상태를 알아 둠). conversationId: 걸어 둔 대화
+    create(account, input = {}, {conversationId = null} = {}) {
+      check(account);
+      const t = now();
+      const task = taskOf(input.task);
+      const intervalMin = input.everyMinutes === undefined || input.everyMinutes === null ? EVERY_DEFAULT : everyOf(input.everyMinutes);
+      const days = input.days === undefined || input.days === null ? DAYS_DEFAULT : daysOf(input.days);
+      if (store.listOf(account.id).length >= WATCH_MAX) throw new ApiError(400, `감시는 ${WATCH_MAX}개까지 걸어 둘 수 있어요. 안 쓰는 감시를 지워 주세요.`);
+      const id = store.create({userId: account.id, name: short(tidy(input.name), WATCH_NAME_MAX) || short(task, WATCH_NAME_MAX), task, intervalMin,
+        nextAt: t, untilAt: t + days * DAY, keep: input.repeat === true, conversationId, now: t});
+      return view(store.get(id, account.id), t);
+    },
+
+    // 고치기: 준 것만 바꿈 (days를 주면 기간을 지금부터 다시 셈). 고치면 켜지고 곧 한 번 확인함
+    update(account, input = {}) {
+      check(account);
+      const item = own(account, input.id);
+      const t = now();
+      const given = key => input[key] !== undefined && input[key] !== null;
+      const untilAt = given('days') ? t + daysOf(input.days) * DAY : item.untilAt;
+      if (untilAt <= t) throw new ApiError(400, '기간이 끝난 감시예요. 며칠 더 지켜볼지(days)도 같이 정해 주세요.');
+      store.update(item.id, account.id, {
+        name: given('name') ? short(tidy(input.name), WATCH_NAME_MAX) || item.name : item.name,
+        task: given('task') ? taskOf(input.task) : item.task,
+        intervalMin: given('everyMinutes') ? everyOf(input.everyMinutes) : item.intervalMin,
+        nextAt: t, untilAt, keep: given('repeat') ? input.repeat === true : item.keep,
+      });
+      return view(store.get(item.id, account.id), t);
+    },
+
+    // 켜고 끄기. 다시 켜면 곧 한 번 확인함
+    setEnabled(account, {id, enabled} = {}) {
+      check(account);
+      const item = own(account, id);
+      const t = now();
+      if (enabled && item.untilAt <= t) throw new ApiError(400, '기간이 끝난 감시예요.');
+      store.setEnabled(item.id, account.id, Boolean(enabled), enabled ? t : item.nextAt);
+      return view(store.get(item.id, account.id), t);
+    },
+
+    // 권한이 꺼진 뒤에도 자기 것은 지울 수 있음
+    remove(account, {id} = {}) {
+      const item = own(account, id);
+      store.remove(item.id);
+      return {ok: true, name: item.name};
+    },
+
+    // 때가 된 감시의 확인을 시작하고 다음 때로 넘김. 기간이 끝난 것은 지우고 알림. 시작한 수를 돌려줌
+    async tick() {
+      const t = now();
+      for (const item of store.expired(t)) {
+        store.remove(item.id);
+        if (!item.enabled || !allowed(accounts.get(item.userId)) || paused(item.userId)) continue;
+        try {
+          await notify(item.userId, {
+            title: short(`감시가 끝났어요 · ${item.name}`, 60),
+            body: item.alertedAt ? '정한 기간이 지나 감시를 끝냈어요.' : '정한 기간 동안 알릴 일이 없었어요. 더 지켜보려면 하루에게 다시 말씀해 주세요.',
+            url: '/schedule/watch/', tag: `watch-${item.id}-${t}`,
+          });
+        } catch (error) { log.error?.(`감시 알림 실패: ${error.message}`); }
+      }
+      let started = 0;
+      for (const item of store.due(t)) {
+        store.setNext(item.id, t + item.intervalMin * MINUTE); // 먼저 넘겨 두어 같은 확인이 되풀이되지 않게
+        // 전부 멈춤·권한 없음·오늘 횟수를 다 씀·앞 확인이 아직 안 끝남 → 이번은 건너뜀
+        if (busy.has(item.id) || !allowed(accounts.get(item.userId)) || paused(item.userId) || !spend(item.userId, t)) continue;
+        started += 1;
+        busy.add(item.id);
+        const work = run(item).catch(error => log.error?.(`감시 실패: ${error.message}`)).finally(() => { busy.delete(item.id); working.delete(work); });
+        working.add(work);
+      }
+      return started;
+    },
+  };
+}

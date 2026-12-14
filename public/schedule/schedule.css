@@ -42,3 +42,7 @@ button.schedule-open:active { opacity: .6; }
 
 /* 전부 멈춤 스위치 줄 (예약 메인 화면) */
 .pause-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-top: 16px; }
+
+/* 감시 화면: 내용과 마지막 확인 결과는 두 줄까지 */
+.schedule-row .watch-task, .schedule-row .watch-last { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.schedule-row .watch-last { margin-top: 2px; color: var(--text-3); }

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>감시 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/schedule/schedule.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/schedule/">예약</a>
+      <h1 class="large-title">감시</h1>
+    </header>
+
+    <section id="blocked" class="card empty-card" hidden>
+      <strong>하루를 쓰는 계정만 쓸 수 있어요</strong>
+      <p>감시는 하루(AI 비서)가 뒤에서 확인해 주는 기능이에요.</p>
+    </section>
+
+    <div id="head" class="section-head" hidden>
+      <h2>걸어 둔 감시 <small id="count" class="head-count"></small></h2>
+    </div>
+
+    <section id="empty" class="card empty-card" hidden>
+      <strong>걸어 둔 감시가 없어요</strong>
+      <p>하루 탭에서 글이나 음성으로 부탁하면 걸려요.<br>“이 상품이 3만 원 아래로 내려가면 알려 줘”<br>“토요일 공연 표가 나오면 알려 줘”</p>
+    </section>
+
+    <section id="list" class="card group" aria-live="polite" hidden></section>
+    <p id="note" class="group-note" hidden>정한 간격마다 하루가 뒤에서 확인만 하고, 알릴 일이 생겼을 때만 걸어 둔 대화와 휴대폰 알림으로 알려요. 담기·예매·결제는 하지 않아요. 내용이나 간격을 바꾸려면 하루에게 말씀해 주세요.</p>
+  </main>
+
+  <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
+    <div class="sheet-grip"></div>
+    <h2 id="delete-title" tabindex="-1" autofocus>감시 지우기</h2>
+    <p id="delete-text"></p>
+    <div class="sheet-actions">
+      <button id="delete-cancel" class="secondary" type="button">취소</button>
+      <button id="delete-confirm" class="primary-button" type="button">지우기</button>
+    </div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/schedule/watch/watch.js"></script>
+</body>
+</html>

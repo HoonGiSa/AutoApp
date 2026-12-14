@@ -31,16 +31,20 @@
         <span class="row-text"><strong>브리핑</strong><small id="briefing-note">정한 때에 하루가 알려줘요</small></span>
         <span id="briefing-count" class="row-value"></span>
       </a>
+      <a class="row row-link" href="/schedule/watch/">
+        <span class="row-text"><strong>감시</strong><small id="watch-note">알릴 일이 생기면 하루가 알려줘요</small></span>
+        <span id="watch-count" class="row-value"></span>
+      </a>
     </section>
 
     <label class="row card pause-row">
-      <span class="row-text"><strong>전부 멈춤</strong><small id="pause-note">켜 두면 알림과 브리핑이 울리지 않아요</small></span>
+      <span class="row-text"><strong>전부 멈춤</strong><small id="pause-note">켜 두면 알림·브리핑·감시가 멈춰요</small></span>
       <input id="pause" class="switch" type="checkbox">
     </label>
 
     <h2 id="next-label" class="group-label" hidden>다가올 예약</h2>
     <section id="next" class="card group" hidden></section>
-    <p class="group-note">하루 탭에서 글이나 음성으로 부탁해도 걸려요. “20분 뒤에 빨래 꺼내라고 알려 줘”, “매일 아침 7시에 날씨랑 일정 알려 줘”</p>
+    <p class="group-note">하루 탭에서 글이나 음성으로 부탁해도 걸려요. “20분 뒤에 빨래 꺼내라고 알려 줘”, “매일 아침 7시에 날씨랑 일정 알려 줘”, “이 상품이 3만 원 아래로 내려가면 알려 줘”</p>
   </main>
 
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
