@@ -144,7 +144,7 @@ scripts/check.mjs       문법 검사
 scripts/calendar-lunar-data.mjs  음력 표 만들기 (천문연 API, 한 번만: node scripts/calendar-lunar-data.mjs 1990 2050)
 scripts/transit-fast-transfer-data.mjs  빠른 환승 표 만들기 (공공데이터포털 '서울교통공사_서울 도시철도 환승정보' CSV → modules/transit/fast-transfer-data.mjs)
 scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
-scripts/worker-sandbox/Dockerfile  일꾼의 격리된 방에 넣는 프로그램 (미니서버에서 docker build -t haru-worker-sandbox:1 scripts/worker-sandbox, 먼저 오픈클로 기본 이미지 openclaw-sandbox:trixie-slim 필요)
+scripts/worker-sandbox/Dockerfile  일꾼의 격리된 방에 넣는 프로그램 (미니서버에서 docker build -t haru-worker-sandbox:3 scripts/worker-sandbox, 먼저 오픈클로 기본 이미지 openclaw-sandbox:trixie-slim 필요)
 scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
@@ -273,7 +273,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   대화 기록엔 사용자 말만 저장. 45초 안에 안 끝나면 '준비 중'이라고 먼저 답하고 다 되면 알림. 10분 안에 다시 물으면 같은 시리 대화(source `siri`)에 이어짐.
   실시간 음성(끼어들기·바로 대답)은 오픈클로가 음성 모델을 지원하게 되면 다시 검토(사용자 결정, 2026-12-06).
   오류도 answer에 사람 말로 담음(단축어가 그대로 읽음). 토큰은 설정 › 음성 대화에서 계정당 5개까지, 원문은 만들 때 한 번만. 아이폰에서 테일스케일이 켜져 있어야 닿음.
-  첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·txt·md·csv·json 5MB, 한 번에 8개. 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
+  첨부: 사진 JPG·PNG·GIF·WebP·HEIC 10MB, 파일 PDF·글·코드(txt·md·csv·json·html·xml·yaml·py·js 등 — 화면이 확장자를 보고 글 파일로 올림, hunbis.js TEXT_EXTS) 5MB, 문서 워드·엑셀·파워포인트·한글·zip·옛 doc/xls/ppt·오픈오피스·rtf·epub·bmp·tiff 10MB(아래 '받은 문서 파일'), 한 번에 8개. 컴퓨터에서는 대화 화면에 끌어다 놓기·입력칸에 붙여 넣기로도 첨부(hunbis.js). 먼저 올리고(글에 안 붙은 파일은 하루 뒤 삭제) 보낼 때 붙입니다. 남의 파일은 못 봄.
 - 오픈클로 주의: 게이트웨이가 켜져 있으면 `openclaw models auth ...`가 저장되지 않음(작업 스케줄러 "OpenClaw Gateway"를 멈추고 실행).
   ChatGPT 사용 한도에 걸리면 오픈클로가 따로 약 40분 대기(cooldown)를 걸어 한도가 풀려도 막힘 → 미니서버에서 `npm run hunbis:auth`.
   ChatGPT 구독 로그인에서는 /v1/responses의 요청별 tools가 모델에 전달되지 않아서 MCP를 씁니다.
@@ -296,11 +296,13 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   '이름.pdf.md'(→ PDF: core/pdf.mjs가 인쇄용 HTML로 바꿔 미니서버의 엣지를 화면 없이 띄워 'PDF로 인쇄', 3초쯤, 임시 프로필·한 번에 하나, HTML은 글자만 넣고 보안 정책으로 밖의 주소 차단, 브라우저 위치 HARU_PDF_BROWSER)으로 쓰면 collectFiles가 바꿔 첨부. 틀린 형식·인쇄 실패는 못 준 파일로 알림.
   **명령 실행은 격리된 방 안에서만**(2026-12-14, 오픈클로 격리 실행 + 도커 데스크톱(WSL2)): 일꾼마다 컨테이너 하나(hunbis-sync.mjs WORKER_SANDBOX: mode all·scope agent·network none·메모리 4GB·CPU 4개),
   방에 연결되는 것은 그 일꾼의 작업 폴더뿐(/workspace), 방 안에서는 인터넷·하루 서버·오픈클로에 안 닿고 시스템 영역은 읽기 전용·권한 없음(도커에서 직접 확인). 방 밖 실행(tools.elevated)·모델 쪽 code_execution은 막음.
-  방에 든 프로그램 = 이미지 haru-worker-sandbox:1(scripts/worker-sandbox/Dockerfile: 파이썬 pandas·matplotlib·openpyxl·python-docx·python-pptx 등, ffmpeg, ImageMagick, 한글 글꼴. 방 안은 인터넷이 없어 필요한 것은 이미지에 미리 넣음 — 바꾸면 꼬리표 숫자와 SANDBOX_IMAGE를 같이 올림).
+  방에 든 프로그램 = 이미지 haru-worker-sandbox:3(scripts/worker-sandbox/Dockerfile: 파이썬 pandas·matplotlib·openpyxl·python-docx·python-pptx 등, ffmpeg, ImageMagick, 한글 글꼴. 방 안은 인터넷이 없어 필요한 것은 이미지에 미리 넣음 — 바꾸면 꼬리표 숫자와 SANDBOX_IMAGE를 같이 올림).
   격리 상태에서는 오픈클로가 도구를 한 번 더 걸러서 웹 검색·웹 읽기·PDF·브라우저를 tools.sandbox.tools.alsoAllow로 다시 열어 둠(브라우저는 전부터 쓰던 미니서버 브라우저, sandbox.browser.allowHostControl).
   하루 동기화가 도커 상태를 보고 정함(sandboxState): 방 이미지가 있으면 켬, 도커·이미지가 없거나 HARU_WORKER_SANDBOX=0이면 끄고 예전처럼 명령 실행 묶음을 막음, 도커가 꺼져 있어 모르면 그대로 둠. **격리 없이 명령 실행을 여는 설정은 만들지 말 것**(웹을 읽는 일꾼이 미니서버 전체를 건드릴 수 있음, 테스트가 검사).
   도커 데스크톱은 윈도우에 로그인해야 켜짐 → 재부팅 뒤 로그인 전에는 일꾼 작업이 실패함. 오픈클로 2026.12.2 윈도우 버그로 작업 폴더에 skills 폴더 셋이 없으면 방을 못 만듦(하루 동기화가 미리 만듦, SANDBOX_DIRS).
-  받은 워드·엑셀·파워포인트를 모양 그대로 고치기는 아직 안 됨(올리는 첨부 형식에 없음 — 방 안의 python-docx 등으로 이제 가능해졌으니 첨부 형식을 열면 됨).
+  **받은 문서 파일**(2026-12-14): 워드·엑셀·파워포인트·한글(hwp·hwpx)·zip을 첨부로 받음(messenger.mjs DOC_TYPES, 10MB). 모델이 바로 못 읽는 형식이라 하루에게는 파일 대신 안내 글(docNote: 내용이 안 보이니 작업을 시작하라)만 보내고,
+  작업을 시작하면 하루 서버가 원본을 일꾼 작업 폴더의 in/<작업 id>/ 에 넣어 줌(work.mjs placeDocs, 끝나면 지움) → 일꾼이 방 안의 python-docx·openpyxl·python-pptx·hwp5txt로 읽고, 고친 것은 같은 형식으로 out/에 직접 저장.
+  .hwp는 글 읽기만(고친 결과는 워드·PDF로), .hwpx는 결과 형식에도 있음. 방 이미지 꼬리표는 3(옛 doc·xls·ppt 읽는 catdoc 추가). 소리·영상 파일은 아직 안 받음(받아쓰기 도구 없음, 크기).
   로그인·인증·캡차·결제·접속 차단을 만나면 멈추고 보고하게 함. 메일 발송·블로그 게시는 계정 연결이 없어 아직 초안까지만.
   오픈클로 하위 비서 기능(sessions_spawn)은 안 씀: 하루 앱은 질문 하나에 답 하나를 받는 연결이라 늦게 끝난 결과를 받을 곳이 없고, 기다리게 하면 네 번 중 한 번만 제대로 돌아옴(2026-12-11 시험). 그래서 하루 비서의 차단 목록은 그대로(group:sessions 포함).
 - 실시간 음성 대화(전화하듯 바로 대답·끼어들기)는 2026-12-09~10에 만들어 시험한 뒤 **걷어냄**(사용자 결정 2026-12-10). 이유: ChatGPT 로그인으로 쓰는 음성 모델(`gpt-live-1-codex`)은

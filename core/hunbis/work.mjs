@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
-import {lstat, mkdir, readdir, readFile, rm} from 'node:fs/promises';
+import {lstat, mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {extname, join} from 'node:path';
+import {basename, dirname, extname, join} from 'node:path';
 import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {docxFromMarkdown, pptxFromMarkdown, xlsxFromCsv, xlsxFromJson} from '../office.mjs';
@@ -27,19 +27,20 @@ const WORK_TIMEOUT_MS = 15 * 60 * 1000;
 const RETRY_MS = 30 * 1000; // 하루가 다른 답을 하는 중이면 기다렸다 다시
 const RETRY_MAX = 20;
 const SESSION_PREFIX = 'haru-work-';
-// 결과로 줄 수 있는 파일 (확장자 → 형식). 일꾼은 명령을 못 돌려 글로 된 파일과 그림 정도를 만듦
+// 결과로 줄 수 있는 파일 (확장자 → 형식)
 export const OUT_TYPES = {
   '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.html': 'text/html', '.pdf': 'application/pdf',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.hwpx': 'application/vnd.hancom.hwpx', '.zip': 'application/zip',
 };
 export const OUT_FILES_MAX = 8;
 export const OUT_SIZE_MAX = 10 * 1024 * 1024;
 const outHint = id => `사용자에게 파일로 줘야 하는 결과물(문서·표·그림 등)은 작업 폴더의 out/${id}/ 폴더 안에 만드세요(${OUT_FILES_MAX}개까지, 한 개 10MB까지, 형식: ${Object.keys(OUT_TYPES).map(ext => ext.slice(1)).join('·')}). 그 폴더에 둔 파일만 사용자에게 첨부로 전달돼요. 워드·엑셀·파워포인트·PDF 파일은 직접 만들지 말고 이렇게 쓰면 하루 서버가 바꿔서 전달해요: 워드 = 내용을 마크다운으로 쓴 '이름.docx.md'(제목 #, 목록, 표, 굵게), PDF = 같은 식으로 쓴 '이름.pdf.md', 파워포인트 = '이름.pptx.md'(맨 위 '# 발표 제목'과 그 아래 한두 줄이 표지, '## 슬라이드 제목'마다 새 슬라이드, 한 장에 글머리표 서너 줄에서 여섯 줄, 표도 됨), 엑셀 = '이름.xlsx.csv'(시트 하나, 첫 줄은 제목 줄) 또는 '이름.xlsx.json'({"sheets":[{"name":"시트 이름","rows":[["제목",…],[값,…]]}]} — 숫자는 숫자로, 수식은 "=SUM(B2:B5)"처럼). 파일로 줄 필요가 없는 일이면 만들지 않아도 돼요.`;
 
-// 일꾼이 글로 쓴 것을 오피스 파일·PDF로 바꾸는 이름 규칙 (일꾼은 명령을 못 돌려 직접 못 만듦 → 하루 서버 코드가 만듦, core/office.mjs·core/pdf.mjs)
+// 일꾼이 글로 쓴 것을 오피스 파일·PDF로 바꾸는 이름 규칙 (하루 서버 코드가 만듦, core/office.mjs·core/pdf.mjs — 격리된 방이 없어도 되고 모양이 한결같음)
 const CONVERT = [
   {suffix: '.docx.md', ext: '.docx', make: data => docxFromMarkdown(data.toString('utf8'))},
   {suffix: '.pptx.md', ext: '.pptx', make: data => pptxFromMarkdown(data.toString('utf8'))},
@@ -47,6 +48,22 @@ const CONVERT = [
   {suffix: '.xlsx.csv', ext: '.xlsx', make: (data, title) => xlsxFromCsv(data.toString('utf8'), title)},
   {suffix: '.xlsx.json', ext: '.xlsx', make: data => xlsxFromJson(data.toString('utf8'))},
 ];
+
+// 사용자가 준 문서 파일(워드·엑셀·파워포인트·한글)을 일꾼의 작업 폴더 in/<작업 id>/ 에 넣고 일꾼에게 줄 안내를 돌려줌 (없으면 '').
+// 일꾼은 격리된 방 안의 프로그램으로 읽고 고침. 이름은 폴더 밖으로 못 나가게 다듬고 겹치면 번호를 붙임
+export async function placeDocs(dir, id, docs) {
+  if (!docs.length) return '';
+  await mkdir(dir, {recursive: true});
+  const names = [];
+  for (const doc of docs) {
+    const base = basename(String(doc.name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')).replace(/^\.+/, '') || '파일';
+    let name = base;
+    for (let n = 2; names.includes(name); n += 1) name = `${basename(base, extname(base))}-${n}${extname(base)}`;
+    await writeFile(join(dir, name), doc.data);
+    names.push(name);
+  }
+  return `사용자가 준 문서 파일이 작업 폴더의 in/${id}/ 에 있어요: ${names.join(', ')}. 명령 실행 도구(python3)로 직접 열어서 읽으세요 — 워드 python-docx, 엑셀 openpyxl, 파워포인트 python-pptx, 한글 .hwp 는 'hwp5txt 파일' 명령(글만 읽음), 한글 .hwpx 는 zip 안의 Contents/section*.xml, 옛 형식 .doc 는 catdoc, .xls 는 xls2csv, .ppt 는 catppt 명령, .odt·.ods·.odp·.epub 은 zip 안의 XML·HTML, .rtf 는 글로 읽어 서식 기호를 걷어 내고, .bmp·.tiff 는 convert 로 png 로 바꿔서 보고, .zip 은 in/${id}/ 안의 새 폴더에 unzip 으로 풀어서(풀기 전에 'unzip -l'로 개수·크기를 보고 합계 1GB가 넘거나 파일이 수천 개면 풀지 말고 보고). 내용을 짐작하지 마세요. 고쳐 달라는 일이면 원본은 그대로 두고 복사본을 고쳐 같은 형식으로 out/${id}/ 에 직접 저장하세요(이 경우에는 .docx.md 같은 방식 말고 프로그램으로 원래 모양을 살려서). .hwp 는 고쳐서 한글 파일로 되돌릴 수 없으니 워드나 PDF로 주고 그렇게 했다고 적으세요. 명령 실행 도구가 없으면 읽지 못했다고 그대로 보고하세요.`;
+}
 
 // 일꾼이 out 폴더에 둔 파일 읽기 → {files: [{name, mime, data}], skipped: [이름]} (폴더 안의 보통 파일만, 하위 폴더·링크는 안 봄)
 export async function collectFiles(dir, {pdf = createPdfMaker()} = {}) {
@@ -113,12 +130,15 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     const workerId = workerIdFor(account.id);
     const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
     const dir = outDir(account.id, job.id);
+    const inDir = (userId, id) => join(dirname(dirname(outDir(userId, id))), 'in', id); // out/<id> 옆의 in/<id>
     let outcome;
     try {
       await mkdir(dir, {recursive: true}).catch(() => {});
       const attached = await messenger.attachedContent(account.id, job.conversationId).catch(() => []);
+      const docs = await messenger.attachedDocs(account.id, job.conversationId).catch(() => []);
+      const docHint = await placeDocs(inDir(account.id, job.id), job.id, docs).catch(() => '');
       const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl,
-        content: [{type: 'input_text', text: `${WORK_HINT}\n${outHint(job.id)}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}\n\n${job.task}`}, ...attached]});
+        content: [{type: 'input_text', text: `${WORK_HINT}\n${outHint(job.id)}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}\n\n${job.task}`}, ...attached]});
       outcome = {ok: true, text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : text};
     } catch (error) {
       outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
@@ -126,6 +146,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     forgetSession(workerId, session);
     Object.assign(outcome, await collectFiles(dir, {pdf}));
     await rm(dir, {recursive: true, force: true}).catch(() => {});
+    await rm(inDir(account.id, job.id), {recursive: true, force: true}).catch(() => {});
     try {
       const sent = await deliver(account, job, outcome);
       log(`하루 작업: ${outcome.ok ? '끝' : '실패'} ${Math.round((now() - job.startedAt) / 1000)}초 파일 ${outcome.files.length}개${sent ? '' : ' (알릴 대화가 없음)'}`); // 작업 내용은 안 남김

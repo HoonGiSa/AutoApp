@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createAccountStore} from '../core/account-store.mjs';
@@ -9,7 +9,8 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {createWork, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {createWork, placeDocs, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
 // 하루의 뒤 작업: 하루가 작업을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 하루의 글로 결과를 올림
@@ -209,6 +210,44 @@ test('work tools belong to the hunbis permission and the worker cannot reach Har
   assert.ok(haru.includes(WORK_SAY), '하루 안내의 시작 말은 도구가 주는 말과 같음');
   assert.match(haru, /hunbis_work_start/);
   t.done();
+});
+
+test('document files go to the worker as files, and Haru only gets a note', async () => {
+  const t = setup(async ({model, text}) => {
+    if (model.includes(workerIdFor(t.owner.id))) return '읽었어요.';
+    if (text.includes('[작업 결과]')) return '다 읽었어요.';
+    t.work.start(t.owner, '첨부한 워드 파일 요약');
+    return WORK_SAY;
+  });
+  const {mkdirSync} = await import('node:fs');
+  const {slugFor} = await import('../core/hunbis/names.mjs');
+  const docx = Object.keys(DOC_TYPES).find(mime => mime.includes('wordprocessing'));
+  const upload = t.messenger.store.addFile({userId: t.owner.id, name: '계획서.docx', mime: docx, size: 4});
+  mkdirSync(join(t.dir, slugFor(t.owner.id)), {recursive: true});
+  writeFileSync(join(t.dir, slugFor(t.owner.id), upload.id), 'PK-docx');
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '이 파일 요약해 줘', files: [upload], source: 'app'});
+  await chat.run();
+  await t.work.settled();
+
+  // 하루: 파일 내용 대신 안내 글 (모델이 못 읽는 형식을 보내지 않음)
+  const haru = t.calls.find(c => c.model === `openclaw/${agentIdFor(t.owner.id)}`);
+  assert.ok(haru.parts.every(part => part.type === 'input_text'));
+  assert.match(haru.parts[1].text, /계획서.docx — 워드 파일/);
+  assert.match(docNote({name: 'a.hwp', mime: 'application/x-hwp'}), /한글 파일.*hunbis_work_start/);
+  // 일꾼: 작업 폴더의 in/<작업 id>/ 에 넣었다는 안내, 파일 내용은 요청에 안 실음
+  const worker = t.calls.find(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.equal(worker.parts.length, 1);
+  assert.match(worker.text, /in\/[0-9a-f]{12}\/ 에 있어요: 계획서\.docx/);
+  t.done();
+
+  // 이름은 폴더 밖으로 못 나가고, 겹치면 번호가 붙음
+  const dir = mkdtempSync(join(tmpdir(), 'haru-in-'));
+  const hint = await placeDocs(join(dir, 'in', 'abc'), 'abc', [{name: '..\\..\\evil.docx', data: Buffer.from('1')}, {name: '표.xlsx', data: Buffer.from('2')}, {name: '표.xlsx', data: Buffer.from('3')}]);
+  assert.deepEqual(readdirSync(join(dir, 'in', 'abc')).sort(), ['_.._evil.docx', '표-2.xlsx', '표.xlsx'].sort());
+  assert.deepEqual(readdirSync(dir), ['in']);
+  assert.match(hint, /표.xlsx, 표-2.xlsx/);
+  assert.equal(await placeDocs(join(dir, 'none'), 'x', []), '');
+  rmSync(dir, {recursive: true, force: true});
 });
 
 test('the worker runs commands only inside the sandbox', () => {

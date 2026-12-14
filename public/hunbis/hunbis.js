@@ -23,7 +23,17 @@ const fileInput = document.getElementById('file-input');
 
 const MAX_FILES = 8;
 const PHOTO_EDGE = 2048; // 사진 긴 변 최대 px (보내기 전에 줄임)
-const FILE_TYPES = {pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json'};
+// 문서 파일(워드·엑셀·파워포인트·한글)은 하루가 작업으로 읽고 고침. 브라우저가 형식을 제각각(또는 비워서) 알려 줘서 확장자로 정함
+// 글로 읽을 수 있는 파일(코드·설정·자막 등)은 모두 글 파일(text/plain)로 올려 하루가 바로 읽음
+const TEXT_EXTS = ['tsv', 'xml', 'yaml', 'yml', 'log', 'ini', 'toml', 'conf', 'env', 'srt', 'vtt', 'tex', 'svg', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'vue', 'css', 'scss', 'py', 'ipynb', 'java', 'kt', 'swift',
+  'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'sh', 'bat', 'ps1', 'sql', 'r', 'lua', 'dart'];
+const FILE_TYPES = {...Object.fromEntries(TEXT_EXTS.map(ext => [ext, 'text/plain'])),
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html', htm: 'text/html',
+  doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
+  rtf: 'application/rtf', epub: 'application/epub+zip', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', hwp: 'application/x-hwp', hwpx: 'application/vnd.hancom.hwpx', zip: 'application/zip'};
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
 const GROUP_MS = 60 * 1000; // 같은 사람이 1분 안에 이어 보낸 글은 한 무리 (프로필·이름은 처음만, 시간은 마지막만)
 const POLL_MS = 3000;
@@ -285,6 +295,8 @@ document.addEventListener('visibilitychange', () => {
 // ── 첨부 ─────────────────────────
 function mimeOf(file) {
   const type = (file.type || '').toLowerCase();
+  const byName = FILE_TYPES[(file.name || '').split('.').pop().toLowerCase()];
+  if (byName) return byName;
   if (type === 'text/x-markdown') return 'text/markdown';
   if (type && type !== 'application/octet-stream') return type;
   return FILE_TYPES[file.name.split('.').pop().toLowerCase()] || type;
@@ -347,7 +359,7 @@ async function addFiles(files) {
   for (const file of [...files].slice(0, Math.max(0, room))) {
     let mime = mimeOf(file);
     if (!isImage(mime) && !Object.values(FILE_TYPES).includes(mime)) {
-      toast(`${file.name}: 사진이나 PDF·텍스트 파일만 보낼 수 있어요.`);
+      toast(`${file.name}: 사진, PDF·텍스트, 글·코드 파일, 문서(워드·엑셀·파워포인트·한글 등), zip만 보낼 수 있어요.`);
       continue;
     }
     let blob = file;
@@ -376,6 +388,7 @@ async function upload(item, blob) {
 document.getElementById('attach').addEventListener('click', () => sheet.showModal());
 document.getElementById('pick-photo').addEventListener('click', () => { sheet.close(); photoInput.click(); });
 document.getElementById('pick-file').addEventListener('click', () => { sheet.close(); fileInput.click(); });
+fileInput.accept = Object.keys(FILE_TYPES).map(ext => `.${ext}`).join(','); // 고를 수 있는 형식은 위 표 하나로
 for (const picker of [photoInput, fileInput]) {
   picker.addEventListener('change', () => {
     addFiles(picker.files);
@@ -383,8 +396,42 @@ for (const picker of [photoInput, fileInput]) {
   });
 }
 
+// 컴퓨터에서: 파일을 대화 화면에 끌어다 놓거나 입력칸에 붙여 넣으면 첨부 (시트가 열려 있을 때는 받지 않음)
+const dropPage = document.querySelector('.chat-page');
+const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
+let dragDepth = 0;
+const dropOver = on => dropPage.classList.toggle('dropping', on);
+dropPage.addEventListener('dragenter', event => {
+  if (!hasFiles(event) || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  dragDepth += 1;
+  dropOver(true);
+});
+dropPage.addEventListener('dragover', event => {
+  if (!hasFiles(event) || document.querySelector('dialog[open]')) return;
+  event.preventDefault(); // 이것이 없으면 브라우저가 놓은 파일을 열어 대화 화면을 떠남
+  event.dataTransfer.dropEffect = 'copy';
+});
+dropPage.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dropOver(false);
+});
+dropPage.addEventListener('drop', event => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  dropOver(false);
+  if (!document.querySelector('dialog[open]')) addFiles(event.dataTransfer.files);
+});
+document.getElementById('composer').addEventListener('paste', event => {
+  const files = event.clipboardData?.files;
+  if (!files?.length) return; // 글만 붙여 넣을 때는 그대로
+  event.preventDefault();
+  addFiles(files);
+});
+
 // ── 보내기 ─────────────────────────
-const uploading = () => state.attachments.some(a => !a.uploaded);
+const uploading =() => state.attachments.some(a => !a.uploaded);
 const voiceButton = document.getElementById('voice');
 function updateSend() {
   const hasContent = input.value.trim() || state.attachments.length;

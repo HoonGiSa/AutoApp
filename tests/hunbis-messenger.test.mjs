@@ -9,7 +9,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {createAuth} from '../core/auth/routes.mjs';
 import {openDb} from '../core/db.mjs';
 import {createBriefer} from '../core/hunbis/briefing.mjs';
-import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
+import {createMessengerRoutes, FILE_TYPES} from '../core/hunbis/messenger.mjs';
 import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
 import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, REPEAT_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
@@ -116,6 +116,7 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   assert.match(call.body.user, /^haru-c-[0-9a-f]{16}$/);
   const parts = call.body.input[0].content;
   assert.deepEqual(parts.map(p => p.type), ['input_text', 'input_image', 'input_file']);
+  assert.ok(FILE_TYPES.includes('text/html'), 'HTML 파일도 받음');
   assert.equal(parts[1].source.media_type, 'image/jpeg');
   assert.equal(Buffer.from(parts[2].source.data, 'base64').toString(), '장보기');
 

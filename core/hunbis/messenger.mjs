@@ -36,7 +36,25 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const DEFAULT_UPLOADS_DIR = join(ROOT, 'data', 'uploads');
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
-export const FILE_TYPES = ['application/pdf', 'text/plain', 'text/markdown', 'text/csv', 'application/json'];
+export const FILE_TYPES = ['application/pdf', 'text/plain', 'text/markdown', 'text/csv', 'application/json', 'text/html'];
+// 하루(모델)에게 보낼 때의 형식: HTML은 글 파일로 보냄(소스를 읽게). 내려받을 때는 원래 형식 그대로(파일 주소는 첨부로만 내려가고 보안 정책으로 실행 안 됨)
+const modelType = mime => (mime === 'text/html' ? 'text/plain' : mime);
+// 문서 파일(워드·엑셀·파워포인트·한글): 올릴 수는 있지만 모델이 바로 읽지 못하는 형식이라 하루에게는 '이런 파일이 왔다'는 안내만 보내고,
+// 실제 파일은 뒤 작업을 시작할 때 일꾼의 작업 폴더로 넘겨 격리된 방 안의 프로그램으로 읽고 고칩니다(work.mjs).
+export const DOC_TYPES = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '워드',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '엑셀',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '파워포인트',
+  'application/x-hwp': '한글',
+  'application/vnd.hancom.hwpx': '한글',
+  'application/zip': '압축(zip)',
+  'application/msword': '옛 워드(doc)', 'application/vnd.ms-excel': '옛 엑셀(xls)', 'application/vnd.ms-powerpoint': '옛 파워포인트(ppt)',
+  'application/vnd.oasis.opendocument.text': '오픈오피스 문서', 'application/vnd.oasis.opendocument.spreadsheet': '오픈오피스 표', 'application/vnd.oasis.opendocument.presentation': '오픈오피스 발표',
+  'application/rtf': '서식 있는 글(rtf)', 'application/epub+zip': '전자책(epub)', 'image/bmp': '그림(bmp)', 'image/tiff': '그림(tiff)',
+};
+export const isDoc = mime => Object.hasOwn(DOC_TYPES, mime);
+export const DOC_MAX = 10 * 1024 * 1024;
+export const docNote = file => `[첨부 파일: ${file.name} — ${DOC_TYPES[file.mime]} 파일이라 여기서는 내용이 보이지 않아요. 읽거나 요약하거나 고쳐야 하면 hunbis_work_start로 작업을 시작하세요(이 파일은 작업에 함께 넘어가요). 내용을 짐작해서 답하지 마세요.]`;
 export const IMAGE_MAX = 10 * 1024 * 1024;
 export const FILE_MAX = 5 * 1024 * 1024;
 export const TEXT_MAX = 4000;
@@ -116,10 +134,11 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   async function buildContent(userId, text, files, hint = '') {
     const content = [{type: 'input_text', text: (hint ? `${hint}\n\n` : '') + (text || '(첨부만 보냄)')}];
     for (const file of files) {
+      if (isDoc(file.mime)) { content.push({type: 'input_text', text: docNote(file)}); continue; }
       const data = (await readFile(filePath(userId, file.id))).toString('base64');
       content.push(isImage(file.mime)
         ? {type: 'input_image', source: {type: 'base64', media_type: file.mime, data}}
-        : {type: 'input_file', source: {type: 'base64', media_type: file.mime, data, filename: file.name}});
+        : {type: 'input_file', source: {type: 'base64', media_type: modelType(file.mime), data, filename: file.name}});
     }
     return content;
   }
@@ -218,7 +237,14 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 그 대화에서 사용자가 마지막으로 보낸 글의 첨부를 오픈클로에 보낼 내용으로 (뒤 작업이 '이 파일 고쳐 줘'를 할 수 있게, 없으면 빈 배열)
   async function attachedContent(userId, conversationId) {
     const last = store.listMessages(userId, conversationId, {limit: 4}).messages.filter(m => m.role === 'user').at(-1);
-    return last?.files.length ? (await buildContent(userId, '', last.files)).slice(1) : [];
+    const files = (last?.files ?? []).filter(file => !isDoc(file.mime));
+    return files.length ? (await buildContent(userId, '', files)).slice(1) : [];
+  }
+
+  // 같은 글의 문서 파일(워드·엑셀·한글 등) 원본 → [{name, data}] (뒤 작업이 일꾼의 작업 폴더에 넣어 줌)
+  async function attachedDocs(userId, conversationId) {
+    const last = store.listMessages(userId, conversationId, {limit: 4}).messages.filter(m => m.role === 'user').at(-1);
+    return Promise.all((last?.files ?? []).filter(file => isDoc(file.mime)).map(async file => ({name: file.name, data: await readFile(filePath(userId, file.id))})));
   }
 
   // 하는 중인 뒤 작업 수 (core/hunbis/work.mjs가 넣어 줌)
@@ -322,9 +348,9 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
     {method: 'POST', path: '/api/hunbis/upload', access, rawBody: true, handle: async ({url, req, account}) => {
       const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-      if (!isImage(mime) && !FILE_TYPES.includes(mime)) throw new ApiError(415, '사진(JPG·PNG·GIF·WebP·HEIC)이나 PDF·텍스트(txt·md·csv·json) 파일만 보낼 수 있어요.');
+      if (!isImage(mime) && !FILE_TYPES.includes(mime) && !isDoc(mime)) throw new ApiError(415, '사진(JPG·PNG·GIF·WebP·HEIC), PDF·텍스트(txt·md·csv·json·html), 글·코드 파일, 워드·엑셀·파워포인트·한글 같은 문서, zip 파일만 보낼 수 있어요.');
       if (store.unattachedCount(account.id) >= UNSENT_MAX) throw new ApiError(429, '보내지 않은 첨부가 너무 많아요. 먼저 보내거나 화면을 새로 열어 주세요.');
-      const data = await readUpload(req, isImage(mime) ? IMAGE_MAX : FILE_MAX);
+      const data = await readUpload(req, isImage(mime) ? IMAGE_MAX : isDoc(mime) ? DOC_MAX : FILE_MAX);
       const file = store.addFile({userId: account.id, name: cleanName(url.searchParams.get('name')), mime, size: data.length, now: now()});
       await mkdir(fileDir(account.id), {recursive: true});
       await writeFile(filePath(account.id, file.id), data);
@@ -386,5 +412,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, attachedContent, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, attachedContent, attachedDocs, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
 }

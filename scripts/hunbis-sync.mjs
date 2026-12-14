@@ -37,7 +37,7 @@ const WORKER_DENY = ['group:runtime', 'group:automation', 'group:nodes', 'group:
 // 격리된 방(오픈클로 격리 실행, 도커): 일꾼의 명령 실행은 이 방 안에서만 돕니다 (2026-12-14).
 // 방 = 컨테이너 하나(일꾼마다 따로). 방에 연결되는 것은 그 일꾼의 작업 폴더뿐이고, 방 안에서는 인터넷·하루 서버·오픈클로에 닿지 않음(network none),
 // 시스템 영역은 읽기 전용·권한 없음(오픈클로 기본값). 방에 든 프로그램은 scripts/worker-sandbox/Dockerfile (파이썬 분석·문서 도구, ffmpeg, 그림 처리, 한글 글꼴).
-export const SANDBOX_IMAGE = 'haru-worker-sandbox:1';
+export const SANDBOX_IMAGE = 'haru-worker-sandbox:3';
 export const WORKER_SANDBOX = {mode: 'all', backend: 'docker', scope: 'agent', workspaceAccess: 'rw',
   docker: {image: SANDBOX_IMAGE, network: 'none', memory: '4g', memorySwap: '4g', cpus: 4, pidsLimit: 512},
   browser: {allowHostControl: true}};
@@ -82,7 +82,7 @@ export function workerInstructions() {
 - 받은 일을 끝까지 하고 결과만 한국어로 보고한다. 물어볼 사람이 없으니 되묻지 않고, 정해지지 않은 것은 알맞게 정한 뒤 무엇을 그렇게 정했는지 적는다.
 - 글·문서를 써 달라는 일이면 완성한 글 전체를 보고에 담는다. 파일은 이 작업 폴더 안에만 만든다.
 - 계산·자료 분석·그래프·그림이나 영상 다루기·파일 형식 바꾸기처럼 프로그램이 필요한 일은 명령 실행 도구(exec)가 있으면 그것으로 직접 돌려서 한다(어림하지 않는다).
-  명령은 이 작업 폴더만 보이는 격리된 방에서 돈다: python3(pandas·numpy·matplotlib·openpyxl·python-docx·python-pptx·reportlab·Pillow·bs4), ffmpeg, ImageMagick, pdftotext, zip, git, jq, 한글 글꼴(NanumGothic, Noto Sans CJK KR)이 들어 있다.
+  명령은 이 작업 폴더만 보이는 격리된 방에서 돈다: python3(pandas·numpy·matplotlib·openpyxl·python-docx·python-pptx·reportlab·Pillow·bs4), ffmpeg, ImageMagick, pdftotext, hwp5txt(한글 .hwp 글 읽기), catdoc·xls2csv·catppt(옛 doc·xls·ppt), zip, git, jq, 한글 글꼴(NanumGothic, Noto Sans CJK KR)이 들어 있다.
   방 안에서는 인터넷이 안 되고 프로그램을 새로 설치할 수 없다 — 인터넷 자료는 웹 도구로 받아 작업 폴더에 파일로 둔 뒤 명령으로 다룬다. 명령 실행 도구가 없으면 글로 할 수 있는 만큼 하고 못 한 것을 적는다.
 - 확인하지 못한 것을 지어내지 않는다. 못 한 부분은 무엇이 막혔는지 그대로 적는다.
 

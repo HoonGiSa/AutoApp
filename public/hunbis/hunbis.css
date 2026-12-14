@@ -14,6 +14,23 @@ body.chat-body { padding-bottom: 0; overflow: hidden; background: var(--sky-soft
   padding: 0;
 }
 
+/* 파일을 끌어 올리는 동안 (hunbis.js, 컴퓨터) */
+.chat-page.dropping::after {
+  content: '여기에 놓으면 첨부돼요';
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
 /* 키보드와 같이 입력칸이 미끄러져 오르내리는 동안만 (hunbis.js slideBox, 아이폰 키보드 움직임에 가깝게) */
 html.kb-slide .chat-page { transition: height .3s cubic-bezier(.38, .7, .125, 1); }
 
