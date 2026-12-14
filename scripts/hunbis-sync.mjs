@@ -2,7 +2,8 @@
 //   ① 하루 비서 에이전트(agent: hunbis-<계정 표시>)와 작업 폴더(문서 주고받는 곳, ~/.openclaw/workspace-hunbis-<표시>)
 //   ② 하루 MCP 서버 연결(mcp.servers.haru-<표시>, 그 계정의 기기 토큰)
 //   ③ 도구 정책(미니서버를 다루는 도구는 막고, 다른 계정의 하루 도구도 막음)
-//   ④ 일꾼 비서(agent: haru-work-<표시>)와 그 작업 폴더: 하루가 시작한 뒤 작업(core/hunbis/work.mjs)을 하루 서버가 시키는 곳. 사용자와 직접 대화하지 않음
+//   ④ 일꾼 비서(agent: haru-work-<표시>)와 그 작업 폴더: 하루가 시작한 뒤 작업(core/hunbis/work.mjs)을 하루 서버가 시키는 곳. 사용자와 직접 대화하지 않음.
+//      도커와 방 이미지(scripts/worker-sandbox)가 있으면 격리된 방을 켜고 그 안에서만 명령을 돌리게 함
 // 을 만들고, 권한이 꺼진 계정은 하루 연결을 끊고 토큰을 폐기합니다 (비서·폴더는 남김).
 // 관리자가 하루에서 아예 지운 계정은 비서·작업 폴더·대화 기억까지 지웁니다 (openclaw agents delete).
 // 여러 번 실행해도 결과가 같습니다. 미니서버에서: npm run hunbis:sync
@@ -33,7 +34,44 @@ const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:node
 // 하루 도구(haru-*)는 모두 막음(작업 시작 도구를 다시 불러 끝없이 맡기지 않게, 일정·예약도 건드리지 않게)
 const WORKER_DENY = ['group:runtime', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'screen', 'theme', 'dashboard', 'terminal', 'portal', 'canvas', 'show_widget',
   'dir_list', 'dir_fetch', 'file_fetch', 'file_write', 'node_inference'];
-export const workerTools = servers => ({profile: 'full', deny: [...WORKER_DENY, ...servers.map(server => `${server}__*`)], fs: {workspaceOnly: true}, codeMode: false});
+// 격리된 방(오픈클로 격리 실행, 도커): 일꾼의 명령 실행은 이 방 안에서만 돕니다 (2026-12-14).
+// 방 = 컨테이너 하나(일꾼마다 따로). 방에 연결되는 것은 그 일꾼의 작업 폴더뿐이고, 방 안에서는 인터넷·하루 서버·오픈클로에 닿지 않음(network none),
+// 시스템 영역은 읽기 전용·권한 없음(오픈클로 기본값). 방에 든 프로그램은 scripts/worker-sandbox/Dockerfile (파이썬 분석·문서 도구, ffmpeg, 그림 처리, 한글 글꼴).
+export const SANDBOX_IMAGE = 'haru-worker-sandbox:1';
+export const WORKER_SANDBOX = {mode: 'all', backend: 'docker', scope: 'agent', workspaceAccess: 'rw',
+  docker: {image: SANDBOX_IMAGE, network: 'none', memory: '4g', memorySwap: '4g', cpus: 4, pidsLimit: 512},
+  browser: {allowHostControl: true}};
+const SANDBOX_OFF = {mode: 'off'};
+// 격리 상태에서는 오픈클로가 도구를 따로 한 번 더 거름: 기본 허용에 웹 도구가 없어 다시 열어 줌.
+// 브라우저는 격리 전부터 일꾼이 쓰던 도구라 그대로 둠(미니서버의 브라우저를 씀, 위 allowHostControl) — 방 안 명령이 인터넷에 닿게 되는 것은 아님
+const SANDBOX_ALSO = ['web_search', 'web_fetch', 'pdf', 'browser'];
+
+// sandbox: true = 격리된 방이 켜진 일꾼 → 명령 실행(exec·process)을 엶. 방 밖에서 돌리는 길(elevated)과 모델 쪽 코드 실행은 막음.
+// sandbox가 꺼져 있으면 예전처럼 명령 실행 묶음 전체를 막음 — **격리 없이 명령 실행을 여는 경우는 없어야 함**
+export function workerTools(servers, {sandbox = false} = {}) {
+  const others = servers.map(server => `${server}__*`);
+  if (!sandbox) return {profile: 'full', deny: [...WORKER_DENY, ...others], fs: {workspaceOnly: true}, codeMode: false};
+  return {profile: 'full', deny: [...WORKER_DENY.filter(name => name !== 'group:runtime'), 'code_execution', ...others], fs: {workspaceOnly: true}, codeMode: false,
+    elevated: {enabled: false}, sandbox: {tools: {alsoAllow: SANDBOX_ALSO}}};
+}
+
+// 방을 쓸 수 있는지: 'ready' = 도커가 켜져 있고 방 이미지가 있음, 'missing' = 도커가 없거나 이미지가 없음(또는 HARU_WORKER_SANDBOX=0),
+// 'unknown' = 도커가 설치돼 있지만 지금 꺼져 있어 모름(재부팅 뒤 윈도우에 로그인하기 전) → 지금 설정을 그대로 둠
+const DOCKER = process.env.HARU_DOCKER || join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'resources', 'bin', 'docker.exe');
+export function sandboxState({env = process.env, exists = existsSync, run = execFileSync} = {}) {
+  if (env.HARU_WORKER_SANDBOX === '0' || !exists(DOCKER)) return 'missing';
+  try {
+    run(DOCKER, ['image', 'inspect', SANDBOX_IMAGE, '--format', 'ok'], {stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 20000});
+    return 'ready';
+  } catch (error) {
+    return /No such image/i.test(String(error?.stderr ?? '')) ? 'missing' : 'unknown';
+  }
+}
+// 이번에 그 일꾼을 격리해 둘지 (모르면 지금 설정대로)
+export const sandboxWanted = (state, entry) => state === 'ready' || (state === 'unknown' && entry?.sandbox?.mode === 'all');
+
+// 오픈클로 2026.12.2 윈도우 버그(이슈 #219336): 작업 폴더에 이 폴더들이 없으면 방을 만들다 'Invalid array length'로 실패 → 미리 만들어 둠
+export const SANDBOX_DIRS = [['skills'], ['.agents', 'skills'], ['.openclaw', 'sandbox-skills', 'skills']];
 
 export function workerInstructions() {
   return `# 하루 일꾼
@@ -43,6 +81,9 @@ export function workerInstructions() {
 ## 일하는 법
 - 받은 일을 끝까지 하고 결과만 한국어로 보고한다. 물어볼 사람이 없으니 되묻지 않고, 정해지지 않은 것은 알맞게 정한 뒤 무엇을 그렇게 정했는지 적는다.
 - 글·문서를 써 달라는 일이면 완성한 글 전체를 보고에 담는다. 파일은 이 작업 폴더 안에만 만든다.
+- 계산·자료 분석·그래프·그림이나 영상 다루기·파일 형식 바꾸기처럼 프로그램이 필요한 일은 명령 실행 도구(exec)가 있으면 그것으로 직접 돌려서 한다(어림하지 않는다).
+  명령은 이 작업 폴더만 보이는 격리된 방에서 돈다: python3(pandas·numpy·matplotlib·openpyxl·python-docx·python-pptx·reportlab·Pillow·bs4), ffmpeg, ImageMagick, pdftotext, zip, git, jq, 한글 글꼴(NanumGothic, Noto Sans CJK KR)이 들어 있다.
+  방 안에서는 인터넷이 안 되고 프로그램을 새로 설치할 수 없다 — 인터넷 자료는 웹 도구로 받아 작업 폴더에 파일로 둔 뒤 명령으로 다룬다. 명령 실행 도구가 없으면 글로 할 수 있는 만큼 하고 못 한 것을 적는다.
 - 확인하지 못한 것을 지어내지 않는다. 못 한 부분은 무엇이 막혔는지 그대로 적는다.
 
 ## 지켜야 할 것
@@ -185,6 +226,8 @@ export function main() {
   applySpeedSettings(report);
   applyVoice(report);
   applyRetention(report);
+  const sandboxNow = sandboxState();
+  if (sandboxNow === 'unknown') report.push('도커가 꺼져 있어 일꾼의 격리된 방 설정은 그대로 둠');
 
   for (const account of users) {
     const agentId = agentIdFor(account.id);
@@ -216,9 +259,17 @@ export function main() {
     }
     mkdirSync(workerSpace, {recursive: true});
     writeFileSync(join(workerSpace, 'AGENTS.md'), workerInstructions());
-    const wanted = {identity: {name: '하루 일꾼'}, tools: workerTools(users.map(u => serverFor(u.id)))};
+    for (const parts of SANDBOX_DIRS) mkdirSync(join(workerSpace, ...parts), {recursive: true});
+    // 격리된 방: 켤 때는 방 설정을 먼저, 끌 때는 도구(명령 실행 차단)를 먼저 써서 '격리 없이 명령 실행이 열린' 순간이 없게 함
+    const sandbox = sandboxWanted(sandboxNow, entries[workerId]);
+    const tools = workerTools(users.map(u => serverFor(u.id)), {sandbox});
+    const wanted = sandbox ? {identity: {name: '하루 일꾼'}, sandbox: WORKER_SANDBOX, tools} : {identity: {name: '하루 일꾼'}, tools, sandbox: SANDBOX_OFF};
     for (const [key, value] of Object.entries(wanted)) {
-      if (JSON.stringify(entries[workerId]?.[key]) !== JSON.stringify(value)) configSet(`agents.entries.${workerId}.${key}`, value);
+      if (key === 'sandbox' && !sandbox && !entries[workerId]?.sandbox) continue;
+      if (JSON.stringify(entries[workerId]?.[key]) !== JSON.stringify(value)) {
+        configSet(`agents.entries.${workerId}.${key}`, value);
+        if (key === 'sandbox') report.push(`${account.name}: 일꾼의 격리된 방 ${sandbox ? '켬 (명령 실행은 방 안에서만)' : '끔 (명령 실행 막음)'}`);
+      }
     }
   }
 

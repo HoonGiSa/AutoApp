@@ -10,7 +10,7 @@ import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
 import {createWork, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
-import {workerInstructions, workerTools, agentInstructions} from '../scripts/hunbis-sync.mjs';
+import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
 // 하루의 뒤 작업: 하루가 작업을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 하루의 글로 결과를 올림
 
@@ -209,4 +209,40 @@ test('work tools belong to the hunbis permission and the worker cannot reach Har
   assert.ok(haru.includes(WORK_SAY), '하루 안내의 시작 말은 도구가 주는 말과 같음');
   assert.match(haru, /hunbis_work_start/);
   t.done();
+});
+
+test('the worker runs commands only inside the sandbox', () => {
+  // 격리가 꺼져 있으면 명령 실행 묶음 전체가 막힘
+  const plain = workerTools(['haru-aaa']);
+  assert.ok(plain.deny.includes('group:runtime'));
+  assert.equal(plain.sandbox, undefined);
+
+  // 격리가 켜지면 명령 실행만 열리고, 방 밖 실행·모델 쪽 코드 실행·하루 도구·다른 묶음은 그대로 막힘
+  const boxed = workerTools(['haru-aaa'], {sandbox: true});
+  assert.ok(!boxed.deny.includes('group:runtime'));
+  for (const denied of ['code_execution', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'terminal', 'haru-aaa__*']) assert.ok(boxed.deny.includes(denied), denied);
+  assert.deepEqual(boxed.elevated, {enabled: false});
+  assert.equal(boxed.fs.workspaceOnly, true);
+  assert.ok(boxed.sandbox.tools.alsoAllow.includes('web_search'));
+  for (const name of boxed.sandbox.tools.alsoAllow) assert.ok(!['exec', 'process', 'nodes', 'computer'].includes(name), name);
+
+  // 방: 모든 대화가 격리되고, 인터넷이 없고, 작업 폴더만 연결됨
+  assert.equal(WORKER_SANDBOX.mode, 'all');
+  assert.equal(WORKER_SANDBOX.docker.network, 'none');
+  assert.equal(WORKER_SANDBOX.docker.image, SANDBOX_IMAGE);
+  assert.equal(WORKER_SANDBOX.docker.binds, undefined);
+  assert.match(readFileSync(new URL('../scripts/worker-sandbox/Dockerfile', import.meta.url), 'utf8'), new RegExp(`docker build -t ${SANDBOX_IMAGE} `));
+
+  // 도커가 없거나 방 이미지가 없으면 끔, 도커가 꺼져 있어 모르면 지금 설정대로
+  const fail = stderr => () => { throw Object.assign(new Error('x'), {stderr}); };
+  assert.equal(sandboxState({env: {}, exists: () => false}), 'missing');
+  assert.equal(sandboxState({env: {HARU_WORKER_SANDBOX: '0'}, exists: () => true, run: () => 'ok'}), 'missing');
+  assert.equal(sandboxState({env: {}, exists: () => true, run: () => 'ok'}), 'ready');
+  assert.equal(sandboxState({env: {}, exists: () => true, run: fail('Error response from daemon: No such image: x')}), 'missing');
+  assert.equal(sandboxState({env: {}, exists: () => true, run: fail('error during connect: the docker daemon is not running')}), 'unknown');
+  assert.equal(sandboxWanted('ready', undefined), true);
+  assert.equal(sandboxWanted('missing', {sandbox: {mode: 'all'}}), false);
+  assert.equal(sandboxWanted('unknown', {sandbox: {mode: 'all'}}), true);
+  assert.equal(sandboxWanted('unknown', {}), false);
+  assert.match(workerInstructions(), /격리된 방/);
 });
