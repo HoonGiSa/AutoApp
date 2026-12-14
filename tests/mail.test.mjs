@@ -243,15 +243,20 @@ for (const [name, options] of [['MOVE (네이버)', {move: true}], ['COPY + 지�
 
     // 같은 차례, 뒤에서 도는 일, 다른 대화, 다른 계정에서는 실행되지 않음
     const run = talk => t.tool('mail_trash_run').run({args: {plan: planned.plan}, account: t.owner, talk});
-    await assert.rejects(run(turn1), {status: 409, message: /사용자가 직접 좋다고 답한 다음 차례/});
+    await assert.rejects(run(turn1), {status: 409, message: /승인 단추를 누른 다음 차례/});
     t.clock.now += 60_000;
+    const pressed = at => () => at; // 승인 단추를 누른 시각 (server.mjs talk의 pressedAt)
+    await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /말이나 글로 한 승인은 통하지 않아요/}, '말로만 한 승인');
+    await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: () => 0}), {status: 409}, '단추를 안 누름');
+    await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: pressed(t.clock.now - 120_000)}), {status: 409}, '계획보다 먼저 누른 단추');
     await assert.rejects(run({conversationId: 'c1', askedAt: null}), {status: 409}, '사용자 말 없이 도는 일(브리핑·작업 결과)');
-    await assert.rejects(run({conversationId: 'c2', askedAt: t.clock.now - 5}), {status: 409}, '다른 대화');
+    await assert.rejects(run({conversationId: 'c2', askedAt: t.clock.now - 5, pressedAt: pressed(t.clock.now - 6)}), {status: 409}, '다른 대화');
     await assert.rejects(run(null), {status: 409});
-    await assert.rejects(t.tool('mail_trash_run').run({args: {plan: planned.plan}, account: t.other, talk: {conversationId: 'c1', askedAt: t.clock.now - 5}}), {status: 400}, '다른 계정');
+    await assert.rejects(t.tool('mail_trash_run').run({args: {plan: planned.plan}, account: t.other, talk: {conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: pressed(t.clock.now - 6)}}), {status: 400}, '다른 계정');
     assert.equal(server.trash.length, 0);
 
-    const done = await run({conversationId: 'c1', askedAt: t.clock.now - 5});
+    assert.match(planned.note, /\[승인 요청\]/, '하루에게 승인 단추를 띄우게 알림');
+    const done = await run({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: pressed(t.clock.now - 6)});
     assert.deepEqual(done.done.map(item => item.moved), [3]);
     assert.deepEqual(server.trash.map(m => m.uid), [1, 2, 3]);
     assert.deepEqual(server.inbox.map(m => m.uid), [4, 5], '고른 묶음만 옮김');
@@ -294,9 +299,11 @@ test('mail is sent only from a draft the user answered', async () => {
   const send = talk => t.tool('mail_send').run({args: {draft: made.draft}, account: t.owner, talk});
   await assert.rejects(send(turn1), {status: 409});
   await assert.rejects(send({conversationId: 'c1', askedAt: null}), {status: 409});
-  assert.equal(t.sent.length, 0);
   t.clock.now += 30_000;
-  const result = await send({conversationId: 'c1', askedAt: t.clock.now - 5});
+  await assert.rejects(send({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /승인 단추를 누르지 않았어요/}, '말로만 한 승인으로는 안 보냄');
+  assert.equal(t.sent.length, 0);
+  assert.match(made.note, /\[승인 요청\]/);
+  const result = await send({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: () => t.clock.now - 6});
   assert.equal(result.sent, true);
   assert.equal(t.sent.length, 1);
   const [message] = t.sent;
@@ -336,4 +343,10 @@ test('SMTP sending talks the protocol and reports a refused login without the pa
   const bad = script(535);
   await assert.rejects(sendMail({host: 'smtp.naver.com', user: 'me', pass: 'secret-pass', from: 'me@naver.com', to: ['a@example.com'], message: 'x', connect: bad.connect}),
     error => error.kind === 'auth' && !/secret-pass/.test(error.message));
+});
+
+test('mail and work ask for approval with the same mark (one button on screen)', async () => {
+  const mail = await import('../core/mail/service.mjs');
+  const work = await import('../core/hunbis/work.mjs');
+  assert.equal(mail.APPROVE_MARK, work.APPROVE_MARK);
 });

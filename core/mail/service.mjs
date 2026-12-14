@@ -7,12 +7,14 @@ import {buildMessage, decodeWords, parseAddress, parseHeaders, parseMessage} fro
 import {DEFAULT_KEY_FILE, loadMailKey, seal, unseal} from './secret.mjs';
 import {sendMail} from './smtp.mjs';
 
+export const APPROVE_MARK = '[승인 요청]'; // 하루가 답 끝에 적으면 화면이 승인·거절 단추로 바꿈 (core/hunbis/work.mjs와 같은 표시 — 테스트가 검사)
+
 // 메일(2026-12-14): 계정마다 지메일·네이버 메일을 앱 비밀번호(IMAP)로 연결해 하루가 찾기·읽기·정리·보내기를 합니다. 두 메일에 같은 코드·같은 규칙.
 //   화면: 설정 › 메일 (/api/mail/accounts·connect·disconnect·check) — 앱 비밀번호는 사용자가 직접 입력, 서버는 로그인이 되는지 본 뒤 암호화해 저장
 //   하루 도구(hunbis_mail_*): boxes · search · read · clean_scan · trash_plan · trash_run · draft · send
 // 지키는 것(사용자 결정):
 //   - 정리 = 휴지통으로 옮기기만(완전 삭제 없음). **정리할 때마다 승인**: trash_plan으로 무엇을 옮길지 정해 보여 준 뒤,
-//     사용자가 그 뒤에 직접 한 말(다음 차례)이 있어야 trash_run이 됨 — 같은 차례에 계획하고 바로 옮기는 것, 뒤에서 도는 일(브리핑·작업 결과)이 옮기는 것은 코드가 막음.
+//     사용자가 그 뒤에 승인 단추를 눌러야(다음 차례) trash_run이 됨 — 같은 차례에 계획하고 바로 옮기는 것, 뒤에서 도는 일(브리핑·작업 결과)이 옮기는 것은 코드가 막음.
 //     보내기(draft → send)도 같은 규칙. 하루가 사용자의 말을 잘못 알아듣는 것까지는 못 막지만, 사용자가 계획을 본 뒤 말을 해야만 실행됨.
 //   - 하루(GPT)에게 가는 것: 정리·찾기에는 보낸 사람·제목·날짜만, 본문은 read로 고른 메일 하나만.
 //   - 비밀번호·메일 내용은 로그에 남기지 않음.
@@ -215,15 +217,18 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     return {
       plan: id, count,
       items: [...targets.values()].flatMap(target => target.parts.map(part => ({box: store.get(target.boxId, account.id)?.address, ...part}))),
-      note: '아직 아무것도 옮기지 않았어요. 위 내용을 사용자에게 그대로 보여 주고 휴지통으로 옮겨도 되는지 물으세요. 사용자가 그 뒤에 직접 좋다고 한 다음에만 mail_trash_run을 부를 수 있어요(지금 차례에는 안 됨). 휴지통의 메일은 30일쯤 뒤 메일 서비스가 지워요.',
+      note: `아직 아무것도 옮기지 않았어요. 위 내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누른 다음에만 mail_trash_run을 부를 수 있어요(지금 차례에는 안 됨, 말로 한 승인은 안 통함). 휴지통의 메일은 30일쯤 뒤 메일 서비스가 지워요.`,
     };
   }
 
-  // 승인 규칙: 계획·초안을 만든 뒤에 사용자가 같은 대화에서 직접 한 말이 있어야 함
+  // 승인 규칙: 계획·초안을 만든 뒤에 사용자가 같은 대화에서 승인 단추를 눌러야 함 (말·글로 한 '좋아'는 승인이 아님 — 하루가 잘못 알아듣는 길을 없앰)
   const approved = (item, talk, what) => {
     if (!item) throw new ApiError(400, `${what}을(를) 못 찾았어요(30분이 지났거나 이미 했어요). 다시 만들어 주세요.`);
     if (!talk?.askedAt || talk.conversationId !== item.conversationId || talk.askedAt <= item.at) {
-      throw new ApiError(409, `아직 할 수 없어요. ${what}을(를) 사용자에게 보여 주고, 사용자가 직접 좋다고 답한 다음 차례에 다시 부르세요.`);
+      throw new ApiError(409, `아직 할 수 없어요. ${what}을(를) 사용자에게 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요. 사용자가 승인 단추를 누른 다음 차례에 다시 부르세요.`);
+    }
+    if ((talk.pressedAt?.() || 0) <= item.at) {
+      throw new ApiError(409, `사용자가 승인 단추를 누르지 않았어요. 말이나 글로 한 승인은 통하지 않아요. ${what}을(를) 다시 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적어 단추로 승인받으세요(하루 앱 화면에서만 누를 수 있어요).`);
     }
   };
 
@@ -268,7 +273,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     const id = `d${randomBytes(4).toString('hex')}`;
     state.drafts.set(id, {at: now(), conversationId: talk.conversationId, boxId: from.id, to: list, subject: title, text: body, inReplyTo: reply?.mail.messageId || ''});
     return {draft: id, from: from.address, to: list, subject: title, text: body,
-      note: '아직 보내지 않았어요. 받는 사람·제목·내용을 사용자에게 그대로 보여 주고 보내도 되는지 물으세요. 사용자가 그 뒤에 직접 보내라고 한 다음에만 mail_send를 부를 수 있어요(지금 차례에는 안 됨). 고칠 것이 있으면 초안을 새로 만드세요.'};
+      note: `아직 보내지 않았어요. 받는 사람·제목·내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누른 다음에만 mail_send를 부를 수 있어요(지금 차례에는 안 됨, 말로 한 승인은 안 통함). 고칠 것이 있으면 초안을 새로 만드세요.`};
   }
 
   async function send(account, {draft: id} = {}, talk) {
@@ -371,7 +376,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     },
     {
       name: 'mail_trash_run',
-      description: '사용자가 승인한 정리 계획대로 메일을 휴지통으로 옮깁니다. 계획을 보여 준 뒤 사용자가 직접 좋다고 한 다음 차례에만 됩니다(서버가 확인). 사용자가 일부만 하자고 하면 계획을 새로 만드세요.',
+      description: '사용자가 승인한 정리 계획대로 메일을 휴지통으로 옮깁니다. 계획을 보여 준 뒤 사용자가 화면의 승인 단추를 누른 다음 차례에만 됩니다(서버가 확인, 말로 한 승인은 안 통함). 사용자가 일부만 하자고 하면 계획을 새로 만드세요.',
       input: {type: 'object', properties: {plan: text('mail_trash_plan이 준 plan')}, required: ['plan'], additionalProperties: false},
       run: ({args, account, talk}) => runPlan(account, args, talk),
     },
@@ -384,7 +389,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     },
     {
       name: 'mail_send',
-      description: '사용자가 승인한 초안을 보냅니다. 초안을 보여 준 뒤 사용자가 직접 보내라고 한 다음 차례에만 됩니다(서버가 확인).',
+      description: '사용자가 승인한 초안을 보냅니다. 초안을 보여 준 뒤 사용자가 화면의 승인 단추를 누른 다음 차례에만 됩니다(서버가 확인, 말로 한 승인은 안 통함).',
       input: {type: 'object', properties: {draft: text('mail_draft가 준 draft')}, required: ['draft'], additionalProperties: false},
       run: ({args, account, talk}) => send(account, args, talk),
     },

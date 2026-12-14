@@ -247,6 +247,14 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     return found && now() - found.at <= APPROVE_MS ? found.text : '';
   }
 
+  // 승인 단추를 누른 시각(10분 안, 한 번만 쓰임, 없으면 0) — 메일 정리·보내기처럼 작업이 아닌 일이 승인을 확인할 때 씀 (server.mjs talk의 pressedAt)
+  function pressedAt(userId, conversationId) {
+    const key = approvalKey(userId, conversationId);
+    const found = approvals.get(key);
+    approvals.delete(key);
+    return found && now() - found.at <= APPROVE_MS ? found.at : 0;
+  }
+
   // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
   async function deliver(account, job, outcome) {
     const long = outcome.ok && outcome.text.length > LONG_RESULT;
@@ -389,5 +397,5 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     }},
   ];
 
-  return {start, stop, approve, count, list, routes, toolModule: {id: HUNBIS, tools}, settled: () => Promise.all([...running])};
+  return {start, stop, approve, pressedAt, count, list, routes, toolModule: {id: HUNBIS, tools}, settled: () => Promise.all([...running])};
 }

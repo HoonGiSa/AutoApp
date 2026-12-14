@@ -77,7 +77,9 @@ export function createServerApp(db, env = process.env) {
     // askedAt: 이 답이 사용자가 방금 직접 한 말에 대한 것일 때 그 말의 시각 (뒤에서 도는 일의 결과 글에는 없음) — 승인이 필요한 도구(메일 정리·보내기)가 봄
     const [last, before] = messenger.store.listMessages(account.id, conversation.id, {limit: 2}).messages.slice().reverse();
     const asked = last?.id === pending.id && before?.role === 'user' && pending.createdAt - before.createdAt <= 5 ? before.createdAt : null;
-    return {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked};
+    // pressedAt(): 이 대화에서 승인 단추를 누른 시각(한 번만 쓰임) — 말로 한 승인이 아니라 단추를 눌렀는지 확인
+    return {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked,
+      pressedAt: () => work.pressedAt(account.id, conversation.id)};
   };
   // 메일(지메일·네이버 메일, IMAP): 설정 › 메일에서 연결, 하루 도구로 찾기·읽기·정리·보내기 (core/mail/service.mjs)
   const mail = createMail({db, env});
