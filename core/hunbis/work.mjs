@@ -190,12 +190,13 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       input: {
         type: 'object',
         properties: {
-          task: {type: 'string', description: `할 일 전체. 이 대화를 못 본 사람도 그대로 할 수 있게 목적·조건·분량·말투·꼭 들어갈 내용, 대화에서 나온 필요한 정보(이름·날짜·사용자가 준 글)를 빠짐없이 적습니다. 파일로 받고 싶어 하면 어떤 파일(워드·엑셀·파워포인트·PDF)을 몇 개, 각각 무슨 내용으로 만들지도 적습니다. ${TASK_MAX}자까지.`},
+          task: {type: 'string', description: `할 일. 이 대화를 못 본 사람도 그대로 할 수 있게 목적·조건·분량·말투·꼭 들어갈 내용, 대화에서 나온 필요한 정보(이름·날짜)를 적되 **짧게, 보통 몇 문장으로** 씁니다(길게 쓰는 만큼 사용자가 기다립니다). **사용자가 첨부한 파일의 내용은 옮겨 적거나 요약해 넣지 마세요 — 첨부는 그대로 함께 넘어갑니다.** 파일 이름과 그 파일로 무엇을 할지만 적습니다. 파일로 받고 싶어 하면 어떤 파일(워드·엑셀·파워포인트·PDF)을 몇 개, 각각 무슨 내용으로 만들지도 적습니다. ${TASK_MAX}자까지.`},
         },
         required: ['task'],
       },
       run: ({args, account}) => {
         start(account, args.task);
+        messenger.sayNow?.(account.id, WORK_SAY); // 화면에는 지금 바로 (하루가 같은 말을 쓸 때까지 기다리지 않음)
         return {started: true, say: WORK_SAY};
       },
     },

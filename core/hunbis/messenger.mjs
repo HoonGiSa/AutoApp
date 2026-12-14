@@ -196,6 +196,11 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
   // 글을 저장하고(대화가 없으면 새로) 하루에게 물을 준비 → {conversation, user, reply, run(onDelta)}
   // run은 답을 끝까지 받아 저장하고 {ok, reply, error}를 돌려줍니다 (실패해도 던지지 않음).
+  // 지금 답하는 중인 화면에 서버가 한 줄을 먼저 보내기 (답은 계정에서 한 번에 하나). 하루 도구가 불린 순간 정해진 말을 바로 보여 주려고 씀:
+  // 뒤 작업을 시작하면 하루(모델)가 한 번 더 돌아 같은 말을 쓸 때까지 몇 초를 기다리지 않게(work.mjs). 답하는 중이 아니면 아무 일도 없음
+  const speakers = new Map();
+  const sayNow = (userId, line) => speakers.get(userId)?.(line);
+
   async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
     const content = await buildContent(account.id, text, files, hint);
     // 이어 묻기('오늘이랑 비교해줘', '부산은?')를 알아듣도록 같은 대화의 바로 앞 질문 (미리 챙기기가 씀)
@@ -208,18 +213,24 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     accounts.audit({userId: account.id, via: source === 'siri' ? 'siri' : 'messenger', action: 'chat', detail: {files: files.length}});
     const run = async (onDelta = () => {}) => {
       let partial = '';
+      let said = ''; // 답이 끝나기 전에 서버가 먼저 화면에 보낸 말 (sayNow)
       const agentId = agentIdFor(account.id);
       lastUsed.set(agentId, Infinity);
+      speakers.set(account.id, line => {
+        if (partial || said) return;
+        said = line;
+        onDelta(line);
+      });
       try {
         // 미리 챙기기: 질문과 관련된 하루 기능 자료를 먼저 받아 질문 앞에 붙임 (화면엔 글이 먼저 뜨고 '생각 중'인 동안 진행, 실패해도 그냥 보냄)
         const extra = prefetch && text ? await prefetch.gather(account, text, {previous}).catch(() => '') : '';
         if (extra) content[0] = {...content[0], text: [hint, extra, text].filter(Boolean).join('\n\n')}; // 안내 → 앱 자료 → 질문
         const answer = await askHunbis({
           settings, agentId, session: conversation.session, content, fetchImpl,
-          onDelta: piece => { partial += piece; onDelta(piece); },
+          onDelta: piece => { partial += piece; if (!said) onDelta(piece); }, // 먼저 보낸 말이 있으면 화면엔 겹쳐 보내지 않음(끝날 때 저장한 글로 바뀜)
         });
         // 음성 대화: 하루가 '대화를 마치려는 말'이라고 판단해 [대화 끝]을 붙였으면 떼고 end로 알림
-        const {text: saved, end} = hint ? splitEndMark(answer) : {text: answer, end: false};
+        const {text: saved, end} = hint ? splitEndMark(answer || said) : {text: answer || said, end: false};
         store.finishMessage(reply.id, {text: saved, status: 'done'});
         if (autoTitle && !existing) retitle(account, conversation, text, saved);
         return {ok: true, end, reply: store.getMessage(account.id, reply.id)};
@@ -228,6 +239,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         const message = error instanceof GatewayError ? error.message : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
         return {ok: false, error: message, reply: store.getMessage(account.id, reply.id)};
       } finally {
+        speakers.delete(account.id);
         lastUsed.set(agentId, now());
       }
     };
@@ -414,5 +426,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, attachedContent, attachedDocs, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
 }

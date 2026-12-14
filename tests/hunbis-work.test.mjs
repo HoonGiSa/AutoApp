@@ -212,6 +212,25 @@ test('work tools belong to the hunbis permission and the worker cannot reach Har
   t.done();
 });
 
+test('the start line reaches the screen as soon as the tool is called', async () => {
+  const seen = [];
+  const t = setup(async ({model, text, onDelta}) => {
+    if (model.includes(workerIdFor(t.owner.id))) return '했어요.';
+    if (text.includes('[작업 결과]')) return '끝났어요.';
+    t.work.toolModule.tools[0].run({args: {task: '조사'}, account: t.owner});
+    seen.push('도구 뒤');
+    onDelta?.(WORK_SAY); // 모델이 뒤늦게 같은 말을 씀 → 화면에는 겹쳐 가지 않음
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '조사해 줘', files: [], source: 'app'});
+  const result = await chat.run(piece => seen.push(piece));
+  await t.work.settled();
+  assert.deepEqual(seen, [WORK_SAY, '도구 뒤']);
+  assert.equal(result.reply.text, WORK_SAY);
+  assert.equal(t.messenger.sayNow(t.owner.id, '답하는 중이 아니면 아무 일도 없음'), undefined);
+  t.done();
+});
+
 test('a long result is not rewritten by Haru: a short lead plus the result as it is', async () => {
   const long = `# 정리
 ${'내용이 깁니다. '.repeat(200)}`;
