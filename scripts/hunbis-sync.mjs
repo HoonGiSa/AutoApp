@@ -248,6 +248,16 @@ function applyVoice(report) {
   report.push(`하루 목소리를 ${VOICE.speakerVoice}로`);
 }
 
+// 브라우저에서 임의 스크립트 실행 끄기 (2026-12-15): 오픈클로 브라우저 도구의 act:evaluate·wait --fn은 페이지 안에서 아무 자바스크립트나 돌림(기본값 켜짐).
+// 일꾼 브라우저에는 사용자가 로그인한 사이트가 있어서, 일꾼이 읽은 웹 글에 속아 스크립트로 로그인 정보(스크립트가 읽을 수 있는 쿠키·저장소)를 꺼내거나
+// 화면의 확인 절차 없이 요청을 보내는 길이 됨 → 끔. 보기·누르기·입력·기다리기 같은 보통 동작은 그대로. HARU_BROWSER_EVALUATE=1이면 건드리지 않음.
+export const BROWSER_EVALUATE = false;
+function applyBrowserPolicy(report, env = process.env) {
+  if (env.HARU_BROWSER_EVALUATE === '1' || configGet('browser.evaluateEnabled') === BROWSER_EVALUATE) return;
+  configSet('browser.evaluateEnabled', BROWSER_EVALUATE);
+  report.push('브라우저 임의 스크립트 실행 끔');
+}
+
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -263,6 +273,7 @@ export function main() {
   applySpeedSettings(report);
   applyVoice(report);
   applyRetention(report);
+  applyBrowserPolicy(report);
   const sandboxNow = sandboxState();
   if (sandboxNow === 'unknown') report.push('도커가 꺼져 있어 일꾼의 격리된 방 설정은 그대로 둠');
   const browserNow = browserState();

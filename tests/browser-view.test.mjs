@@ -253,3 +253,8 @@ test('하루 동기화: 오픈클로가 키 순서를 바꿔 저장해도 같은
   assert.equal(sameSetting(undefined, wanted), false);
   assert.equal(sameSetting(['a', 'b'], ['b', 'a']), false);
 });
+
+test('하루 동기화는 브라우저의 임의 스크립트 실행을 끔 (로그인한 사이트의 쿠키·저장소를 스크립트로 못 꺼내게)', async () => {
+  const sync = await import('../scripts/hunbis-sync.mjs');
+  assert.equal(sync.BROWSER_EVALUATE, false);
+});
