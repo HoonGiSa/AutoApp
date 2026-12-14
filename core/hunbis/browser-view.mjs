@@ -41,10 +41,10 @@ export function ownedBy(info, workerId) {
 // 컨테이너 안에서 크로미움에게 직접 물음(일꾼·AI를 안 거침, 1초 안쪽): 열린 탭 주소 목록, 새 탭으로 주소 열기.
 // 크로미움의 조종 포트는 컨테이너 안 127.0.0.1에만 열려 있음(오픈클로 시작 프로그램: 밖에 내는 포트 9222 + 1).
 const TAB_SCRIPT = [
-  'import sys, json, urllib.request',
+  'import sys, json, urllib.request, urllib.parse',
   "base = 'http://127.0.0.1:9223/json'",
   "if sys.argv[1] == 'open':",
-  "    urllib.request.urlopen(urllib.request.Request(base + '/new?' + sys.argv[2], method='PUT'), timeout=5).read()",
+  "    urllib.request.urlopen(urllib.request.Request(base + '/new?' + urllib.parse.quote(sys.argv[2], safe=''), method='PUT'), timeout=5).read()",
   "print(json.dumps([t.get('url', '') for t in json.loads(urllib.request.urlopen(base + '/list', timeout=5).read()) if t.get('type') == 'page']))",
 ].join(String.fromCharCode(10));
 export async function browserTabs(name, docker = runDocker, openUrl = '') {
@@ -84,7 +84,7 @@ export async function findBrowser(workerId, docker = runDocker) {
 }
 
 export function createBrowserView({env = process.env, docker = runDocker, fetchImpl = fetch, forgetSession = () => {}, available = () => env.HARU_WORKER_BROWSER !== '0' && existsSync(DOCKER),
-  connect = net.connect, request = http.request, log = console.log}) {
+  connect = net.connect, request = http.request, log = console.log, pause = ms => new Promise(resolve => { setTimeout(resolve, ms); })}) {
   const settings = gatewaySettings(env);
   const opening = new Set(); // 여는 중인 계정 (같은 계정이 두 번 누르지 않게)
   const allowed = account => Boolean(account && canUse(account, HUNBIS));
@@ -113,7 +113,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
         const tabs = await browserTabs(running.name, docker);
         const real = (tabs || []).filter(url => /^https?:/.test(url));
         if (wall ? real.some(url => sameSite(url, wall)) : real.length) return {site: '', name: '', view, password: running.password};
-        if (wall && await browserTabs(running.name, docker, wall)) return {site: '', name: '', view, password: running.password};
+        if (wall && (await browserTabs(running.name, docker, wall))?.some(url => sameSite(url, wall))) return {site: '', name: '', view, password: running.password};
         if (!wall && tabs) throw new ApiError(409, NOTHING);
       } else if (!wall) throw new ApiError(409, NOTHING);
     }
@@ -132,6 +132,17 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     }
     const found = await findBrowser(workerId, docker);
     if (!found) throw new ApiError(502, '브라우저를 켜지 못했어요. 잠시 뒤에 다시 해 주세요. 계속 안 되면 미니서버의 도커가 켜져 있는지 확인이 필요해요.');
+    // 일꾼이 브라우저만 켜고 주소를 안 여는 일이 있어(2026-12-14 실제 시험) 서버가 직접 확인하고 엶. 막 켜진 브라우저는 잠깐 답이 없을 수 있어 몇 번 다시 봄
+    const want = target?.url || wall;
+    if (want) {
+      let shown = false;
+      for (let attempt = 0; attempt < 5 && !shown; attempt++) {
+        const tabs = await browserTabs(found.name, docker);
+        shown = Boolean(tabs?.some(url => sameSite(url, want))) || Boolean(tabs && (await browserTabs(found.name, docker, want))?.some(url => sameSite(url, want)));
+        if (!shown) await pause(1000);
+      }
+      if (!shown) throw new ApiError(502, '로그인 화면을 열지 못했어요. 잠시 뒤에 다시 눌러 주세요.');
+    }
     log('사이트 로그인 화면: 열림'); // 누구인지·어느 사이트인지는 안 남김
     // path는 화면 창이 지금 폴더(/browser-view/) 기준으로 붙임 → 'websockify'만 (앞 폴더까지 적으면 주소가 겹침, 2026-12-14 확인)
     return {site: site || '', name: target?.name || '', view, password: found.password};

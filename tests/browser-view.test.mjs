@@ -43,6 +43,7 @@ async function upstream() {
 
 async function setup({account = owner, docker, tabs} = {}) {
   const up = await upstream();
+  tabs ||= ['https://nid.example.com/login'];
   const view = createBrowserView({env: {OPENCLAW_GATEWAY_TOKEN: 'gw'}, docker: docker || fakeDocker(up.port, {tabs}), available: () => true, log: () => {},
     fetchImpl: async () => new Response('data: {"type":"response.output_text.delta","delta":"열었어요"}\n\ndata: {"type":"response.completed"}\n\n', {headers: {'content-type': 'text/event-stream'}})});
   const env = {};
@@ -51,7 +52,7 @@ async function setup({account = owner, docker, tabs} = {}) {
   await once(server, 'listening');
   const port = server.address().port;
   env.ALLOWED_HOSTS = `127.0.0.1:${port}`;
-  return {up, view, port, close: () => { server.close(); up.server.close(); server.closeAllConnections?.(); up.server.closeAllConnections?.(); }};
+  return {up, view, port, tabs, close: () => { server.close(); up.server.close(); server.closeAllConnections?.(); up.server.closeAllConnections?.(); }};
 }
 
 const wsRequest = (port, {origin, path = `${VIEW_PREFIX}websockify`} = {}) => new Promise(resolve => {
@@ -104,6 +105,7 @@ test('the view files and the screen connection reach only the signed-in account\
 
     const opened = await t.view.open(owner, {site: 'naver'});
     assert.equal(opened.password, 'view=pass');
+    assert.ok(t.tabs.includes('https://nid.naver.com/nidlogin.login'), '일꾼이 주소를 안 열었어도 서버가 직접 엶');
     assert.match(opened.view, /^\/browser-view\/vnc\.html\?autoconnect=1.*path=websockify$/);
     await assert.rejects(t.view.open(owner, {site: 'bank'}), {status: 400});
     const now = await t.view.open(owner, {});
