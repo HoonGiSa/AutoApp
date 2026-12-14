@@ -7,7 +7,7 @@ import test from 'node:test';
 import {createApp} from '../core/app.mjs';
 import {browserTabs, createBrowserView, findBrowser, loginUrl, ownedBy, VIEW_PREFIX} from '../core/hunbis/browser-view.mjs';
 import {workerIdFor} from '../core/hunbis/names.mjs';
-import {BROWSER_IMAGE, browserState, browserWanted, removeBrowserContainers, workerSandbox, WORKER_SANDBOX} from '../scripts/hunbis-sync.mjs';
+import {BROWSER_IMAGE, browserState, browserWanted, removeBrowserContainers, sameSetting, workerSandbox, WORKER_SANDBOX} from '../scripts/hunbis-sync.mjs';
 import {mentionsNaver, naverHint, OWN_BROWSER, reportPrompt, siteHint, takeLoginUrl} from '../core/hunbis/work.mjs';
 
 const owner = {id: 'user-aaaa1111', role: 'member', features: ['hunbis'], status: 'active'};
@@ -239,4 +239,14 @@ test('the worker gets the own-browser Naver rules only when Naver comes up', () 
   assert.match(naverHint('haru-shop'), /마지막 단추 바로 앞에서 멈추고/, '옛 프로필 방식은 규칙을 함께');
   assert.match(reportPrompt({task: 't', ok: true, text: '쿠팡 로그인이 필요해요.'}), /\[로그인 화면 열기\]/);
   assert.doesNotMatch(reportPrompt({task: 't', ok: true, text: '다 했어요.'}), /로그인 화면 열기/);
+});
+
+test('하루 동기화: 오픈클로가 키 순서를 바꿔 저장해도 같은 설정으로 봄 (아니면 서버를 켤 때마다 브라우저를 지움)', () => {
+  const wanted = workerSandbox('C:/state/workspace-w1', {browser: true});
+  const stored = {...wanted, browser: {allowHostControl: wanted.browser.allowHostControl, enabled: true, image: wanted.browser.image, binds: wanted.browser.binds}};
+  assert.notEqual(JSON.stringify(stored), JSON.stringify(wanted));
+  assert.equal(sameSetting(stored, wanted), true);
+  assert.equal(sameSetting({...stored, browser: {...stored.browser, image: 'other:1'}}, wanted), false);
+  assert.equal(sameSetting(undefined, wanted), false);
+  assert.equal(sameSetting(['a', 'b'], ['b', 'a']), false);
 });

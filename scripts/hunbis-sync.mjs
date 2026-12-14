@@ -89,6 +89,10 @@ export const browserState = ({env = process.env, ...rest} = {}) => (env.HARU_WOR
 export const browserWanted = (state, entry) => state === 'ready' || (state === 'unknown' && entry?.sandbox?.browser?.enabled === true);
 // 그 일꾼의 브라우저 컨테이너 지우기: 연결 폴더 같은 설정이 바뀌었는데 옛 컨테이너가 남아 있으면 그 일꾼의 요청이 모두 실패함('Sandbox mounts changed').
 // 오픈클로의 다시 만들기 명령은 게이트웨이를 멈춰야 해서 컨테이너만 지움 → 다음에 브라우저를 쓸 때 게이트웨이가 새로 만듦. 프로필 폴더(로그인)는 그대로.
+// 설정 값이 같은지: 오픈클로가 저장하면서 키 순서를 바꾸므로 순서와 상관없이 비교 (순서만 달라도 바뀐 것으로 보면 서버를 켤 때마다 일꾼 컨테이너를 지움)
+const sorted = value => Array.isArray(value) ? value.map(sorted)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : value;
+export const sameSetting = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 export const SANDBOX_PREFIX = 'openclaw-sbx-';
 export function removeBrowserContainers(workerId, {run = execFileSync, prefix = BROWSER_PREFIX} = {}) {
   const options = {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30000};
@@ -302,7 +306,7 @@ export function main() {
     const wanted = sandbox ? {identity: {name: '하루 일꾼'}, sandbox: workerSandbox(workerSpace, {browser}), tools} : {identity: {name: '하루 일꾼'}, tools, sandbox: SANDBOX_OFF};
     for (const [key, value] of Object.entries(wanted)) {
       if (key === 'sandbox' && !sandbox && !entries[workerId]?.sandbox) continue;
-      if (JSON.stringify(entries[workerId]?.[key]) !== JSON.stringify(value)) {
+      if (!sameSetting(entries[workerId]?.[key], value)) {
         configSet(`agents.entries.${workerId}.${key}`, value);
         if (key === 'sandbox') {
           report.push(`${account.name}: 일꾼의 격리된 방 ${sandbox ? `켬 (명령 실행은 방 안에서만${browser ? ', 브라우저도 일꾼 전용' : ''})` : '끔 (명령 실행 막음)'}`);
