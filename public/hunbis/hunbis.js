@@ -588,6 +588,11 @@ async function readReply(response, mine, {quiet = false} = {}) {
           const bubble = bubbles.get(reply.id);
           if (bubble) fillBubble(bubble, reply);
           keepBottomIfNear();
+        } else if (event.type === 'working' && mine === view) {
+          // 하루가 뒤 작업을 시작한 순간: 답이 끝나기를 기다리지 않고 작업하는 중 표시를 바로 띄움
+          state.working = event.working || 0;
+          render();
+          keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
           outcome = event.type === 'done' ? {ok: true, text: event.reply.text, end: event.end === true} : {ok: false, text: '', error: event.error};
           if (event.type === 'error' && !quiet) toast(event.error);

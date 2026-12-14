@@ -250,9 +250,9 @@ test('the start line reaches the screen as soon as the tool is called', async ()
     return WORK_SAY;
   });
   const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '조사해 줘', files: [], source: 'app'});
-  const result = await chat.run(piece => seen.push(piece));
+  const result = await chat.run(piece => seen.push(piece), event => seen.push(event));
   await t.work.settled();
-  assert.deepEqual(seen, [WORK_SAY, '도구 뒤']);
+  assert.deepEqual(seen, [{type: 'working', working: 1}, WORK_SAY, '도구 뒤']); // 작업하는 중 표시도 같은 순간에
   assert.equal(result.reply.text, WORK_SAY);
   assert.equal(t.messenger.sayNow(t.owner.id, '답하는 중이 아니면 아무 일도 없음'), undefined);
   t.done();

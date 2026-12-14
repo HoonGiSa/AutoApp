@@ -211,12 +211,13 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     store.attachFiles(userMessage.id, files.map(f => f.id));
     const reply = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', status: 'pending', now: now() + 1});
     accounts.audit({userId: account.id, via: source === 'siri' ? 'siri' : 'messenger', action: 'chat', detail: {files: files.length}});
-    const run = async (onDelta = () => {}) => {
+    const run = async (onDelta = () => {}, onEvent = () => {}) => {
       let partial = '';
       let said = ''; // 답이 끝나기 전에 서버가 먼저 화면에 보낸 말 (sayNow)
       const agentId = agentIdFor(account.id);
       lastUsed.set(agentId, Infinity);
       speakers.set(account.id, line => {
+        onEvent({type: 'working', working: workCount(account.id, conversation.id)}); // 작업하는 중 표시도 지금 바로 (답이 끝나기를 기다리지 않음)
         if (partial || said) return;
         said = line;
         onDelta(line);
@@ -405,7 +406,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       // 화면이 닫혀도 답은 끝까지 받아 저장합니다 (끊긴 연결에는 쓰지 않음).
       const send = line => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
       send({type: 'start', conversation: publicConversation(chat.conversation), user: withUrls(chat.user), reply: withUrls(chat.reply)});
-      const result = await chat.run(piece => send({type: 'delta', text: piece}));
+      const result = await chat.run(piece => send({type: 'delta', text: piece}), send);
       if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined, working: workCount(account.id, chat.conversation.id) || undefined});
       else send({type: 'error', error: result.error, reply: withUrls(result.reply)});
       // 앱을 닫았거나(연결 끊김) 다른 화면·다른 앱을 보는 중이면 휴대폰 알림
