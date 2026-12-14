@@ -280,6 +280,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
   // 하는 중인 뒤 작업 수 (core/hunbis/work.mjs가 넣어 줌)
   let turnNote = () => '';
+  const quietTalks = new Set();
   let workCount = () => 0;
   let workList = () => []; // 그 대화에서 하는 중인 작업들 [{id, task, startedAt}] (화면의 작업 카드)
 
@@ -325,8 +326,9 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   }
 
   // 답이 끝났다는 휴대폰 알림 (알림을 켠 기기가 없으면 아무것도 안 함)
+  // quietTalks: 개발 시험으로 보낸 대화(보낼 때 quiet: true) — 그 대화의 답·작업 결과는 휴대폰 알림을 안 보냄 (서버 메모리, 다시 켜면 잊음)
   function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`) {
-    if (!notify) return;
+    if (!notify || quietTalks.has(conversation.id)) return;
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
       title: `하루 · ${conversation.title}`.slice(0, 60),
@@ -440,6 +442,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const existing = body?.conversation ? conversationOf(account, body.conversation) : null;
       // voice: 하루 탭 음성 대화에서 보낸 말 → 소리로 읽을 짧은 답을 부탁 (기록엔 사용자 말만)
       const chat = await startChat({account, conversation: existing, text, files, source: 'app', hint: body?.voice === true ? VOICE_HINT : ''});
+      if (body?.quiet === true) quietTalks.add(chat.conversation.id); // 개발 시험: 이 대화는 알림 없이
 
       res.writeHead(200, {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       // 화면이 닫혀도 답은 끝까지 받아 저장합니다 (끊긴 연결에는 쓰지 않음).

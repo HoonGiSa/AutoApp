@@ -319,6 +319,11 @@ test('a finished reply notifies the phone only when the hunbis screen is not in 
   assert.equal(notice.body, '내일은 맑아요.', '마크다운 기호는 걷어 냄');
   assert.equal(notice.url, '/hunbis/?c=' + first.lines[0].conversation.id);
   assert.equal(notice.tag, 'hunbis-' + first.lines[0].conversation.id);
+
+  // 개발 시험으로 보낸 대화(quiet: true)는 알림 없음 — 그 대화에 이어 보내도 같음
+  const quiet = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '[시험] 알림 없이', quiet: true}});
+  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '이어서', conversation: quiet.lines[0].conversation.id}});
+  assert.equal(t.notices.length, 1, '조용한 대화는 알림을 안 보냄');
   t.done();
 });
 
