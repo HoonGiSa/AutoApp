@@ -105,7 +105,8 @@ export function plan(input, t) {
   return {nextAt, repeat};
 }
 
-export function createScheduleService({store, accounts, notify, now = () => Date.now(), log = console}) {
+// paused(userId): 그 계정이 예약을 전부 멈춰 두었는지 (pause.mjs)
+export function createScheduleService({store, accounts, notify, now = () => Date.now(), log = console, paused = () => false}) {
   const view = (item, t) => ({
     id: item.id, text: item.text, at: item.nextAt, enabled: item.enabled, done: item.nextAt === null,
     when: item.nextAt === null ? '끝남' : whenText(item.nextAt, t),
@@ -121,7 +122,7 @@ export function createScheduleService({store, accounts, notify, now = () => Date
   return {
     list(account) {
       const t = now();
-      return {items: store.listOf(account.id).map(item => view(item, t)), limit: LIMIT};
+      return {items: store.listOf(account.id).map(item => view(item, t)), limit: LIMIT, ...(paused(account.id) ? {paused: true} : {})};
     },
 
     // {text, inMinutes?} 또는 {text, time: 'HH:MM', date?: 'YYYY-MM-DD', repeat?, days?}
@@ -174,7 +175,7 @@ export function createScheduleService({store, accounts, notify, now = () => Date
       for (const item of store.due(t)) {
         const late = t - item.nextAt > CATCH_UP_MS;
         const allowed = canUse(accounts.get(item.userId), FEATURE);
-        const send = !late && allowed;
+        const send = !late && allowed && !paused(item.userId); // 전부 멈춤이면 울리지 않고 다음 때로
         // 먼저 넘겨 두어, 알림이 실패해도 같은 예약이 되풀이해 울리지 않게
         store.advance(item.id, {nextAt: item.repeat ? nextTime(item.repeat, t) : null, sentAt: send ? t : null});
         if (!send) continue;

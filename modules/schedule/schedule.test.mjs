@@ -166,7 +166,7 @@ test('changing a schedule: text only, or the whole time', async () => {
 
 test('haru tools: add, list, delete and prefetch', async () => {
   const {module, people, tool} = setup();
-  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'update', 'delete', 'briefing_add', 'briefing_list', 'briefing_update', 'briefing_delete']);
+  assert.deepEqual(module.tools.map(t => t.name), ['add', 'list', 'update', 'delete', 'pause', 'briefing_add', 'briefing_list', 'briefing_update', 'briefing_delete']);
   const added = await tool('add', people.me, {text: '빨래 꺼내기', inMinutes: 20});
   assert.deepEqual([added.ok, added.text, added.when], [true, '빨래 꺼내기', '오늘 10:20']);
   const repeat = await tool('add', people.me, {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월']});
@@ -198,4 +198,31 @@ test('routes and account removal', async () => {
   module.removeUser(people.me.id);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schedules').get().n, 0);
   assert.equal(module.routes.every(r => !r.access), true, '모든 경로가 기본 권한(feature:schedule)');
+});
+
+test('전부 멈춤: 멈춘 동안에는 울리지 않고 다음 때로 넘기고, 다시 켜면 그 뒤부터 울림 (계정마다 따로)', async () => {
+  const {module, service, people, sent, tool, setNow} = setup();
+  service.create(people.me, {text: '빨래 꺼내기', inMinutes: 20});
+  const weekly = service.create(people.me, {text: '분리수거', time: '08:00', repeat: 'weekly', days: ['월']});
+  service.create(people.mom, {text: '엄마 약', inMinutes: 20});
+  const route = (method, path) => module.routes.find(r => r.method === method && r.path === path).handle;
+
+  assert.deepEqual(route('GET', 'pause')({account: people.me}), {paused: false});
+  assert.deepEqual(route('POST', 'pause')({account: people.me, body: {paused: true}}), {paused: true});
+  assert.equal(service.list(people.me).paused, true);
+  assert.equal(service.list(people.mom).paused, undefined);
+  assert.equal(module.briefings.list(people.me).paused, true);
+
+  setNow(at('2026-12-11T10:20') + 5000);
+  assert.equal(await service.tick(), 1, '엄마 것만');
+  assert.deepEqual(sent.map(s => s.userId), [people.mom.id]);
+  setNow(at('2026-12-14T08:00') + 1000);
+  assert.equal(await service.tick(), 0);
+  assert.equal(service.list(people.me).items.find(i => i.id === weekly.id).when, '12/21(월) 08:00', '걸어 둔 예약은 그대로, 다음 때로만');
+
+  assert.deepEqual(await tool('pause', people.me, {paused: false}), {paused: false});
+  assert.equal(service.list(people.me).paused, undefined);
+  setNow(at('2026-12-21T08:00') + 1000);
+  assert.equal(await service.tick(), 1);
+  assert.equal(sent.at(-1).title, '분리수거');
 });

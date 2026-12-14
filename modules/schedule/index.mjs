@@ -2,6 +2,7 @@ import {createBriefingService} from './briefing-service.mjs';
 import {createBriefingStore} from './briefing-store.mjs';
 import {briefingTools} from './briefing-tools.mjs';
 import {CHECK_MS, createScheduleService} from './service.mjs';
+import {createPause} from './pause.mjs';
 import {createScheduleStore} from './store.mjs';
 import {scheduleTools} from './tools.mjs';
 
@@ -13,9 +14,10 @@ import {scheduleTools} from './tools.mjs';
 
 export function createScheduleModule({db, accounts, notify, now = () => Date.now(), log = console, wait}) {
   const store = createScheduleStore(db);
-  const service = createScheduleService({store, accounts, notify, now, log});
+  const pause = createPause({db, now});
+  const service = createScheduleService({store, accounts, notify, now, log, paused: pause.paused});
   const briefingStore = createBriefingStore(db);
-  const briefings = createBriefingService({store: briefingStore, accounts, notify, now, log, ...(wait ? {wait} : {})});
+  const briefings = createBriefingService({store: briefingStore, accounts, notify, now, log, paused: pause.paused, ...(wait ? {wait} : {})});
   let timer = null;
 
   return {
@@ -25,7 +27,7 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
     page: '/schedule/',
     hue: 'mint',
     icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2"/><path d="M5 4 2.5 6.5M19 4l2.5 2.5"/>',
-    tools: [...scheduleTools({service, now}), ...briefingTools({service: briefings})],
+    tools: [...scheduleTools({service, now, pause}), ...briefingTools({service: briefings})],
     // 계정을 완전히 지울 때 (core/account-store.mjs deleteAccount의 같은 트랜잭션 안)
     removeUser: userId => { store.removeUser(userId); briefingStore.removeUser(userId); },
     // 서버가 켜질 때 (테스트는 service.tick을 직접 부름)
@@ -39,6 +41,7 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
     },
     service,
     briefings,
+    pause,
     setBriefer: fn => briefings.setBriefer(fn),
     routes: [
       {method: 'GET', path: 'list', handle: ({account}) => service.list(account)},
@@ -47,6 +50,9 @@ export function createScheduleModule({db, accounts, notify, now = () => Date.now
       {method: 'POST', path: 'update', handle: ({body, account}) => service.update(account, body || {})},
       {method: 'POST', path: 'toggle', handle: ({body, account}) => service.setEnabled(account, body || {})},
       {method: 'POST', path: 'delete', handle: ({body, account}) => service.remove(account, body || {})},
+      // 전부 멈춤: 알림·브리핑을 한 번에 멈추고 다시 켬 (계정별)
+      {method: 'GET', path: 'pause', handle: ({account}) => ({paused: pause.paused(account.id)})},
+      {method: 'POST', path: 'pause', handle: ({body, account}) => pause.set(account.id, body?.paused === true)},
       // 브리핑 (하루 권한이 없으면 list는 allowed: false, 나머지는 403)
       {method: 'GET', path: 'briefing/list', handle: ({account}) => briefings.list(account)},
       {method: 'POST', path: 'briefing/create', handle: ({body, account}) => briefings.create(account, body || {})},

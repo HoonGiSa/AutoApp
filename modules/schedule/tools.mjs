@@ -12,7 +12,7 @@ export function schedulePrefetch({text}) {
   return {};
 }
 
-export function scheduleTools({service, now = () => Date.now()}) {
+export function scheduleTools({service, now = () => Date.now(), pause = null}) {
   return [
     {
       name: 'add',
@@ -84,5 +84,11 @@ export function scheduleTools({service, now = () => Date.now()}) {
       input: {type: 'object', properties: {id: {type: 'string'}}, required: ['id'], additionalProperties: false},
       run: async ({args, account}) => service.remove(account, args),
     },
+    ...(pause ? [{
+      name: 'pause',
+      description: '예약(알림과 브리핑)을 전부 멈추거나 다시 켭니다. paused: true면 멈춤, false면 다시 켬. 멈춘 동안에는 때가 와도 아무것도 울리지 않고, 그동안 지난 한 번짜리 예약은 울리지 않고 지나갑니다(걸어 둔 예약은 지워지지 않음). 지금 멈춰 있는지는 schedule_list의 paused로 알 수 있습니다.',
+      input: {type: 'object', properties: {paused: {type: 'boolean'}}, required: ['paused'], additionalProperties: false},
+      run: async ({args, account}) => pause.set(account.id, args.paused === true),
+    }] : []),
   ];
 }

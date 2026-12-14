@@ -1,5 +1,5 @@
 // 예약 메인 화면: 알림과 브리핑으로 들어가는 두 줄(걸어 둔 수/최대 수) + 다가올 예약 몇 개(가까운 순). 만들고 고치는 일은 각 화면(/schedule/notice/, /schedule/briefing/)에서.
-import {getJson} from '/api.js';
+import {getJson, postJson} from '/api.js';
 import {toast} from '/shell.js';
 
 const $ = id => document.getElementById(id);
@@ -24,6 +24,7 @@ async function load() {
   try {
     const [notices, briefings] = await Promise.all([getJson('/api/schedule/list'), getJson('/api/schedule/briefing/list')]);
     const open = notices.items.filter(item => !item.done);
+    showPause(notices.paused === true);
     $('notice-count').textContent = `${open.length}/${notices.limit}`;
     $('briefing-count').textContent = briefings.allowed ? `시간대 ${briefings.slots.length}/${briefings.limits.slots} · 한 번 ${briefings.once.length}/${briefings.limits.once}` : '';
     $('briefing-note').textContent = briefings.allowed ? '정한 때에 하루가 알려줘요' : '하루를 쓰는 계정만 쓸 수 있어요';
@@ -37,6 +38,23 @@ async function load() {
     toast(error.message);
   }
 }
+
+// 전부 멈춤: 알림·브리핑을 한 번에 멈춤 (계정에 저장 — 모든 기기 같음). 멈춘 동안 지난 한 번짜리는 울리지 않고 지나감
+function showPause(paused) {
+  $('pause').checked = paused;
+  $('pause-note').textContent = paused ? '멈춰 있어요. 지금은 아무것도 울리지 않아요 (그동안 지난 한 번짜리는 지나가요)' : '켜 두면 알림과 브리핑이 울리지 않아요';
+  $('next-label').textContent = paused ? '다가올 예약 (멈춤)' : '다가올 예약';
+}
+$('pause').addEventListener('change', async event => {
+  const want = event.target.checked;
+  try {
+    showPause((await postJson('/api/schedule/pause', {paused: want})).paused);
+    toast(want ? '예약을 전부 멈췄어요.' : '예약을 다시 켰어요.');
+  } catch (error) {
+    showPause(!want);
+    toast(error.message);
+  }
+});
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 load();

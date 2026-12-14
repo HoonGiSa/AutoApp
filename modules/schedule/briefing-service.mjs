@@ -39,7 +39,7 @@ const ruleKey = repeat => JSON.stringify([repeat.freq, repeat.clock, [...(repeat
 // 하루에게 물을 글: 부탁이 여러 개면 번호를 붙여 한 번에
 export const questionOf = items => (items.length === 1 ? items[0] : `다음 ${items.length}가지를 알려 주세요.\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n')}`);
 
-export function createBriefingService({store, accounts, notify, now = () => Date.now(), log = console, wait = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
+export function createBriefingService({store, accounts, notify, now = () => Date.now(), log = console, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), paused = () => false}) {
   let briefer = null; // 하루에게 대신 묻는 함수
   const working = new Set(); // 만드는 중인 브리핑
 
@@ -100,7 +100,7 @@ export function createBriefingService({store, accounts, notify, now = () => Date
       const items = allowed(account) ? store.listOf(account.id).map(item => view(item, t)) : [];
       return {
         allowed: allowed(account), slots: items.filter(item => !item.once), once: items.filter(item => item.once),
-        limits: {slots: SLOTS_MAX, once: ONCE_MAX, items: ITEMS_MAX},
+        limits: {slots: SLOTS_MAX, once: ONCE_MAX, items: ITEMS_MAX}, ...(paused(account.id) ? {paused: true} : {}),
       };
     },
 
@@ -171,7 +171,7 @@ export function createBriefingService({store, accounts, notify, now = () => Date
       let started = 0;
       for (const item of store.due(t)) {
         const late = t - item.nextAt > CATCH_UP_MS; // 서버가 꺼져 있던 동안 지난 것은 10분 안의 것만
-        const send = !late && allowed(accounts.get(item.userId));
+        const send = !late && allowed(accounts.get(item.userId)) && !paused(item.userId); // 전부 멈춤이면 하루에게 묻지 않고 다음 때로
         // 먼저 넘겨 두어 같은 브리핑이 되풀이해 울리지 않게
         if (item.repeat) store.advance(item.id, {nextAt: nextTime(item.repeat, t), sentAt: send ? t : null});
         else store.remove(item.id);
