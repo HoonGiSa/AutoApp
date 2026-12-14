@@ -4,7 +4,7 @@ import {arrivalMessage} from '/transit/arrival-display.js';
 import {searchRoutes} from '/transit/route-search.js';
 import {routeKey, orderRoutes, pinsOf} from '/transit/route-pins.js';
 import {lineColor, shortLine} from '/transit/line-colors.js';
-import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, WALK, SUBWAY} from '/transit/route-view.js';
+import {el, colored, clock, minutesText, durationLine, metaLine, segmentBar, lineChips, isSoon, quickLabel, WALK, SUBWAY} from '/transit/route-view.js';
 import {ICONS, hueAt, toast} from '/shell.js';
 import {TRANSIT_ICONS} from '/transit/icons.js';
 
@@ -468,6 +468,8 @@ function renderDetail(detail, route, {origin, destination}) {
       el('div', 'step-sub', `${s.stops ?? '—'}${unit} · ${minutesText(s.minutes)} → ${s.end} 하차`),
       arrivals,
     );
+    // 지하철끼리 갈아탈 때: 탈 때 알아야 하므로 승차 구간에 내릴 칸을 같이 보여 줌
+    if (s.quick) arrivals.before(el('div', 'step-quick', `빠른 환승 ${quickLabel(s.quick)}`));
     step.append(colored(icon(s.type === SUBWAY ? 'transit' : 'bus'), color), body);
     list.append(step);
   });

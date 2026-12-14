@@ -16,6 +16,9 @@ export function colored(element, color) {
   return element;
 }
 
+// 빠른 환승 위치: "4-3" (4번째 칸 3번째 문), 문을 모르면 "4번째 칸" (서버 modules/transit/fast-transfer.mjs와 같은 표기)
+export const quickLabel = quick => (quick.door ? `${quick.car}-${quick.door}` : `${quick.car}번째 칸`);
+
 export const minutesText = value => (typeof value === 'number' && value >= 0 ? `${value}분` : '시간 정보 없음');
 export const clock = date => date.toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'});
 

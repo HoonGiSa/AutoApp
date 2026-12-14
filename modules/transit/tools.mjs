@@ -1,4 +1,5 @@
 import {ApiError} from '../../core/errors.mjs';
+import {quickLabel} from './fast-transfer.mjs';
 import {orderRoutes, pinsOf} from '../../public/transit/route-pins.js'; // 화면과 같은 경로 즐겨찾기 규칙
 
 // 하루(AI 비서)가 쓰는 대중교통 도구. 하루의 MCP 서버(core/hunbis/mcp.mjs)가 모아서 하루에게 보여줍니다.
@@ -22,7 +23,7 @@ function routeText(route) {
     ...(route.isPinned ? {favorite: true} : {}),
     steps: route.segments.map(s => (s.type === 3
       ? `도보 ${s.minutes ?? '?'}분`
-      : `${KIND[s.type] || '이동'} ${s.lines.slice(0, 3).join('/')}: ${s.start} → ${s.end} (${s.stops ?? '?'}정거장, ${s.minutes ?? '?'}분)`)),
+      : `${KIND[s.type] || '이동'} ${s.lines.slice(0, 3).join('/')}: ${s.start} → ${s.end} (${s.stops ?? '?'}정거장, ${s.minutes ?? '?'}분)${s.quick ? `, 빠른 환승 ${quickLabel(s.quick)}(${s.quick.car}번째 칸${s.quick.door ? ` ${s.quick.door}번째 문` : ''}에서 내리면 갈아타는 곳이 가까움)` : ''}`)),
   };
 }
 

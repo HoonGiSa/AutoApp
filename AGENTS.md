@@ -70,6 +70,9 @@ modules/transit/        대중교통 모듈 (서버 로직, 테스트, tools/ �
                         길 안내 알림(commute.mjs, AI 안 거침): 출발지 구역 leave → '첫 승차 지점 도착 정보 + 경로 요약', 환승하려고 내리는 정류장·역 구역 enter(도착, 사용자 결정 2026-12-11 — 처음엔 한두 정거장 전이었음) → 다음에 탈 것 도착 정보.
                         경로는 즐겨찾기 먼저·없으면 가장 좋은 것(화면 맨 위와 같음), 상태 없이 최근 위치 사건만 봄(같은 곳 30분 안 한 번, 환승은 출발 3시간 안, 늦게 온 사건은 버림).
                         알림 받을 때: 길마다 시간대 guideTimes[길 id] {from, to}(없으면 언제나)·평일만 guideWeekdays — 출발한 시각(KST)으로 봄(점심에 나설 때는 안 울림).
+                        빠른 환승(fast-transfer.mjs, 2026-12-14): 지하철끼리 갈아탈 때 내릴 칸-문('4-3')을 경로의 내리는 구간에 붙임(segment.quick) → 경로 상세(승차 구간 아래 알약)·하루 도구 답·길 안내 알림(출발 알림과 환승 알림에 '빠른 환승 7호선 4-3').
+                        자료는 서울교통공사 환승정보 표를 파일로 넣어 둠(fast-transfer-data.mjs, 109개 역·1,024줄, 외부 호출 없음. 새 자료가 나오면 CSV를 받아 scripts/transit-fast-transfer-data.mjs로 다시 만듦).
+                        표의 방면 = 그 열차가 가는 쪽 다음 역 → 경로의 '내리기 바로 앞 역'(반대쪽)과 '갈아탄 뒤 다음 역'·갈아탈 호선으로 맞춤. 하나로 안 정해지면(표에 없는 역·노선, 줄마다 칸이 다름, 어느 칸이든 같음) 표기 안 함 — 틀린 칸을 알려 주지 않기.
                         환승 구역은 설정 › 위치 화면이 만들어 폰에 넣음(config.js transferPlaces, 250m, sent의 transfer {trip, ride, at}). 카카오 대중교통 경로(일 1,000건)는 정류장·노선 ID가 없어 실시간 조회가 안 됨(2026-12-08 조사)
 modules/calendar/       캘린더 모듈: store(SQL)·service(권한·공유·일정 저장)·recur(반복·KST 날짜)·lunar(음력, lunar-data.mjs 1990~2050 표)·
                         holidays(천문연 공휴일)·reminders(일정 알림, 1분마다)·tools(하루 도구, 날짜 말 알아듣기)
@@ -139,6 +142,7 @@ public/calendar/        캘린더 화면: 월(밀어서 달 넘기기, 날 길�
 tests/                  서버·홈·설정·관리자·스타일 규칙 테스트 (기능 모듈 테스트는 modules/<id>/ 안에)
 scripts/check.mjs       문법 검사
 scripts/calendar-lunar-data.mjs  음력 표 만들기 (천문연 API, 한 번만: node scripts/calendar-lunar-data.mjs 1990 2050)
+scripts/transit-fast-transfer-data.mjs  빠른 환승 표 만들기 (공공데이터포털 '서울교통공사_서울 도시철도 환승정보' CSV → modules/transit/fast-transfer-data.mjs)
 scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
 scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)

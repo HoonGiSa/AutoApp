@@ -1,5 +1,6 @@
 import {orderRoutes, pinsOf} from '../../public/transit/route-pins.js';
 import {shortLine} from '../../public/transit/line-colors.js';
+import {quickLabel} from './fast-transfer.mjs';
 
 // 출퇴근 길 안내 알림: 위치 사건(core/location.mjs)을 보고 코드가 직접 만들어 보냅니다(AI를 거치지 않음 → 빠르고 ChatGPT 사용량 없음).
 //   ① 출발: 저장한 길의 출발지 구역에서 leave → "○○번 약 3분 후" (첫 승차 지점 실시간 도착) + 경로 요약
@@ -54,6 +55,12 @@ export function arrivalLine(group) {
   return parts.slice(0, 3).join('\n');
 }
 
+// 갈아타려고 내릴 때 가까운 칸: "빠른 환승 7호선 4-3" (지하철끼리 갈아탈 때만, 없으면 빈 글)
+export function quickLine(rides) {
+  const spots = rides.filter(ride => ride.quick).map(ride => `${shortLine(ride.lines[0])} ${quickLabel(ride.quick)}`);
+  return spots.length ? `빠른 환승 ${spots.join(' · ')}` : '';
+}
+
 // "버스 5626 → 지하철 2호선 · 45분 · 환승 1번"
 export function routeSummary(route) {
   const rides = ridesOf(route).map(lineName).join(' → ');
@@ -90,7 +97,7 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
     const where = first ? `${first.start} ` : '';
     return {
       title: `${trip.name} · ${trip.origin.name} → ${trip.destination.name}`,
-      body: [arrivals ? `${where}${arrivals}` : (first ? `${where}도착 정보를 못 받았어요` : ''), routeSummary(found.route)].filter(Boolean).join('\n'),
+      body: [arrivals ? `${where}${arrivals}` : (first ? `${where}도착 정보를 못 받았어요` : ''), routeSummary(found.route), quickLine(ridesOf(found.route))].filter(Boolean).join('\n'),
       url: '/transit/',
       // 꼬리표에 시각(분)을 넣음: 같은 꼬리표면 폰에 남아 있던 지난 알림이 소리 없이 내용만 바뀜(2026-12-10 퇴근 때 못 봄)
       tag: `haru-commute-${trip.id}-${stamp()}`,
@@ -105,7 +112,7 @@ export function createCommute({searchRoutes, liveArrivals, log = console}) {
     const arrivals = arrivalLine(found.groups.find(group => group.start === next.start));
     return {
       title: `환승 · ${next.start}`,
-      body: [arrivals || '도착 정보를 못 받았어요', `${lineName(next)} → ${next.end}`].join('\n'),
+      body: [arrivals || '도착 정보를 못 받았어요', `${lineName(next)} → ${next.end}`, quickLine([next])].filter(Boolean).join('\n'),
       url: '/transit/',
       tag: `haru-commute-${trip.id}-${mark.ride}-${stamp()}`,
     };
