@@ -6,7 +6,7 @@
 #   chromium-shim.sh를 /usr/local/bin/chromium 에 둠. 주소 이동은 오픈클로가 원래 막지만(browser.ssrfPolicy 기본값) 페이지 안 스크립트의 요청은 이것으로 막음.
 # 만들기(미니서버, 도커 데스크톱이 켜진 상태): 먼저 오픈클로 브라우저 이미지 openclaw-sandbox-browser:trixie-slim 이 있어야 함
 #   (오픈클로 소스의 scripts/docker/sandbox/Dockerfile.browser 로 만듦 — 설치한 버전과 같은 꼬리표의 소스)
-#   docker build -t haru-worker-browser:4 scripts/worker-browser
+#   docker build -t haru-worker-browser:5 scripts/worker-browser
 # 바꾸면 꼬리표 숫자와 hunbis-sync.mjs의 BROWSER_IMAGE를 같이 올림.
 FROM openclaw-sandbox-browser:trixie-slim
 USER root

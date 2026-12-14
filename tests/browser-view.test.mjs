@@ -115,6 +115,7 @@ test('the view files and the screen connection reach only the signed-in account\
 
     const opened = await t.view.open(owner, {site: 'naver'});
     assert.equal(opened.password, 'view=pass');
+    assert.equal(opened.host, 'nid.naver.com', '주소창이 없는 브라우저라 사이트 주소를 함께 돌려줌');
     assert.ok(t.tabs.includes('https://nid.naver.com/nidlogin.login'), '일꾼이 주소를 안 열었어도 서버가 직접 엶');
     assert.match(opened.view, /^\/browser-view\/vnc\.html\?autoconnect=1.*path=websockify$/);
     await assert.rejects(t.view.open(owner, {site: 'bank'}), {status: 400});

@@ -90,6 +90,7 @@ export function loginUrl(value) {
     return '';
   }
 }
+const hostOf = url => { try { return new URL(url).hostname; } catch { return ''; } };
 const sameSite = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; } };
 const WALL_MS = 6 * 60 * 60 * 1000; // 기억한 로그인 주소를 쓰는 시간
 
@@ -137,7 +138,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
       if (running) {
         const tabs = await browserTabs(running.name, docker, {show: true, url: wall});
         const real = (tabs || []).filter(url => /^https?:/.test(url));
-        if (wall ? real.some(url => sameSite(url, wall)) : real.length) return {site: '', name: '', view, password: running.password};
+        if (wall ? real.some(url => sameSite(url, wall)) : real.length) return {site: '', name: '', host: hostOf(wall || real[0]), view, password: running.password};
         if (!wall && tabs) throw new ApiError(409, NOTHING);
       } else if (!wall) throw new ApiError(409, NOTHING);
     }
@@ -168,7 +169,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     }
     log('사이트 로그인 화면: 열림'); // 누구인지·어느 사이트인지는 안 남김
     // path는 화면 창이 지금 폴더(/browser-view/) 기준으로 붙임 → 'websockify'만 (앞 폴더까지 적으면 주소가 겹침, 2026-12-14 확인)
-    return {site: site || '', name: target?.name || '', view, password: found.password};
+    return {site: site || '', name: target?.name || '', host: hostOf(want), view, password: found.password}; // host: 브라우저에 주소창이 없어서(이미지의 --kiosk) 시트 제목에 보여 줌
   }
 
   // 시트의 입력칸·단추 → 그 계정 브라우저에 글자·단추 넣기 {text} 또는 {key}

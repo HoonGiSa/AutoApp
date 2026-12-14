@@ -821,8 +821,9 @@ log.addEventListener('click', async event => {
   siteFrame.replaceChildren(Object.assign(document.createElement('p'), {className: 'site-wait', textContent: '브라우저를 켜는 중이에요. 20초쯤 걸려요…'}));
   siteSheet.showModal();
   try {
-    const {view, password} = await (await postJson('/api/browser/open', button.dataset.site ? {site: button.dataset.site} : {})).json();
+    const {view, password, host} = await (await postJson('/api/browser/open', button.dataset.site ? {site: button.dataset.site} : {})).json();
     if (!siteSheet.open) return;
+    if (host) siteSheet.querySelector('h2').textContent = `로그인 · ${host}`; // 브라우저에 주소창이 없어 어느 사이트인지 여기서 보여 줌
     siteFrame.replaceChildren(Object.assign(document.createElement('iframe'), {title: '하루의 브라우저 화면', src: `${view}#password=${encodeURIComponent(password)}`}));
   } catch (error) {
     if (siteSheet.open) siteSheet.close();

@@ -149,7 +149,7 @@ scripts/calendar-lunar-data.mjs  음력 표 만들기 (천문연 API, 한 번만
 scripts/transit-fast-transfer-data.mjs  빠른 환승 표 만들기 (공공데이터포털 '서울교통공사_서울 도시철도 환승정보' CSV → modules/transit/fast-transfer-data.mjs)
 scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
 scripts/worker-sandbox/Dockerfile  일꾼의 격리된 방에 넣는 프로그램 (미니서버에서 docker build -t haru-worker-sandbox:3 scripts/worker-sandbox, 먼저 오픈클로 기본 이미지 openclaw-sandbox:trixie-slim 필요)
-scripts/worker-browser/  일꾼의 격리 브라우저 이미지 (Dockerfile·block-private.pac·chromium-shim.sh, 미니서버에서 docker build -t haru-worker-browser:4 scripts/worker-browser, 먼저 오픈클로 브라우저 이미지 openclaw-sandbox-browser:trixie-slim 필요)
+scripts/worker-browser/  일꾼의 격리 브라우저 이미지 (Dockerfile·block-private.pac·chromium-shim.sh, 미니서버에서 docker build -t haru-worker-browser:5 scripts/worker-browser, 먼저 오픈클로 브라우저 이미지 openclaw-sandbox-browser:trixie-slim 필요)
 scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
@@ -316,12 +316,14 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   작업을 시작하면 하루 서버가 원본을 일꾼 작업 폴더의 in/<작업 id>/ 에 넣어 줌(work.mjs placeDocs, 끝나면 지움) → 일꾼이 방 안의 python-docx·openpyxl·python-pptx·hwp5txt로 읽고, 고친 것은 같은 형식으로 out/에 직접 저장.
   .hwp는 글 읽기만(고친 결과는 워드·PDF로), .hwpx는 결과 형식에도 있음. 방 이미지 꼬리표는 3(옛 doc·xls·ppt 읽는 catdoc 추가). 소리·영상 파일은 아직 안 받음(받아쓰기 도구 없음, 크기).
   로그인·인증·캡차·결제·접속 차단을 만나면 멈추고 보고하게 함. 메일 발송·블로그 게시는 계정 연결이 없어 아직 초안까지만.
-  **로그인해서 대신 하기**(네이버, 2026-12-14): **일꾼마다 격리 브라우저**(오픈클로 sandbox.browser, 일꾼별 도커 컨테이너 — 하루 동기화 workerSandbox(…, {browser}), 이미지 haru-worker-browser:4 = scripts/worker-browser/)를 쓰고,
+  **로그인해서 대신 하기**(네이버, 2026-12-14): **일꾼마다 격리 브라우저**(오픈클로 sandbox.browser, 일꾼별 도커 컨테이너 — 하루 동기화 workerSandbox(…, {browser}), 이미지 haru-worker-browser:5 = scripts/worker-browser/)를 쓰고,
   사용자가 **설정 › 사이트 로그인**에서 자기 브라우저 화면을 열어 직접 로그인함(core/hunbis/browser-view.mjs: 일꾼에게 로그인 화면을 열게 한 뒤 컨테이너의 화면 창(noVNC, 127.0.0.1에만 열림)을 하루 서버가 /browser-view/ 로 중계 —
   하루 권한 계정의 자기 일꾼 컨테이너만(꼬리표 openclaw.sessionKey·연결 폴더로 찾음, 이름은 해시), 웹소켓은 같은 주소(Origin)에서 연 것만, 하루 쿠키는 컨테이너로 안 넘김, 화면 창 비밀번호는 그 계정에게만 주소 # 뒤로).
   **로그인은 일하다 필요해질 때 대화창에서**(사용자 결정 2026-12-14 — 뮤즈·닷츠·피클처럼, 네이버뿐 아니라 어느 사이트든 같게): 일꾼은 로그인 화면을 만나면 그 화면을 연 채 멈추고 '<사이트> 로그인이 필요해요'라고 보고(work.mjs siteHint — 일꾼 전용 브라우저를 쓰는 모든 작업에 붙음),
   하루가 무슨 일 때문인지 말하고 답에 `[로그인 화면 열기]`를 적음(work_start 도구 설명·reportPrompt) → 화면이 단추로 바꿈(markdown.js) → 누르면 그 브라우저가 지금 보고 있는 화면을 대화창 위 시트(#site-sheet, iframe)로 띄움(/api/browser/open에 site 없이)
   (일꾼 보고의 '로그인 주소:' 줄을 서버가 떼어 기억했다가, 단추를 누르면 컨테이너 안 크로미움에 직접 물어(browserTabs, docker exec) 그 사이트 탭을 앞으로 가져오거나 새로 엶 — 브라우저가 새로 켜졌어도 다시 뜸. **탭은 닫지 않음**(다 닫히면 브라우저가 꺼짐), 열 것이 없으면 빈 화면 대신 안내)
+  시트 위쪽의 입력칸·단추(지우기·다음 칸·엔터·작게·크게)로 적은 글을 서버가 브라우저에 대신 넣음(/api/browser/type, xdotool — 폰에서는 화면 창 안에서 자판이 안 올라옴. 글은 표준 입력으로만, 기록·GPT 없음).
+  브라우저는 주소창·탭 없이 페이지만 보임(이미지의 --kiosk — 적은 글이 주소창으로 들어가 검색어로 나가지 않게, **빼지 말 것**), 사이트 주소는 시트 제목에.
   → '로그인했어요'를 누르면 시트를 닫고 그 말을 대신 보내 하루가 하던 일을 다시 시작해 이어 함. 미리 로그인해 둘 때는 `[네이버 로그인]`(markdown.js LOGIN_SITES)이나 설정 › 사이트 로그인. **새 사이트를 위해 코드를 더할 필요 없음.** 아이디·비밀번호는 그 화면에 직접 넣으므로 하루(GPT)에게 안 감(대화로 받지 않게 안내). 중계 응답은 같은 주소에서만 틀에 넣을 수 있음(frame-ancestors 'self').
   미니서버 브라우저는 일꾼이 못 씀(allowHostControl: false → 다른 계정 프로필을 이름으로 쓰는 길이 없음). 로그인은 일꾼 작업 폴더의 .browser-profile 에 남고(컨테이너를 새로 만들어도 유지), 명령 실행 방·파일 도구에서는 그 폴더가 빈 폴더로 보이게 가림(tmpfs).
   브라우저는 미니서버(게이트웨이)·집 안 망·테일스케일 주소에 못 닿음: 주소 이동은 오픈클로 기본 정책(browser.ssrfPolicy — 사설망 허용을 켜지 말 것), 페이지 안 요청은 이미지의 차단 규칙(block-private.pac, 크로미움을 감싼 chromium-shim.sh).
