@@ -209,6 +209,9 @@ function render() {
   const note = workNote();
   if (note) nodes.push(note);
   log.replaceChildren(...nodes);
+  // 승인 카드는 대화의 마지막 글에 있는 것만 누를 수 있음 (그 뒤로 말이 오갔으면 지난 요청 — 서버도 거절)
+  const lastId = list.at(-1)?.id;
+  for (const button of log.querySelectorAll('.approve-card button')) button.disabled = button.closest('[data-id]')?.dataset.id !== lastId;
   highlightSearch();
 }
 
