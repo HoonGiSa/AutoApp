@@ -37,6 +37,8 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
                         게이트웨이 tts.speak·tts.convert는 목소리·비서를 지정할 수 없어서(2026-12-09 확인) 직접 부르는 것. 안 되면 오픈클로 읽어 주기(게이트웨이 tts.speak, 마이크로소프트 한국어 음성 '인준', MP3,
                         읽을 글이 마이크로소프트 서버로 감, 명령은 셸 없이 node로 실행, HARU_OPENCLAW_VOICE=0이면 안 씀),
                         안 되면 미니서버 윈도우 음성(Heami, System.Speech, PowerShell에 글은 표준 입력으로, WAV). 둘 다 안 되면 503
+  mail/                 메일(지메일·네이버 메일, IMAP): imap.mjs(접속·찾기·가져오기·휴지통으로) · mime.mjs(제목·본문 풀기, 보낼 메일 만들기) · smtp.mjs(보내기) ·
+                        secret.mjs(앱 비밀번호 암호화, 열쇠 data/mail-key.json) · service.mjs(규칙·하루 도구 hunbis_mail_*·/api/mail/...) + mail-store.mjs(mail_accounts SQL). 아래 '메일 규칙'
   push.mjs              백그라운드 알림(웹 푸시): 암호화 RFC 8291·VAPID, 구독 API(/api/push/...), notifyUser + push-store.mjs(push_subscriptions SQL)
   hunbis/auto-sync.mjs  관리자가 권한을 바꾸면 hunbis-sync 자동 실행 (모아서 한 번)
   hunbis/gateway.mjs    오픈클로 게이트웨이(/v1/responses, SSE)에 묻기  · hunbis/names.mjs  계정 ↔ 오픈클로 비서 이름(hunbis-<표시>)
@@ -98,7 +100,7 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), push-nudge.js(이 기기 알림 켜기 띠), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  account/ display/ notifications/ voice/ widget/ location/ about/   항목별 하위 화면 (계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+  account/ display/ notifications/ voice/ mail/ widget/ location/ about/   항목별 하위 화면 (메일: 하루 권한 계정만, 지메일·네이버 메일을 앱 비밀번호로 연결·확인·끊기 / 계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
                         화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 음성 대화(하루 권한 계정만, 말로 하루 부르기를 폰 종류별로 한 화면에: 아이폰 = 시리 단축어 토큰·만드는 법, 안드로이드 = '하루 음성' 앱 설치 안내(/voice/ 주소 복사 → 크롬에서 앱 설치 → 빅스비로 열기). 지금 폰에 맞는 쪽을 먼저 보여 줌) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사. 그 스크립트는 그리는 코드 haru-calendar-draw.js를 하루에서 받아 실행 — 위젯 모양은 이 파일만 고치면 폰에 다시 붙여 넣지 않아도 바뀜) / 위치(대중교통 권한 계정만, 위치 토큰 + OwnTracks 설정 링크 owntracks:///config?inline=<base64>: 받는 주소·토큰·'큰 이동만'·저장한 길의 장소를 구역(150m)으로, 계산은 location/config.js, 받은 사건 목록. 아이폰 앱은 Remote Control › Allow external configuration을 켜야 링크를 받고, 구역을 rid로만 알아봐서 장소마다 고정 rid를 붙임. 토큰 없이 구역만 다시 넣기, 넣은 구역을 계정에 기억해 빠진 구역은 잘못된 좌표로 보내 지움(아이폰만)) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
 public/widget/calendar/ 안드로이드 홈 화면 위젯용 캘린더 화면(웹 페이지 위젯 앱이 띄움): 로그인 없이 열리고(TOKEN_PAGES) 주소의 #t=<위젯 토큰>으로
@@ -361,6 +363,19 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   예약 권한 + 하루 권한(`hunbis`)이 있어야 함(없으면 브리핑 화면에 안내만, API는 403). 하루가 다른 답을 하는 중(409)이면 30초씩 10번까지 기다렸다 묻고, 못 만들면 '브리핑을 만들지 못했어요' 알림만. 늦은 것(10분 넘음)·권한 꺼진 계정은 조용히 넘김. 브리핑을 만드는 동안은 그 계정이 하루에게 새 글을 못 보냄(답은 계정에서 한 번에 하나).
   예약 모듈은 메신저를 모르므로 server.mjs가 메신저를 만든 뒤 `setBriefer`로 묻는 함수를 넣음(없으면 브리핑을 못 검). API는 /api/schedule/briefing/list·create·update·toggle·delete.
 - 새 기능 모듈이라 기존 계정은 관리자 화면에서 '예약' 권한을 켜 줘야 보임(관리자는 바로 보임).
+
+## 메일 규칙 (지메일·네이버 메일)
+- 방식은 IMAP(읽기·옮기기)·SMTP(보내기) 표준 + **앱 비밀번호**(2026-12-14 사용자 결정: 두 메일에 같은 코드·같은 규칙, 계정별). 외부 패키지 없이 core/mail/에 직접 구현.
+  브라우저로 메일 화면을 다루는 방식은 느리고 확인 절차를 코드로 못 막아서 안 씀.
+- 연결: 설정 › 메일에서 사용자가 앱 비밀번호를 직접 입력 → 서버가 실제 로그인·휴지통 폴더를 확인한 뒤 저장. 계정당 4개(BOX_MAX).
+  비밀번호는 AES-256-GCM으로 암호화해 mail_accounts.secret에(열쇠는 DB 밖 data/mail-key.json, 위치 HARU_MAIL_KEY_FILE — 잃으면 다시 연결), 화면·로그·하루(GPT)에게 보내지 않음. 네이버는 아이디(@ 앞)로, 지메일은 주소로 로그인.
+- 하루 도구(hunbis_mail_*, 하루 권한): boxes · search · read · clean_scan · trash_plan · trash_run · draft · send. 가리키는 번호(ref·group·plan·draft)는 서버 메모리(1시간, 계획·초안 30분) — 서버를 다시 켜면 사라짐.
+- **하루에게 가는 것**: 찾기·정리에는 보낸 사람·제목·날짜만, 본문은 read로 고른 메일 하나(6000자). 읽어도 읽음 표시는 안 바뀜(BODY.PEEK).
+- **정리 = 휴지통으로 옮기기만**(완전 삭제 없음, 네이버 MOVE·지메일은 휴지통에 복사 + 지움 표시). 휴지통 폴더는 서버가 알려 주는 표시(Trash) 먼저, 없으면 이름.
+- **승인 규칙(코드가 확인)**: trash_plan·draft를 만든 뒤 **같은 대화에서 사용자가 직접 한 말이 있어야** trash_run·send가 됨(server.mjs talk의 askedAt — 사용자 글 바로 뒤의 답일 때만 있음).
+  같은 차례에 계획하고 바로 실행, 브리핑·작업 결과처럼 뒤에서 도는 차례, 다른 대화·계정은 409. 계획·초안은 한 번만 씀. 사용자 결정: 정리는 매번 승인(한 번 승인한 보낸 사람을 자동으로 넘기지 않음).
+  하루가 사용자의 말('아니')을 승인으로 잘못 알아듣는 것까지는 코드가 못 막음.
+- 폴더가 그동안 바뀌면(uidValidity) 번호가 다른 메일을 가리킬 수 있어 멈춤. 한 번에 옮기는 수 2000통, 정리할 때 보는 수 메일함당 최근 1000통.
 
 ## 날씨를 빨리 보여 주기
 - 느린 곳은 폰이 현재 위치를 잡는 시간(몇 초)과 서버가 그 격자의 날씨를 처음 받을 때(약 1초, 단기예보 getVilageFcst. 그 뒤 10분은 바로)입니다(2026-12-10 측정).

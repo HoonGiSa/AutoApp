@@ -7,6 +7,7 @@ import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createBriefer} from './core/hunbis/briefing.mjs';
 import {createWork} from './core/hunbis/work.mjs';
 import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
+import {createMail} from './core/mail/service.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
@@ -71,8 +72,14 @@ export function createServerApp(db, env = process.env) {
   const talk = account => {
     const pending = messenger.store.pendingReply(account.id);
     const conversation = pending ? messenger.store.getConversation(account.id, pending.conversationId) : null;
-    return conversation ? {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null} : null;
+    if (!conversation) return null;
+    // askedAt: 이 답이 사용자가 방금 직접 한 말에 대한 것일 때 그 말의 시각 (뒤에서 도는 일의 결과 글에는 없음) — 승인이 필요한 도구(메일 정리·보내기)가 봄
+    const [last, before] = messenger.store.listMessages(account.id, conversation.id, {limit: 2}).messages.slice().reverse();
+    const asked = last?.id === pending.id && before?.role === 'user' && pending.createdAt - before.createdAt <= 5 ? before.createdAt : null;
+    return {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked};
   };
+  // 메일(지메일·네이버 메일, IMAP): 설정 › 메일에서 연결, 하루 도구로 찾기·읽기·정리·보내기 (core/mail/service.mjs)
+  const mail = createMail({db, env});
   const messenger = createMessengerRoutes({db, env, memory, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
@@ -102,7 +109,7 @@ export function createServerApp(db, env = process.env) {
   auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
     onAccountChange: () => autoSync.schedule(),
-    accountCleanup: [messenger.store.removeUser, push.store.removeUser, location.store.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
+    accountCleanup: [messenger.store.removeUser, push.store.removeUser, location.store.removeUser, mail.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
     onAccountDelete: removed => messenger.removeUploads(removed.id).catch(error => console.error(`첨부 폴더 삭제 실패: ${error.message}`)),
   });
   console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
@@ -116,8 +123,8 @@ export function createServerApp(db, env = process.env) {
   // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule], talk});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, mail.toolModule], talk});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...mail.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
 }
 
 export function startServer() {

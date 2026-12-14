@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>메일 · 설정 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings/settings.css">
+</head>
+<body>
+  <!-- 메일: 지메일·네이버 메일을 앱 비밀번호(IMAP)로 연결합니다. 연결하면 하루에게 메일 찾기·읽기·정리·보내기를 시킬 수 있어요 (core/mail/service.mjs). -->
+  <main class="page">
+    <header class="page-head">
+      <a class="back-link" href="/settings/">설정</a>
+      <h1 class="large-title">메일</h1>
+    </header>
+
+    <div id="mail-off" class="card empty-card" hidden>
+      <strong>하루 권한이 필요해요</strong>
+      <p>관리자에게 하루를 켜 달라고 요청하세요.</p>
+    </div>
+
+    <div id="mail-on" hidden>
+      <p class="group-note lead-note">지메일과 네이버 메일을 연결하면 하루에게 “○○에서 온 메일 찾아 줘”, “메일 정리해 줘”, “답장 써 줘”라고 시킬 수 있어요. 정리는 휴지통으로 옮기기만 하고, 정리와 보내기는 매번 내용을 보여 드린 뒤 좋다고 하셔야 해요.</p>
+
+      <h2 class="group-label">연결한 메일</h2>
+      <section id="boxes" class="card group"></section>
+      <button id="add-box" class="text-button block-button" type="button">메일 연결하기</button>
+
+      <h2 class="group-label">앱 비밀번호 만들기</h2>
+      <p class="group-note">로그인 비밀번호가 아니라, 메일만 열 수 있게 따로 만드는 비밀번호예요. 언제든 지울 수 있고, 지우면 하루의 연결이 바로 끊겨요.</p>
+      <ol class="card siri-steps">
+        <li><strong>지메일</strong>: 구글 계정 › 보안에서 2단계 인증이 켜져 있어야 해요. 그다음 <span class="copyable" data-copy="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</span>(누르면 주소 복사)에서 이름을 ‘하루’로 적고 만들면 16자리 비밀번호가 나와요.</li>
+        <li><strong>네이버 메일</strong>: 먼저 메일 › 환경설정 › POP3/IMAP 설정에서 <strong>IMAP/SMTP 사용</strong>을 켜요. 그다음 네이버 › 내정보 › 보안설정 › 2단계 인증 관리에서 <strong>애플리케이션 비밀번호</strong>를 하나 만들어요.</li>
+        <li>만든 비밀번호를 위 ‘메일 연결하기’에 붙여 넣어요. 연결하면서 실제로 로그인이 되는지 확인해요.</li>
+      </ol>
+
+      <h2 class="group-label">알아 두기</h2>
+      <p class="group-note">앱 비밀번호는 미니서버에만 암호화해 두고, 화면에 다시 보여 주지 않으며 하루(AI)에게도 보내지 않아요. 정리할 때 하루가 보는 것은 보낸 사람·제목·날짜뿐이고, 본문은 읽어 달라고 한 메일만 봐요.</p>
+      <p class="group-note">그만 쓰려면 여기서 연결을 끊고, 구글·네이버의 보안 설정에서 그 앱 비밀번호도 지우세요.</p>
+    </div>
+  </main>
+
+  <dialog id="box-sheet" class="sheet" aria-labelledby="box-sheet-title">
+    <form id="box-form" method="dialog">
+      <div class="sheet-grip"></div>
+      <h2 id="box-sheet-title" tabindex="-1" autofocus>메일 연결하기</h2>
+      <div class="segmented" id="box-provider">
+        <label><input type="radio" name="provider" value="gmail" checked><span>지메일</span></label>
+        <label><input type="radio" name="provider" value="naver"><span>네이버 메일</span></label>
+      </div>
+      <input id="box-address" type="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="메일 주소" aria-label="메일 주소">
+      <input id="box-password" type="password" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="앱 비밀번호" aria-label="앱 비밀번호">
+      <p id="box-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button class="secondary" type="button" id="box-cancel">취소</button>
+        <button class="primary-button" type="submit" id="box-save">연결</button>
+      </div>
+    </form>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/settings/mail/mail.js"></script>
+</body>
+</html>

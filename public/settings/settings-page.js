@@ -20,6 +20,7 @@ loadMe().then(me => {
   const local = me.enabled === false && ['127.0.0.1', 'localhost'].includes(location.hostname);
   document.getElementById('widget-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('calendar'));
   document.getElementById('location-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('transit'));
+  document.getElementById('mail-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('hunbis'));
   document.getElementById('voice-row').hidden = !(local || me.account?.role === 'admin' || me.account?.features?.includes('hunbis'));
   if (me.account) {
     document.getElementById('account-title').textContent = me.account.name;
