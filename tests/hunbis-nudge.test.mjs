@@ -8,7 +8,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools, createMcpRoutes, LOOK_ONLY} from '../core/hunbis/mcp.mjs';
 import {createMemory, ROOM_SOURCE} from '../core/hunbis/memory.mjs';
 import {createMessengerRoutes, noticeLead} from '../core/hunbis/messenger.mjs';
-import {createNudger, NO_NUDGE, NUDGE_HEAD, NUDGE_HINT} from '../core/hunbis/nudge.mjs';
+import {createNudger, NO_NUDGE, NUDGE_HEAD, NUDGE_HINT, NUDGE_LOOK} from '../core/hunbis/nudge.mjs';
 import {createModules} from '../modules/index.mjs';
 import {createMail} from '../core/mail/service.mjs';
 import {createWork} from '../core/hunbis/work.mjs';
@@ -40,7 +40,7 @@ function setup(answer) {
     return sse(await answer(call, t));
   };
   t.messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, memory: createMemory({db}), notify: async (userId, message) => { notices.push({userId, ...message}); }, log: () => {}});
-  t.nudge = createNudger({messenger: t.messenger});
+  t.nudge = createNudger({messenger: t.messenger, prefetch: {gather: async (_account, text) => `[하루 앱 자료] ${text}`}});
   t.room = () => t.messenger.store.latestConversation(owner.id, ROOM_SOURCE);
   t.texts = () => t.messenger.store.listMessages(owner.id, t.room().id).messages.map(m => `${m.role}:${m.status}:${m.text}`);
   return t;
@@ -54,6 +54,7 @@ test('nothing worth telling: nothing is posted and nothing is sent', async () =>
   assert.equal(t.notices.length, 0);
   assert.match(t.calls[0].text, /\[먼저 챙기기\]/);
   assert.match(t.calls[0].text, /\[기억해 둔 것\]/); // 하루 비서 대화라 기억도 함께
+  assert.ok(t.calls[0].text.includes(`[하루 앱 자료] ${NUDGE_LOOK}`)); // 오늘·내일 일정과 날씨는 서버가 먼저 받아 줌
   assert.equal(t.messenger.store.pendingReply(t.owner.id), null); // 답하던 글이 남지 않음
   t.done();
 });

@@ -1,3 +1,5 @@
+import {ApiError} from '../errors.mjs';
+
 // 먼저 챙기기 (modules/schedule/nudge.mjs가 때를 재고, 여기서 하루에게 물음).
 // 사용자가 시키지 않았는데 하루가 스스로 살펴보는 차례라 **보는 도구만** 쓸 수 있습니다 — 안내 글이 아니라 코드가 막습니다
 // (messenger.report의 readOnly → server.mjs talk.readOnly → core/hunbis/mcp.mjs가 readOnly 표시가 없는 도구를 거절: 만들기·고치기·지우기·보내기·작업 시작 모두 안 됨).
@@ -13,12 +15,18 @@ export const NUDGE_HINT = [
   '알릴 것이 있으면 가장 중요한 것부터 짧게 쓰세요(휴대폰 알림에는 앞부분만 보여요). 존댓말로.',
 ].join('\n');
 
-// messenger: createMessengerRoutes의 결과. 하루가 다른 답을 하는 중이면 ApiError(409)를 던짐(부르는 쪽이 기다렸다 다시)
-export function createNudger({messenger}) {
+// 하루 서버가 먼저 받아 붙여 주는 자료: 오늘·내일 일정과 날씨 (미리 챙기기 장치를 그대로 씀 — core/hunbis/prefetch.mjs, 모델 왕복 없이 코드가 받음).
+// 처음 시험에서 하루는 아무 도구도 보지 않고 '제안 없음'이라고 답함(2026-12-15) → 판단할 재료를 사실로 먼저 줌. 그 밖에 무엇을 더 볼지는 하루가 판단.
+export const NUDGE_LOOK = '오늘 내일 일정이랑 날씨';
+
+// messenger: createMessengerRoutes의 결과, prefetch: createPrefetcher의 결과(없으면 자료 없이). 하루가 다른 답을 하는 중이면 ApiError(409)를 던짐(부르는 쪽이 기다렸다 다시)
+export function createNudger({messenger, prefetch = null}) {
   return async function nudge({account, quiet = false}) {
     const room = messenger.room(account);
+    if (messenger.store.pendingReply(account.id)) throw new ApiError(409, '하루가 아직 답하는 중이에요.'); // 자료를 받기 전에 먼저 확인
+    const found = prefetch ? await prefetch.gather(account, NUDGE_LOOK).catch(() => '') : '';
     const posted = await messenger.report({
-      account, conversationId: room.id, prompt: NUDGE_HINT, fallback: '', head: NUDGE_HEAD, kind: 'nudge', quiet,
+      account, conversationId: room.id, prompt: found ? `${NUDGE_HINT}\n\n${found}` : NUDGE_HINT, fallback: '', head: NUDGE_HEAD, kind: 'nudge', quiet,
       readOnly: true, skip: text => String(text).includes(NO_NUDGE) || !String(text).trim(),
     });
     return {ok: Boolean(posted?.ok), posted: Boolean(posted && !posted.skipped), conversationId: room.id};

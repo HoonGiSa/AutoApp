@@ -99,7 +99,7 @@ export function createServerApp(db, env = process.env) {
   // 감시: 때가 되면 예약 모듈이 일꾼에게 확인만 시키고, 알릴 일이 생겼을 때만 걸어 둔 대화에 올림 (core/hunbis/watch.mjs)
   modules.find(m => m.id === 'schedule')?.setWatcher(createWatcher({messenger, work}));
   // 먼저 챙기기: 켜 둔 계정은 정한 때에 하루가 보는 도구만으로 살펴보고, 알릴 것이 있을 때만 하루 비서 대화에 올림 (core/hunbis/nudge.mjs)
-  modules.find(m => m.id === 'schedule')?.setNudger(createNudger({messenger}));
+  modules.find(m => m.id === 'schedule')?.setNudger(createNudger({messenger, prefetch}));
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
