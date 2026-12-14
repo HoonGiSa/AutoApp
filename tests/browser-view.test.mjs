@@ -19,7 +19,16 @@ const container = (name, workerId, port, extra = {}) => ({Name: `/${name}`, Conf
 const inspected = (all, args) => JSON.stringify(all.filter(one => args.includes(one.Name.slice(1))));
 // tabs: 브라우저에 열려 있는 탭 주소(배열을 넘기면 '새 탭 열기'가 여기에 더함)
 const fakeDocker = (port, {containers, tabs = ['https://nid.example.com/login']} = {}) => async args => {
-  if (args[0] === 'exec') { if (args.at(-2) === 'open') tabs.push(args.at(-1)); return JSON.stringify(tabs); }
+  if (args[0] === 'exec') { // 진짜 브라우저처럼: show면 그 사이트 탭이 없을 때 새로 열고, 보여 줄 웹 화면이 있으면 빈 탭을 닫음
+    const at = args.indexOf('show');
+    if (at >= 0) {
+      const want = args[at + 1] || '';
+      const hostOf = url => { try { return new URL(url).hostname; } catch { return ''; } };
+      if (want && !tabs.some(url => hostOf(url) === hostOf(want))) tabs.push(want);
+      if (tabs.some(url => url.startsWith('http'))) tabs.splice(0, tabs.length, ...tabs.filter(url => url.startsWith('http')));
+    }
+    return JSON.stringify(tabs);
+  }
   const mine = workerIdFor(owner.id);
   const all = containers || [container('openclaw-sbx-browser-11aa', 'haru-work-other', 1), container('openclaw-sbx-browser-22bb', mine, port), container('openclaw-sbx-workspace-33cc', mine, 2)];
   if (args[0] === 'ps') return all.map(one => one.Name.slice(1)).join('\n');
@@ -124,9 +133,9 @@ test('the login screen comes back even when the browser was restarted, and a bla
     assert.equal(t.view.loginWall(owner.id, 'https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fshopping.naver.com%2Fcart'), true);
     const opened = await t.view.open(owner, {});
     assert.equal(opened.password, 'view=pass');
-    assert.deepEqual(tabs, ['about:blank', 'https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fshopping.naver.com%2Fcart'], '사라진 로그인 화면을 일꾼 없이 다시 엶');
+    assert.deepEqual(tabs, ['https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fshopping.naver.com%2Fcart'], '사라진 로그인 화면을 일꾼 없이 다시 열고, 앞을 가리던 빈 탭은 닫음');
     await t.view.open(owner, {});
-    assert.equal(tabs.length, 2, '이미 그 사이트 화면이면 또 열지 않음');
+    assert.equal(tabs.length, 1, '이미 그 사이트 화면이면 또 열지 않음');
   } finally { t.close(); }
   assert.equal(loginUrl('https://user:pw@example.com/'), '');
   assert.equal(loginUrl('https://host.docker.internal/x'), '');

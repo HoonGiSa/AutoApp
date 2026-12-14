@@ -40,16 +40,31 @@ export function ownedBy(info, workerId) {
 
 // 컨테이너 안에서 크로미움에게 직접 물음(일꾼·AI를 안 거침, 1초 안쪽): 열린 탭 주소 목록, 새 탭으로 주소 열기.
 // 크로미움의 조종 포트는 컨테이너 안 127.0.0.1에만 열려 있음(오픈클로 시작 프로그램: 밖에 내는 포트 9222 + 1).
+// show <주소>: 그 사이트의 탭이 없으면 새로 열고, **그 탭을 앞으로 가져오고 빈 탭은 닫음** — 브라우저가 켜질 때 생기는 빈 탭(about:blank)이 로그인 탭을 가려
+//   사용자에게 빈 화면만 보였음(2026-12-14 실제 시험). 주소 없이 show면 열려 있는 웹 화면 가운데 가장 최근에 보던 것을 앞으로(목록은 최근 것부터). 새 탭 주소는 통째로 바꿔 적어야 &·%가 그대로 감.
 const TAB_SCRIPT = [
   'import sys, json, urllib.request, urllib.parse',
   "base = 'http://127.0.0.1:9223/json'",
-  "if sys.argv[1] == 'open':",
-  "    urllib.request.urlopen(urllib.request.Request(base + '/new?' + urllib.parse.quote(sys.argv[2], safe=''), method='PUT'), timeout=5).read()",
-  "print(json.dumps([t.get('url', '') for t in json.loads(urllib.request.urlopen(base + '/list', timeout=5).read()) if t.get('type') == 'page']))",
+  "def get(path, method='GET'): return urllib.request.urlopen(urllib.request.Request(base + path, method=method), timeout=5).read()",
+  "def pages(): return [t for t in json.loads(get('/list')) if t.get('type') == 'page']",
+  "def host(u): return urllib.parse.urlsplit(u).hostname or ''",
+  "if sys.argv[1] == 'show':",
+  "    want = sys.argv[2] if len(sys.argv) > 2 else ''",
+  "    web = [t for t in pages() if t.get('url', '').startswith('http')]",
+  "    if want and not [t for t in web if host(t['url']) == host(want)]:",
+  "        get('/new?' + urllib.parse.quote(want, safe=''), 'PUT')",
+  "        web = [t for t in pages() if t.get('url', '').startswith('http')]",
+  "    front = ([t for t in web if host(t['url']) == host(want)] if want else web[:1])",
+  "    if front:",
+  "        for t in pages():",
+  "            if not t.get('url', '').startswith('http'): get('/close/' + t['id'])",
+  "        get('/activate/' + front[0]['id'])",
+  "print(json.dumps([t.get('url', '') for t in pages()]))",
 ].join(String.fromCharCode(10));
-export async function browserTabs(name, docker = runDocker, openUrl = '') {
+// 열린 탭 주소 목록. show가 참이면 위처럼 앞으로 가져온 뒤의 목록 (url: 꼭 떠 있어야 할 주소)
+export async function browserTabs(name, docker = runDocker, {show = false, url = ''} = {}) {
   try {
-    const list = JSON.parse(await docker(['exec', name, 'python3', '-c', TAB_SCRIPT, openUrl ? 'open' : 'list', ...(openUrl ? [openUrl] : [])]));
+    const list = JSON.parse(await docker(['exec', name, 'python3', '-c', TAB_SCRIPT, show ? 'show' : 'list', ...(show && url ? [url] : [])]));
     return Array.isArray(list) ? list.map(String) : null;
   } catch {
     return null;
@@ -110,10 +125,9 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
       // 브라우저가 켜져 있으면 일꾼을 안 거치고 바로: 로그인 화면이 그대로 있으면 그대로, 사라졌으면(브라우저가 새로 켜짐) 기억한 주소를 다시 엶. 빈 화면은 보여 주지 않음
       const running = await findBrowser(workerIdFor(account.id), docker);
       if (running) {
-        const tabs = await browserTabs(running.name, docker);
+        const tabs = await browserTabs(running.name, docker, {show: true, url: wall});
         const real = (tabs || []).filter(url => /^https?:/.test(url));
         if (wall ? real.some(url => sameSite(url, wall)) : real.length) return {site: '', name: '', view, password: running.password};
-        if (wall && (await browserTabs(running.name, docker, wall))?.some(url => sameSite(url, wall))) return {site: '', name: '', view, password: running.password};
         if (!wall && tabs) throw new ApiError(409, NOTHING);
       } else if (!wall) throw new ApiError(409, NOTHING);
     }
@@ -137,8 +151,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     if (want) {
       let shown = false;
       for (let attempt = 0; attempt < 5 && !shown; attempt++) {
-        const tabs = await browserTabs(found.name, docker);
-        shown = Boolean(tabs?.some(url => sameSite(url, want))) || Boolean(tabs && (await browserTabs(found.name, docker, want))?.some(url => sameSite(url, want)));
+        shown = Boolean((await browserTabs(found.name, docker, {show: true, url: want}))?.some(url => sameSite(url, want)));
         if (!shown) await pause(1000);
       }
       if (!shown) throw new ApiError(502, '로그인 화면을 열지 못했어요. 잠시 뒤에 다시 눌러 주세요.');
