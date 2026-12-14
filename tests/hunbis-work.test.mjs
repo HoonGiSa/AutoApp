@@ -9,7 +9,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {createWork, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {contextText, CONTEXT_MAX, createWork, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
 import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
@@ -210,6 +210,33 @@ test('work tools belong to the hunbis permission and the worker cannot reach Har
   assert.ok(haru.includes(WORK_SAY), '하루 안내의 시작 말은 도구가 주는 말과 같음');
   assert.match(haru, /hunbis_work_start/);
   t.done();
+});
+
+test('the worker gets the recent conversation, so Haru does not have to copy it into the task', async () => {
+  let round = 0;
+  const t = setup(async ({model, text}) => {
+    if (model.includes(workerIdFor(t.owner.id))) return 'PDF로 만들었어요.';
+    if (text.includes('[작업 결과]')) return '끝났어요.';
+    round += 1;
+    if (round === 1) return '# 해설\n아주 긴 해설 본문';
+    t.work.start(t.owner, '바로 앞의 해설 전체를 PDF로');
+    return WORK_SAY;
+  });
+  const first = await t.messenger.startChat({account: t.owner, conversation: null, text: '설명해 줘', files: [], source: 'app'});
+  await first.run();
+  await new Promise(resolve => setTimeout(resolve, 5)); // 답 글의 시각은 보낸 글 +1ms — 같은 순간에 이어 보내면 순서가 뒤집힘
+  const second = await t.messenger.startChat({account: t.owner, conversation: first.conversation, text: '이 결과를 pdf로 만들어 줘', files: [], source: 'app'});
+  await second.run();
+  await t.work.settled();
+  const worker = t.calls.find(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.ok(worker.text.includes('<사용자>\n설명해 줘\n\n<하루>\n# 해설\n아주 긴 해설 본문\n\n<사용자>\n이 결과를 pdf로 만들어 줘\n[앞 내용 끝]\n\n[할 일]\n바로 앞의 해설 전체를 PDF로'), worker.text);
+  t.done();
+
+  // 길면 최근 글부터 한도까지, 작업 시작 말·답하는 중인 글은 뺌
+  const big = 'ㄱ'.repeat(CONTEXT_MAX);
+  const text = contextText([{role: 'assistant', status: 'done', text: '오래된 글'}, {role: 'assistant', status: 'done', text: big}, {role: 'assistant', status: 'done', text: WORK_SAY}, {role: 'assistant', status: 'pending', text: ''}]);
+  assert.ok(text.includes(big) && !text.includes('오래된 글') && !text.includes(WORK_SAY));
+  assert.equal(contextText([]), '');
 });
 
 test('the start line reaches the screen as soon as the tool is called', async () => {
