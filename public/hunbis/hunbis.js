@@ -833,6 +833,47 @@ log.addEventListener('click', async event => {
 });
 siteSheet.addEventListener('close', () => siteFrame.replaceChildren()); // 닫으면 화면 연결도 끊음
 document.getElementById('site-close').addEventListener('click', () => siteSheet.close());
+// 입력칸·단추: 폰에서는 브라우저 화면 안에서 자판이 안 올라와서, 여기 적은 글과 단추를 서버가 브라우저에 대신 넣음(/api/browser/type).
+// 적은 글은 넣고 나면 바로 지움(아이디·비밀번호일 수 있음). '가리기'를 켜면 적는 글이 점으로 보임.
+const siteText = document.getElementById('site-text');
+const siteHide = document.getElementById('site-hide');
+let siteBusy = false;
+async function siteSend(body) {
+  if (siteBusy) return false;
+  siteBusy = true;
+  try {
+    await postJson('/api/browser/type', body);
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  } finally {
+    siteBusy = false;
+  }
+}
+document.getElementById('site-type').addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = siteText.value;
+  if (!text) return;
+  if (await siteSend({text})) siteText.value = '';
+});
+siteHide.addEventListener('click', () => {
+  const hidden = siteText.type !== 'password';
+  siteText.type = hidden ? 'password' : 'text';
+  siteHide.setAttribute('aria-pressed', String(hidden));
+  siteHide.textContent = hidden ? '보이기' : '가리기';
+});
+let siteZoom = 0; // 크게·작게를 누른 만큼 (닫을 때 원래 크기로 — 하루가 일할 때는 보통 크기여야 화면 배치가 안 달라짐)
+for (const key of siteSheet.querySelectorAll('.site-key[data-key]')) {
+  key.addEventListener('click', async () => {
+    const name = key.dataset.key;
+    if (await siteSend({key: name})) siteZoom += name === 'bigger' ? 1 : name === 'smaller' ? -1 : 0;
+  });
+}
+siteSheet.addEventListener('close', () => {
+  siteText.value = '';
+  if (siteZoom) { siteZoom = 0; siteSend({key: 'normal'}); }
+});
 // '로그인했어요': 시트를 닫고 그 말을 대신 보내 하루가 하던 일을 이어서 하게 함 (하루가 답하는 중이면 직접 말해 달라고 안내)
 const SITE_DONE_TEXT = '로그인했어요. 이어서 진행해 주세요.';
 document.getElementById('site-done').addEventListener('click', async () => {

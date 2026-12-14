@@ -25,8 +25,10 @@ const PASSWORD_ENV = 'OPENCLAW_BROWSER_NOVNC_PASSWORD';
 const DOCKER = process.env.HARU_DOCKER || join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'resources', 'bin', 'docker.exe');
 const OPEN_TIMEOUT_MS = 120000;
 
-const runDocker = args => new Promise((resolve, reject) => {
-  execFile(DOCKER, args, {encoding: 'utf8', windowsHide: true, timeout: 20000}, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+// input: 표준 입력으로 넘길 글(사용자가 친 글 — 명령줄에 안 남게)
+const runDocker = (args, {input} = {}) => new Promise((resolve, reject) => {
+  const child = execFile(DOCKER, args, {encoding: 'utf8', windowsHide: true, timeout: 20000}, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+  if (input !== undefined) child.stdin.end(input);
 });
 
 // 컨테이너가 그 일꾼의 것인지: 오픈클로가 붙인 꼬리표(openclaw.sessionKey = agent:<일꾼>:…)나 연결된 폴더(workspace-<일꾼>)로 봄. 이름에는 일꾼 id가 없음(해시).
@@ -67,6 +69,15 @@ export async function browserTabs(name, docker = runDocker, {show = false, url =
   } catch {
     return null;
   }
+}
+// 사용자가 하루 앱의 입력칸에 적은 글·누른 단추를 브라우저에 대신 넣음(xdotool, 이미지 4부터). 폰에서는 화면 창 안에서 자판이 안 올라와서(2026-12-14 사용자 확인).
+// 글은 표준 입력으로만 넘기고 어디에도 남기지 않음(아이디·비밀번호일 수 있음). 하루(GPT)·일꾼을 거치지 않음.
+export const TYPE_MAX = 500;
+export const VIEW_KEYS = {enter: 'Return', backspace: 'BackSpace', tab: 'Tab', bigger: 'ctrl+plus', smaller: 'ctrl+minus', normal: 'ctrl+0'};
+export async function typeInBrowser(name, docker = runDocker, {text = '', key = ''} = {}) {
+  const base = ['exec', '-i', '-e', 'DISPLAY=:1', name, 'xdotool'];
+  if (key) await docker([...base, 'key', '--clearmodifiers', VIEW_KEYS[key]]);
+  else await docker([...base, 'type', '--delay', '25', '--file', '-'], {input: text});
 }
 // 기억해 둘 수 있는 로그인 주소: https, 이름으로 된 바깥 사이트만 (집 안 주소·IP는 안 받음 — 브라우저도 따로 막음)
 export function loginUrl(value) {
@@ -160,6 +171,20 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     return {site: site || '', name: target?.name || '', view, password: found.password};
   }
 
+  // 시트의 입력칸·단추 → 그 계정 브라우저에 글자·단추 넣기 {text} 또는 {key}
+  async function type(account, {text, key} = {}) {
+    const words = typeof text === 'string' ? text : '';
+    if (key ? !Object.hasOwn(VIEW_KEYS, key) : !words || words.length > TYPE_MAX || /[\u0000-\u001f]/.test(words)) throw new ApiError(400, key ? '모르는 단추예요.' : `넣을 글을 ${TYPE_MAX}자 안으로 적어 주세요.`);
+    const found = await findBrowser(workerIdFor(account.id), docker);
+    if (!found) throw new ApiError(404, '브라우저가 꺼져 있어요. 닫고 다시 열어 주세요.');
+    try {
+      await typeInBrowser(found.name, docker, key ? {key} : {text: words});
+    } catch {
+      throw new ApiError(502, '브라우저에 넣지 못했어요. 다시 해 주세요.');
+    }
+    return {ok: true};
+  }
+
   const refuse = (res, status, message) => { res.writeHead(status, {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}); res.end(message); };
 
   // 화면 창의 파일 보내기 (GET만, 그 계정 일꾼의 컨테이너에서)
@@ -206,6 +231,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
   const routes = [
     {method: 'GET', path: '/api/browser/sites', access, core: true, handle: () => ({available: available(), sites: Object.entries(SITES).map(([id, site]) => ({id, name: site.name}))})},
     {method: 'POST', path: '/api/browser/open', access, core: true, handle: ({body, account}) => open(account, body || {})},
+    {method: 'POST', path: '/api/browser/type', access, core: true, handle: ({body, account}) => type(account, body || {})},
   ];
-  return {routes, passthrough: {prefix: VIEW_PREFIX, handle, upgrade}, open, loginWall};
+  return {routes, passthrough: {prefix: VIEW_PREFIX, handle, upgrade}, open, loginWall, type};
 }

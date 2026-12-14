@@ -47,7 +47,7 @@ const SANDBOX_OFF = {mode: 'off'};
 // 사용자가 사이트(네이버)에 로그인해 두고 대신 시키는 일을 계정별로 나누려고 옮김. allowHostControl을 끄면 미니서버 브라우저 프로필은 '없는 프로필'로 거절됨(시험으로 확인).
 // 로그인을 남기려고 프로필 폴더를 그 일꾼 작업 폴더 안(.browser-profile)에 연결 — 기본 위치는 메모리라 컨테이너가 꺼지면 사라짐. 작업 폴더 밖 경로는 오픈클로가 따로 허락을 요구해 안에 둠.
 // 이미지는 scripts/worker-browser/Dockerfile (오픈클로 브라우저 이미지 + 시작할 때 잠금 파일 지우기 + 미니서버·집 안 망 주소 차단). 로그인은 사용자가 설정 › 사이트 로그인 화면(하루 서버가 중계)에서 직접.
-export const BROWSER_IMAGE = 'haru-worker-browser:3';
+export const BROWSER_IMAGE = 'haru-worker-browser:4';
 export const BROWSER_PROFILE_DIR = '.browser-profile';
 const SANDBOX_TMPFS = ['/tmp', '/var/tmp', '/run']; // 오픈클로 기본값(적으면 기본값을 대신하므로 같이 적음)
 export const BROWSER_PROFILE_MOUNT = '/tmp/openclaw-home/.chrome';

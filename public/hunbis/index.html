@@ -172,7 +172,20 @@
   <dialog id="site-sheet" class="sheet">
     <div class="sheet-grip"></div>
     <h2 tabindex="-1" autofocus>로그인</h2>
-    <p>하루의 브라우저 화면이에요. 여기에 직접 로그인하면 하루가 이어서 일해요. 빈 화면이면 닫고 하루에게 다시 시켜 주세요.</p>
+    <p>하루의 브라우저 화면이에요. 화면에서 입력할 칸을 누른 뒤, 아래 칸에 적고 '넣기'를 누르세요.</p>
+    <!-- 폰에서는 화면 창 안에서 자판이 안 올라와서, 여기 적은 글을 서버가 브라우저에 대신 넣음. 자판에 가리지 않게 화면보다 위에 둠 -->
+    <form id="site-type" class="site-type" autocomplete="off">
+      <input id="site-text" type="text" placeholder="여기에 적기" aria-label="브라우저에 넣을 글" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="500" enterkeyhint="send">
+      <button type="button" id="site-hide" class="site-key" aria-pressed="false">가리기</button>
+      <button type="submit" class="site-key site-put">넣기</button>
+    </form>
+    <div class="site-keys">
+      <button type="button" class="site-key" data-key="backspace">지우기</button>
+      <button type="button" class="site-key" data-key="tab">다음 칸</button>
+      <button type="button" class="site-key" data-key="enter">엔터</button>
+      <button type="button" class="site-key" data-key="smaller" aria-label="작게">−</button>
+      <button type="button" class="site-key" data-key="bigger" aria-label="크게">＋</button>
+    </div>
     <div id="site-frame" class="site-frame"></div>
     <div class="sheet-actions">
       <button type="button" id="site-close" class="secondary">닫기</button>

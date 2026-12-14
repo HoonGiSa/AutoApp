@@ -18,7 +18,9 @@ const container = (name, workerId, port, extra = {}) => ({Name: `/${name}`, Conf
   Mounts: [], NetworkSettings: {Ports: {'6080/tcp': [{HostIp: '127.0.0.1', HostPort: String(port)}]}}, ...extra});
 const inspected = (all, args) => JSON.stringify(all.filter(one => args.includes(one.Name.slice(1))));
 // tabs: 브라우저에 열려 있는 탭 주소(배열을 넘기면 '새 탭 열기'가 여기에 더함)
-const fakeDocker = (port, {containers, tabs = ['https://nid.example.com/login']} = {}) => async args => {
+const typed = []; // 가짜 도커가 받은 글자·단추 넣기 (xdotool)
+const fakeDocker = (port, {containers, tabs = ['https://nid.example.com/login']} = {}) => async (args, {input} = {}) => {
+  if (args.includes('xdotool')) { typed.push({how: args.slice(args.indexOf('xdotool') + 1).join(' '), input}); return ''; }
   if (args[0] === 'exec') { // 진짜 브라우저처럼: show면 그 사이트 탭이 없을 때 새로 엶
     const at = args.indexOf('show');
     if (at >= 0) {
@@ -145,6 +147,25 @@ test('the login screen comes back even when the browser was restarted, and a bla
   assert.deepEqual(takeLoginUrl('쿠팡 로그인이 필요해요.\n장바구니 화면까지 갔어요.\n로그인 주소: https://login.coupang.com/login'), {text: '쿠팡 로그인이 필요해요.\n장바구니 화면까지 갔어요.', url: 'https://login.coupang.com/login'});
   assert.deepEqual(takeLoginUrl('다 했어요.'), {text: '다 했어요.', url: ''});
   assert.match(siteHint(), /맨 마지막 줄\*\*에 "로그인 주소:/);
+});
+
+test('what the user writes in the sheet is typed into their own browser, never left on a command line', async () => {
+  const t = await setup();
+  typed.length = 0;
+  try {
+    assert.deepEqual(await t.view.type(owner, {text: 'my id 한글'}), {ok: true});
+    assert.deepEqual(typed.at(-1), {how: 'type --delay 25 --file -', input: 'my id 한글'}, '글은 표준 입력으로만');
+    await t.view.type(owner, {key: 'enter'});
+    assert.equal(typed.at(-1).how, 'key --clearmodifiers Return');
+    await assert.rejects(t.view.type(owner, {key: 'ctrl+w'}), {status: 400}, '정해 둔 단추만');
+    await assert.rejects(t.view.type(owner, {text: ''}), {status: 400});
+    await assert.rejects(t.view.type(owner, {text: 'a'.repeat(501)}), {status: 400});
+    await assert.rejects(t.view.type(owner, {text: 'a' + String.fromCharCode(10) + 'b'}), {status: 400}, '줄바꿈 같은 제어 문자는 안 받음');
+    const response = await fetch(`http://127.0.0.1:${t.port}/api/browser/type`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({key: 'tab'})});
+    assert.equal(response.status, 200);
+  } finally { t.close(); }
+  const off = await setup({docker: async () => ''});
+  try { await assert.rejects(off.view.type(owner, {text: 'x'}), {status: 404}); } finally { off.close(); }
 });
 
 test('accounts without Haru, or without a running browser, get nothing', async () => {
