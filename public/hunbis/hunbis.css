@@ -468,3 +468,12 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .memory-remove { flex: none; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--danger); font-size: 13px; font-weight: 600; }
 .memory-count { margin: 10px 4px 0; font-size: 12px; color: var(--text-3); text-align: right; }
 .memory-empty { margin: 18px 0; font-size: 14px; color: var(--text-2); text-align: center; line-height: 1.6; }
+
+/* 사이트 로그인: 하루 답 안의 단추와, 하루의 브라우저 화면을 띄우는 시트 */
+.site-login { display: inline-block; margin: 6px 0 2px; padding: 9px 14px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600; }
+.site-login:disabled { opacity: .5; }
+#site-sheet { height: 92dvh; display: none; flex-direction: column; }
+#site-sheet[open] { display: flex; }
+.site-frame { flex: 1; min-height: 0; margin: 0 -8px 10px; border-radius: 12px; overflow: hidden; background: var(--fill); display: flex; align-items: center; justify-content: center; }
+.site-frame iframe { width: 100%; height: 100%; border: 0; }
+.site-wait { margin: 0; font-size: 14px; color: var(--text-2); }

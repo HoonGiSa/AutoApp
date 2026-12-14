@@ -59,17 +59,23 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
   const allowed = account => Boolean(account && canUse(account, HUNBIS));
 
   // 일꾼에게 그 사이트의 로그인 화면을 열게 함 → 브라우저 컨테이너가 없으면 이때 오픈클로가 만듦
+  // site가 없으면(하루가 일하다 로그인 화면을 만났을 때) 브라우저가 지금 보고 있는 화면을 그대로 보여 줌 — 일꾼이 로그인 화면을 연 채 멈춰 있음
   async function open(account, {site} = {}) {
-    const target = SITES[site];
-    if (!target) throw new ApiError(400, '아직 준비되지 않은 사이트예요.');
+    const target = site ? SITES[site] : null;
+    if (site && !target) throw new ApiError(400, '아직 준비되지 않은 사이트예요.');
     if (!available()) throw new ApiError(503, '이 서버에서는 사이트 로그인을 쓸 수 없어요(일꾼 전용 브라우저가 준비되지 않음).');
+    const view = `${VIEW_PREFIX}vnc.html?autoconnect=1&resize=scale&reconnect=1&path=websockify`;
+    if (!target) {
+      const running = await findBrowser(workerIdFor(account.id), docker);
+      if (running) return {site: '', name: '', view, password: running.password};
+    }
     if (opening.has(account.id)) throw new ApiError(409, '로그인 화면을 여는 중이에요. 잠시만 기다려 주세요.');
     opening.add(account.id);
     const workerId = workerIdFor(account.id);
     const session = `haru-view-${randomBytes(6).toString('hex')}`;
     try {
       await askHunbis({settings, agentId: workerId, session, fetchImpl, timeoutMs: OPEN_TIMEOUT_MS,
-        content: [{type: 'input_text', text: `브라우저 도구로 ${target.url} 을 여세요(profile·target은 지정하지 않음). 열기만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
+        content: [{type: 'input_text', text: `브라우저 도구로 ${target ? `${target.url} 을 여세요` : '브라우저를 켜고 지금 열려 있는 탭 목록만 확인하세요(열린 탭이 없으면 https://www.google.com 을 여세요)'}(profile·target은 지정하지 않음). 그것만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
     } catch {
       // 일꾼이 답을 못 해도 브라우저는 떠 있을 수 있어 아래에서 다시 확인
     } finally {
@@ -80,7 +86,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     if (!found) throw new ApiError(502, '브라우저를 켜지 못했어요. 잠시 뒤에 다시 해 주세요. 계속 안 되면 미니서버의 도커가 켜져 있는지 확인이 필요해요.');
     log('사이트 로그인 화면: 열림'); // 누구인지·어느 사이트인지는 안 남김
     // path는 화면 창이 지금 폴더(/browser-view/) 기준으로 붙임 → 'websockify'만 (앞 폴더까지 적으면 주소가 겹침, 2026-12-14 확인)
-    return {site, name: target.name, view: `${VIEW_PREFIX}vnc.html?autoconnect=1&resize=scale&reconnect=1&path=websockify`, password: found.password};
+    return {site: site || '', name: target?.name || '', view, password: found.password};
   }
 
   const refuse = (res, status, message) => { res.writeHead(status, {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}); res.end(message); };
@@ -95,7 +101,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     if (!found) return refuse(res, 404, '브라우저가 꺼져 있어요. 설정 › 사이트 로그인에서 다시 열어 주세요.');
     const upstream = request({host: '127.0.0.1', port: found.port, path: `/${path || 'vnc.html'}`, method: 'GET', agent: false, headers: {host: `127.0.0.1:${found.port}`, connection: 'close'}}, from => { // 연결을 남겨 두지 않음
       res.writeHead(from.statusCode || 502, {'Content-Type': from.headers['content-type'] || 'application/octet-stream', 'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "frame-ancestors 'none'"});
+        'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "frame-ancestors 'self'"}); // 하루 대화창의 로그인 시트(같은 주소)에만 넣을 수 있음
       from.pipe(res);
     });
     upstream.on('error', () => { if (!res.headersSent) refuse(res, 502, '브라우저 화면에 닿지 못했어요.'); else res.destroy(); });

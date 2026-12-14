@@ -8,7 +8,7 @@ import {createApp} from '../core/app.mjs';
 import {createBrowserView, findBrowser, ownedBy, VIEW_PREFIX} from '../core/hunbis/browser-view.mjs';
 import {workerIdFor} from '../core/hunbis/names.mjs';
 import {BROWSER_IMAGE, browserState, browserWanted, removeBrowserContainers, workerSandbox, WORKER_SANDBOX} from '../scripts/hunbis-sync.mjs';
-import {mentionsNaver, naverHint, OWN_BROWSER} from '../core/hunbis/work.mjs';
+import {mentionsNaver, naverHint, OWN_BROWSER, reportPrompt, siteHint} from '../core/hunbis/work.mjs';
 
 const owner = {id: 'user-aaaa1111', role: 'member', features: ['hunbis'], status: 'active'};
 const stranger = {id: 'user-bbbb2222', role: 'member', features: [], status: 'active'};
@@ -104,6 +104,8 @@ test('the view files and the screen connection reach only the signed-in account\
     assert.equal(opened.password, 'view=pass');
     assert.match(opened.view, /^\/browser-view\/vnc\.html\?autoconnect=1.*path=websockify$/);
     await assert.rejects(t.view.open(owner, {site: 'bank'}), {status: 400});
+    const now = await t.view.open(owner, {});
+    assert.deepEqual([now.site, now.password], ['', 'view=pass'], '사이트를 안 정하면 브라우저가 지금 보고 있는 화면 그대로');
   } finally {
     t.close();
   }
@@ -169,9 +171,14 @@ test('the worker browser image keeps the browser off the mini server, the home n
 test('the worker gets the own-browser Naver rules only when Naver comes up', () => {
   assert.equal(mentionsNaver('블로그 글 써 줘'), false);
   assert.equal(mentionsNaver('네이버에서 볼펜 담아 줘'), true);
+  const site = siteHint();
+  assert.match(site, /profile·target은 지정하지 않음/);
+  assert.match(site, /그 로그인 화면을 연 채로/, '어느 사이트든 로그인 화면에서 멈추고 보고');
+  assert.match(site, /마지막 단추 바로 앞에서 멈추고/);
   const hint = naverHint(OWN_BROWSER);
-  assert.match(hint, /profile·target은 지정하지 않음/);
-  assert.match(hint, /설정 › 사이트 로그인에서 네이버에 로그인해 주세요/);
-  assert.match(hint, /마지막 단추 바로 앞에서 멈추고/);
-  assert.doesNotMatch(hint, /\(own\)/);
+  assert.match(hint, /search\.naver\.com/);
+  assert.doesNotMatch(hint, /\(own\)|마지막 단추/, '같이 쓰는 규칙은 siteHint에만');
+  assert.match(naverHint('haru-shop'), /마지막 단추 바로 앞에서 멈추고/, '옛 프로필 방식은 규칙을 함께');
+  assert.match(reportPrompt({task: 't', ok: true, text: '쿠팡 로그인이 필요해요.'}), /\[로그인 화면 열기\]/);
+  assert.doesNotMatch(reportPrompt({task: 't', ok: true, text: '다 했어요.'}), /로그인 화면 열기/);
 });

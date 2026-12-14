@@ -168,6 +168,18 @@
     </div>
   </dialog>
 
+  <!-- 사이트 로그인: 하루 답의 '로그인 화면 열기' 단추 → 이 계정 전용 브라우저 화면을 시트 안에 띄움 (hunbis.js) -->
+  <dialog id="site-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>로그인</h2>
+    <p>하루의 브라우저 화면이에요. 여기에 직접 로그인하면 하루가 대신 일할 수 있어요.</p>
+    <div id="site-frame" class="site-frame"></div>
+    <div class="sheet-actions">
+      <button type="button" id="site-close" class="secondary">닫기</button>
+      <button type="button" id="site-done" class="primary-button">로그인했어요</button>
+    </div>
+  </dialog>
+
   <!-- 대화방 설정 -->
   <dialog id="settings-sheet" class="sheet">
     <div class="sheet-grip"></div>

@@ -31,3 +31,12 @@ test('tables and rules are drawn, and cells stay safe', () => {
   assert.equal(renderMarkdown('| a | b |\n|---|'), '<p>| a | b |<br>|---|</p>');
   assert.equal(renderMarkdown('- 하나\n- 둘'), '<ul><li>하나</li><li>둘</li></ul>');
 });
+
+test('a site login mark becomes a button, and nothing else in brackets does', () => {
+  const html = renderMarkdown('네이버 로그인이 필요해요.\n[네이버 로그인]\n[은행 로그인] `[네이버 로그인]`');
+  assert.equal(html.match(/<button/g).length, 1);
+  assert.ok(html.includes('<button type="button" class="site-login" data-site="naver">네이버 로그인 화면 열기</button>'));
+  assert.ok(html.includes('[은행 로그인]'), '모르는 사이트는 글자 그대로');
+  assert.ok(html.includes('<code>[네이버 로그인]</code>'));
+  assert.ok(renderMarkdown('쿠팡 로그인이 필요해요.\n\n[로그인 화면 열기]').includes('<button type="button" class="site-login" data-site="">로그인 화면 열기</button>'), '어느 사이트든 지금 화면 열기');
+});

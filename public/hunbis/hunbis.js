@@ -809,6 +809,37 @@ copySheet.addEventListener('close', () => setHolding(false));
 log.addEventListener('click', event => {
   if (press?.fired) { event.preventDefault(); event.stopPropagation(); press = null; }
 }, true);
+// 사이트 로그인 단추(하루가 '[네이버 로그인]'이라고 적은 자리, markdown.js): 이 계정 전용 브라우저의 화면을 시트 안에 띄웁니다.
+// 비밀번호는 그 화면에 직접 넣으므로 대화(하루)로 가지 않습니다. 화면 창 비밀번호는 주소 조각(#)으로만 넘깁니다.
+const siteSheet = document.getElementById('site-sheet');
+const siteFrame = document.getElementById('site-frame');
+log.addEventListener('click', async event => {
+  const button = event.target.closest('.site-login');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  siteSheet.querySelector('h2').textContent = button.dataset.site ? button.textContent.replace(' 화면 열기', '') : '로그인';
+  siteFrame.replaceChildren(Object.assign(document.createElement('p'), {className: 'site-wait', textContent: '브라우저를 켜는 중이에요. 20초쯤 걸려요…'}));
+  siteSheet.showModal();
+  try {
+    const {view, password} = await (await postJson('/api/browser/open', button.dataset.site ? {site: button.dataset.site} : {})).json();
+    if (!siteSheet.open) return;
+    siteFrame.replaceChildren(Object.assign(document.createElement('iframe'), {title: '하루의 브라우저 화면', src: `${view}#password=${encodeURIComponent(password)}`}));
+  } catch (error) {
+    if (siteSheet.open) siteSheet.close();
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+siteSheet.addEventListener('close', () => siteFrame.replaceChildren()); // 닫으면 화면 연결도 끊음
+document.getElementById('site-close').addEventListener('click', () => siteSheet.close());
+// '로그인했어요': 시트를 닫고 그 말을 대신 보내 하루가 하던 일을 이어서 하게 함 (하루가 답하는 중이면 직접 말해 달라고 안내)
+const SITE_DONE_TEXT = '로그인했어요. 이어서 진행해 주세요.';
+document.getElementById('site-done').addEventListener('click', async () => {
+  siteSheet.close();
+  const result = await sendMessage({text: SITE_DONE_TEXT});
+  if (!result.sent) toast('하루의 답이 끝나면 "로그인했어요"라고 말해 주세요.');
+});
 // 컴퓨터: 오른쪽 클릭 (글을 드래그해 고른 상태면 브라우저 기본 메뉴 그대로)
 log.addEventListener('contextmenu', event => {
   const bubble = event.target.closest('.bubble');
