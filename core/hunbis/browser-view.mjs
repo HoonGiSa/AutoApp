@@ -38,7 +38,38 @@ export function ownedBy(info, workerId) {
   return (info?.Mounts || []).some(mount => String(mount.Source || '').toLowerCase().split(/[\\/]/).includes(`workspace-${id}`));
 }
 
-// 그 일꾼의 켜져 있는 브라우저 컨테이너 찾기 → {port, password} | null
+// 컨테이너 안에서 크로미움에게 직접 물음(일꾼·AI를 안 거침, 1초 안쪽): 열린 탭 주소 목록, 새 탭으로 주소 열기.
+// 크로미움의 조종 포트는 컨테이너 안 127.0.0.1에만 열려 있음(오픈클로 시작 프로그램: 밖에 내는 포트 9222 + 1).
+const TAB_SCRIPT = [
+  'import sys, json, urllib.request',
+  "base = 'http://127.0.0.1:9223/json'",
+  "if sys.argv[1] == 'open':",
+  "    urllib.request.urlopen(urllib.request.Request(base + '/new?' + sys.argv[2], method='PUT'), timeout=5).read()",
+  "print(json.dumps([t.get('url', '') for t in json.loads(urllib.request.urlopen(base + '/list', timeout=5).read()) if t.get('type') == 'page']))",
+].join(String.fromCharCode(10));
+export async function browserTabs(name, docker = runDocker, openUrl = '') {
+  try {
+    const list = JSON.parse(await docker(['exec', name, 'python3', '-c', TAB_SCRIPT, openUrl ? 'open' : 'list', ...(openUrl ? [openUrl] : [])]));
+    return Array.isArray(list) ? list.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+// 기억해 둘 수 있는 로그인 주소: https, 이름으로 된 바깥 사이트만 (집 안 주소·IP는 안 받음 — 브라우저도 따로 막음)
+export function loginUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || !/^[a-z0-9.-]+[.][a-z]{2,}$/.test(host) || /(^|[.])(internal|local|lan|home|localdomain|ts[.]net)$/.test(host)) return '';
+    return url.href.length <= 2000 ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+const sameSite = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; } };
+const WALL_MS = 6 * 60 * 60 * 1000; // 기억한 로그인 주소를 쓰는 시간
+
+// 그 일꾼의 켜져 있는 브라우저 컨테이너 찾기 → {port, password, name} | null
 export async function findBrowser(workerId, docker = runDocker) {
   try {
     const names = (await docker(['ps', '--format', '{{.Names}}'])).split(/\r?\n/).map(name => name.trim()).filter(name => name.startsWith(BROWSER_PREFIX));
@@ -46,7 +77,7 @@ export async function findBrowser(workerId, docker = runDocker) {
     const info = JSON.parse(await docker(['inspect', ...names])).find(one => ownedBy(one, workerId));
     const port = Number(info?.NetworkSettings?.Ports?.[NOVNC_PORT]?.find(bind => ['127.0.0.1', '0.0.0.0', ''].includes(bind.HostIp ?? ''))?.HostPort);
     const password = (info?.Config?.Env || []).map(line => line.split(/=(.*)/s)).find(([key]) => key === PASSWORD_ENV)?.[1] || '';
-    return port > 0 && password ? {port, password} : null;
+    return port > 0 && password ? {port, password, name: String(info.Name || '').replace(/^[/]/, '')} : null;
   } catch {
     return null;
   }
@@ -57,6 +88,15 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
   const settings = gatewaySettings(env);
   const opening = new Set(); // 여는 중인 계정 (같은 계정이 두 번 누르지 않게)
   const allowed = account => Boolean(account && canUse(account, HUNBIS));
+  // 일하다 만난 로그인 화면의 주소(작업이 끝날 때 work.mjs가 알려 줌, 서버 메모리): 브라우저가 그 사이 새로 켜져 화면이 사라졌어도 다시 열어 주려고
+  const walls = new Map();
+  function loginWall(userId, value) {
+    const url = loginUrl(value);
+    if (url) walls.set(userId, {url, at: Date.now()});
+    return Boolean(url);
+  }
+  const wallOf = userId => { const wall = walls.get(userId); return wall && Date.now() - wall.at < WALL_MS ? wall.url : ''; };
+  const NOTHING = '열려 있는 로그인 화면이 없어요. 하루에게 그 일을 다시 시켜 주세요.';
 
   // 일꾼에게 그 사이트의 로그인 화면을 열게 함 → 브라우저 컨테이너가 없으면 이때 오픈클로가 만듦
   // site가 없으면(하루가 일하다 로그인 화면을 만났을 때) 브라우저가 지금 보고 있는 화면을 그대로 보여 줌 — 일꾼이 로그인 화면을 연 채 멈춰 있음
@@ -65,9 +105,17 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     if (site && !target) throw new ApiError(400, '아직 준비되지 않은 사이트예요.');
     if (!available()) throw new ApiError(503, '이 서버에서는 사이트 로그인을 쓸 수 없어요(일꾼 전용 브라우저가 준비되지 않음).');
     const view = `${VIEW_PREFIX}vnc.html?autoconnect=1&resize=scale&reconnect=1&path=websockify`;
+    const wall = target ? '' : wallOf(account.id);
     if (!target) {
+      // 브라우저가 켜져 있으면 일꾼을 안 거치고 바로: 로그인 화면이 그대로 있으면 그대로, 사라졌으면(브라우저가 새로 켜짐) 기억한 주소를 다시 엶. 빈 화면은 보여 주지 않음
       const running = await findBrowser(workerIdFor(account.id), docker);
-      if (running) return {site: '', name: '', view, password: running.password};
+      if (running) {
+        const tabs = await browserTabs(running.name, docker);
+        const real = (tabs || []).filter(url => /^https?:/.test(url));
+        if (wall ? real.some(url => sameSite(url, wall)) : real.length) return {site: '', name: '', view, password: running.password};
+        if (wall && await browserTabs(running.name, docker, wall)) return {site: '', name: '', view, password: running.password};
+        if (!wall && tabs) throw new ApiError(409, NOTHING);
+      } else if (!wall) throw new ApiError(409, NOTHING);
     }
     if (opening.has(account.id)) throw new ApiError(409, '로그인 화면을 여는 중이에요. 잠시만 기다려 주세요.');
     opening.add(account.id);
@@ -75,7 +123,7 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     const session = `haru-view-${randomBytes(6).toString('hex')}`;
     try {
       await askHunbis({settings, agentId: workerId, session, fetchImpl, timeoutMs: OPEN_TIMEOUT_MS,
-        content: [{type: 'input_text', text: `브라우저 도구로 ${target ? `${target.url} 을 여세요` : '브라우저를 켜고 지금 열려 있는 탭 목록만 확인하세요(열린 탭이 없으면 https://www.google.com 을 여세요)'}(profile·target은 지정하지 않음). 그것만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
+        content: [{type: 'input_text', text: `브라우저 도구로 ${target ? target.url : wall || 'https://www.google.com'} 을 여세요(profile·target은 지정하지 않음). 그것만 하고 다른 일은 하지 마세요. 화면의 글을 읽거나 입력하지 말고 "열었어요"라고만 답하세요.`}]});
     } catch {
       // 일꾼이 답을 못 해도 브라우저는 떠 있을 수 있어 아래에서 다시 확인
     } finally {
@@ -136,5 +184,5 @@ export function createBrowserView({env = process.env, docker = runDocker, fetchI
     {method: 'GET', path: '/api/browser/sites', access, core: true, handle: () => ({available: available(), sites: Object.entries(SITES).map(([id, site]) => ({id, name: site.name}))})},
     {method: 'POST', path: '/api/browser/open', access, core: true, handle: ({body, account}) => open(account, body || {})},
   ];
-  return {routes, passthrough: {prefix: VIEW_PREFIX, handle, upgrade}, open};
+  return {routes, passthrough: {prefix: VIEW_PREFIX, handle, upgrade}, open, loginWall};
 }

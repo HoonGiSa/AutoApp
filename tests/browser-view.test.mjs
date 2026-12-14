@@ -5,10 +5,10 @@ import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createApp} from '../core/app.mjs';
-import {createBrowserView, findBrowser, ownedBy, VIEW_PREFIX} from '../core/hunbis/browser-view.mjs';
+import {browserTabs, createBrowserView, findBrowser, loginUrl, ownedBy, VIEW_PREFIX} from '../core/hunbis/browser-view.mjs';
 import {workerIdFor} from '../core/hunbis/names.mjs';
 import {BROWSER_IMAGE, browserState, browserWanted, removeBrowserContainers, workerSandbox, WORKER_SANDBOX} from '../scripts/hunbis-sync.mjs';
-import {mentionsNaver, naverHint, OWN_BROWSER, reportPrompt, siteHint} from '../core/hunbis/work.mjs';
+import {mentionsNaver, naverHint, OWN_BROWSER, reportPrompt, siteHint, takeLoginUrl} from '../core/hunbis/work.mjs';
 
 const owner = {id: 'user-aaaa1111', role: 'member', features: ['hunbis'], status: 'active'};
 const stranger = {id: 'user-bbbb2222', role: 'member', features: [], status: 'active'};
@@ -17,7 +17,9 @@ const stranger = {id: 'user-bbbb2222', role: 'member', features: [], status: 'ac
 const container = (name, workerId, port, extra = {}) => ({Name: `/${name}`, Config: {Env: ['A=1', 'OPENCLAW_BROWSER_NOVNC_PASSWORD=view=pass'], Labels: {'openclaw.sessionKey': `agent:${workerId}:workspace:abc`}},
   Mounts: [], NetworkSettings: {Ports: {'6080/tcp': [{HostIp: '127.0.0.1', HostPort: String(port)}]}}, ...extra});
 const inspected = (all, args) => JSON.stringify(all.filter(one => args.includes(one.Name.slice(1))));
-const fakeDocker = (port, {containers} = {}) => async args => {
+// tabs: 브라우저에 열려 있는 탭 주소(배열을 넘기면 '새 탭 열기'가 여기에 더함)
+const fakeDocker = (port, {containers, tabs = ['https://nid.example.com/login']} = {}) => async args => {
+  if (args[0] === 'exec') { if (args.at(-2) === 'open') tabs.push(args.at(-1)); return JSON.stringify(tabs); }
   const mine = workerIdFor(owner.id);
   const all = containers || [container('openclaw-sbx-browser-11aa', 'haru-work-other', 1), container('openclaw-sbx-browser-22bb', mine, port), container('openclaw-sbx-workspace-33cc', mine, 2)];
   if (args[0] === 'ps') return all.map(one => one.Name.slice(1)).join('\n');
@@ -39,9 +41,9 @@ async function upstream() {
   return {server, seen, port: server.address().port};
 }
 
-async function setup({account = owner, docker} = {}) {
+async function setup({account = owner, docker, tabs} = {}) {
   const up = await upstream();
-  const view = createBrowserView({env: {OPENCLAW_GATEWAY_TOKEN: 'gw'}, docker: docker || fakeDocker(up.port), available: () => true, log: () => {},
+  const view = createBrowserView({env: {OPENCLAW_GATEWAY_TOKEN: 'gw'}, docker: docker || fakeDocker(up.port, {tabs}), available: () => true, log: () => {},
     fetchImpl: async () => new Response('data: {"type":"response.output_text.delta","delta":"열었어요"}\n\ndata: {"type":"response.completed"}\n\n', {headers: {'content-type': 'text/event-stream'}})});
   const env = {};
   const app = createApp({modules: [], env, auth: {identify: () => ({account, sessionId: 's'}), gatePage: () => null, routes: [], enabled: true}, routes: view.routes, passthrough: [view.passthrough]});
@@ -67,12 +69,12 @@ const wsRequest = (port, {origin, path = `${VIEW_PREFIX}websockify`} = {}) => ne
 
 test('the browser container of a worker is found by its label or mounted folder, never another worker\'s', async () => {
   const mine = workerIdFor(owner.id);
-  assert.deepEqual(await findBrowser(mine, fakeDocker(6080)), {port: 6080, password: 'view=pass'});
+  assert.deepEqual(await findBrowser(mine, fakeDocker(6080)), {port: 6080, password: 'view=pass', name: 'openclaw-sbx-browser-22bb'});
   assert.equal(await findBrowser(workerIdFor(stranger.id), fakeDocker(6080)), null, '다른 일꾼의 컨테이너는 못 찾음');
   assert.equal(await findBrowser(mine, fakeDocker(6080, {containers: [container('openclaw-sbx-workspace-33cc', mine, 2)]})), null, '명령 실행용 방은 아님');
   assert.equal(await findBrowser(mine, fakeDocker(6080, {containers: [container('openclaw-sbx-browser-1', `${mine}x`, 5)]})), null, '이름이 비슷한 일꾼 것도 아님');
   const byMount = container('openclaw-sbx-browser-2', '', 7, {Config: {Env: ['OPENCLAW_BROWSER_NOVNC_PASSWORD=p'], Labels: {}}, Mounts: [{Source: `C:\\state\\workspace-${mine}\\.browser-profile`}]});
-  assert.deepEqual(await findBrowser(mine, fakeDocker(0, {containers: [byMount]})), {port: 7, password: 'p'}, '꼬리표가 없으면 연결된 폴더로');
+  assert.deepEqual(await findBrowser(mine, fakeDocker(0, {containers: [byMount]})), {port: 7, password: 'p', name: 'openclaw-sbx-browser-2'}, '꼬리표가 없으면 연결된 폴더로');
   assert.equal(ownedBy(byMount, 'haru-work-zz'), false);
   assert.equal(await findBrowser(mine, async () => { throw new Error('도커 꺼짐'); }), null);
 });
@@ -109,6 +111,30 @@ test('the view files and the screen connection reach only the signed-in account\
   } finally {
     t.close();
   }
+});
+
+test('the login screen comes back even when the browser was restarted, and a blank screen is never shown', async () => {
+  const tabs = ['about:blank'];
+  const t = await setup({docker: null, tabs});
+  try {
+    await assert.rejects(t.view.open(owner, {}), {status: 409}, '기억한 주소도 열린 화면도 없으면 빈 화면 대신 안내');
+    assert.equal(t.view.loginWall(owner.id, 'http://192.168.0.1/login'), false);
+    assert.equal(t.view.loginWall(owner.id, 'https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fshopping.naver.com%2Fcart'), true);
+    const opened = await t.view.open(owner, {});
+    assert.equal(opened.password, 'view=pass');
+    assert.deepEqual(tabs, ['about:blank', 'https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fshopping.naver.com%2Fcart'], '사라진 로그인 화면을 일꾼 없이 다시 엶');
+    await t.view.open(owner, {});
+    assert.equal(tabs.length, 2, '이미 그 사이트 화면이면 또 열지 않음');
+  } finally { t.close(); }
+  assert.equal(loginUrl('https://user:pw@example.com/'), '');
+  assert.equal(loginUrl('https://host.docker.internal/x'), '');
+  assert.equal(loginUrl('https://10.0.0.1/'), '');
+  assert.equal(loginUrl('javascript:alert(1)'), '');
+  assert.equal(loginUrl(' https://login.coupang.com/login/login.pang '), 'https://login.coupang.com/login/login.pang');
+  assert.deepEqual(await browserTabs('x', async () => { throw new Error('꺼짐'); }), null);
+  assert.deepEqual(takeLoginUrl('쿠팡 로그인이 필요해요.\n장바구니 화면까지 갔어요.\n로그인 주소: https://login.coupang.com/login'), {text: '쿠팡 로그인이 필요해요.\n장바구니 화면까지 갔어요.', url: 'https://login.coupang.com/login'});
+  assert.deepEqual(takeLoginUrl('다 했어요.'), {text: '다 했어요.', url: ''});
+  assert.match(siteHint(), /맨 마지막 줄\*\*에 "로그인 주소:/);
 });
 
 test('accounts without Haru, or without a running browser, get nothing', async () => {
