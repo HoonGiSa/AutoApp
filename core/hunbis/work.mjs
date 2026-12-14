@@ -102,9 +102,15 @@ export function naverProfile(env, account) {
   }
   return '';
 }
+// 일꾼 전용 브라우저(격리 브라우저, 하루 동기화가 켬 — scripts/hunbis-sync.mjs)에서는 프로필을 지정하지 않음: 그 일꾼의 브라우저가 곧 그 계정의 것이고,
+// 로그인은 사용자가 설정 › 사이트 로그인(core/hunbis/browser-view.mjs)에서 해 둠. 로그인 여부를 서버가 모르므로 네이버 이야기가 나온 작업에만 붙임(profile = OWN_BROWSER).
+export const OWN_BROWSER = '(own)';
+export const mentionsNaver = text => /네이버|naver|스마트스토어/i.test(String(text || ''));
 export const naverHint = profile => !profile ? '' : [
-  `[네이버] 이 사용자의 네이버는 브라우저 프로필 "${profile}"에 로그인되어 있어요. 네이버 쇼핑·예약·페이·메일 일은 브라우저 도구의 profile 값을 "${profile}"로 해서 하고, 네이버 일이 아니면 이 프로필을 쓰지 마세요.`,
-  '- 이 프로필로는 주소가 naver.com 으로 끝나는 곳만 여세요. 다른 사이트로 넘어가는 링크는 따라가지 않아요.',
+  profile === OWN_BROWSER
+    ? '[네이버] 이 브라우저는 이 사용자 전용이고, 사용자가 네이버에 로그인해 두었을 수 있어요. 네이버 쇼핑·예약·페이 일은 브라우저 도구로 하세요(profile·target은 지정하지 않음). 로그인이 안 돼 있으면 로그인하려 하지 말고 멈춰서 "하루 앱의 설정 › 사이트 로그인에서 네이버에 로그인해 주세요"라고 보고해요.'
+    : `[네이버] 이 사용자의 네이버는 브라우저 프로필 "${profile}"에 로그인되어 있어요. 네이버 쇼핑·예약·페이·메일 일은 브라우저 도구의 profile 값을 "${profile}"로 해서 하고, 네이버 일이 아니면 이 프로필을 쓰지 마세요.`,
+  '- 네이버 일을 하는 동안에는 주소가 naver.com 으로 끝나는 곳만 여세요. 다른 사이트로 넘어가는 링크는 따라가지 않아요.',
   '- 상품은 네이버 통합검색(search.naver.com)에서 찾아 스마트스토어·브랜드스토어 상품 화면으로 가요. 쇼핑 검색 화면(search.shopping.naver.com)은 접속 제한이 걸리니 쓰지 않아요.',
   '- 장바구니 담기·찜·예약 가능한 시간 알아보기처럼 쉽게 되돌릴 수 있는 일은 끝까지 해요. 품절 등으로 부탁과 다르게 고른 것은 보고에 꼭 적어요.',
   '- 결제·주문·예약 신청·예약 확정·취소·환불·메일 보내기·삭제처럼 돈이 나가거나 되돌리기 번거로운 일은 마지막 단추 바로 앞에서 멈추고, 무엇을 하려는지(상품·옵션·수량·금액·배송비·가게·날짜·시간·인원 등)와 "이대로 진행할까요?"를 보고해요.',
@@ -185,8 +191,9 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       const attached = await messenger.attachedContent(account.id, job.conversationId).catch(() => []);
       const docs = await messenger.attachedDocs(account.id, job.conversationId).catch(() => []);
       const docHint = await placeDocs(inDir(account.id, job.id), job.id, docs).catch(() => '');
-      const naver = naverHint(naverProfile(env, account));
       const context = contextText(messenger.store.listMessages(account.id, job.conversationId, {limit: CONTEXT_MESSAGES + 4}).messages);
+      // 네이버 안내: 미니서버 프로필을 정해 둔 계정(옛 방식)은 그 프로필로, 아니면 일꾼 전용 브라우저로(네이버 이야기가 나온 작업에만, HARU_WORKER_BROWSER=0이면 안 붙임)
+      const naver = naverHint(naverProfile(env, account) || (env.HARU_WORKER_BROWSER !== '0' && mentionsNaver(`${job.task}\n${context}`) ? OWN_BROWSER : ''));
       const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl,
         content: [{type: 'input_text', text: `${WORK_HINT}\n${outHint(job.id)}${naver ? `\n\n${naver}` : ''}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}${context ? `\n\n${context}` : ''}\n\n[할 일]\n${job.task}`}, ...attached]});
       outcome = {ok: true, text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : text};

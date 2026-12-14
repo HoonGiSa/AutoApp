@@ -8,6 +8,7 @@ import {createBriefer} from './core/hunbis/briefing.mjs';
 import {createWork} from './core/hunbis/work.mjs';
 import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
 import {createMail} from './core/mail/service.mjs';
+import {createBrowserView} from './core/hunbis/browser-view.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
@@ -123,15 +124,17 @@ export function createServerApp(db, env = process.env) {
   // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
+  // 사이트 로그인 화면 중계: 일꾼 전용 브라우저의 화면을 그 계정에게만 보여 줘 직접 로그인하게 함 (core/hunbis/browser-view.mjs)
+  const view = createBrowserView({env, forgetSession: forget.forget});
   const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, mail.toolModule], talk});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...mail.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 
 export function startServer() {
   const serverApp = createServerApp(startDatabase());
   const host = process.env.HOST || '127.0.0.1';
   const port = Number(process.env.PORT || 4317);
-  return http.createServer(serverApp.handler).listen(port, host, () => {
+  return http.createServer(serverApp.handler).on('upgrade', serverApp.upgrade).listen(port, host, () => {
     console.log(`하루 실행 중: http://${host}:${port}`);
   });
 }

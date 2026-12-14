@@ -18,6 +18,7 @@ import {canUse, HUNBIS} from '../core/auth/access.mjs';
 import {DEFAULT_DB_PATH, openDb} from '../core/db.mjs';
 import {MCP_PATH} from '../core/hunbis/mcp.mjs';
 import {agentIdFor, serverFor, slugFor, workerIdFor} from '../core/hunbis/names.mjs';
+import {BROWSER_PREFIX, ownedBy} from '../core/hunbis/browser-view.mjs';
 
 const OPENCLAW = process.env.OPENCLAW_ENTRY || join(process.env.APPDATA || '', 'npm', 'node_modules', 'openclaw', 'openclaw.mjs');
 const STATE_DIR = join(homedir(), '.openclaw');
@@ -42,6 +43,19 @@ export const WORKER_SANDBOX = {mode: 'all', backend: 'docker', scope: 'agent', w
   docker: {image: SANDBOX_IMAGE, network: 'none', memory: '4g', memorySwap: '4g', cpus: 4, pidsLimit: 512},
   browser: {allowHostControl: true}};
 const SANDBOX_OFF = {mode: 'off'};
+// 일꾼의 격리 브라우저(2026-12-14): 일꾼마다 브라우저 컨테이너 하나. 미니서버 브라우저를 같이 쓰면(allowHostControl) 프로필 이름만 알아도 다른 계정의 로그인을 쓸 수 있어서,
+// 사용자가 사이트(네이버)에 로그인해 두고 대신 시키는 일을 계정별로 나누려고 옮김. allowHostControl을 끄면 미니서버 브라우저 프로필은 '없는 프로필'로 거절됨(시험으로 확인).
+// 로그인을 남기려고 프로필 폴더를 그 일꾼 작업 폴더 안(.browser-profile)에 연결 — 기본 위치는 메모리라 컨테이너가 꺼지면 사라짐. 작업 폴더 밖 경로는 오픈클로가 따로 허락을 요구해 안에 둠.
+// 이미지는 scripts/worker-browser/Dockerfile (오픈클로 브라우저 이미지 + 시작할 때 잠금 파일 지우기 + 미니서버·집 안 망 주소 차단). 로그인은 사용자가 설정 › 사이트 로그인 화면(하루 서버가 중계)에서 직접.
+export const BROWSER_IMAGE = 'haru-worker-browser:2';
+export const BROWSER_PROFILE_DIR = '.browser-profile';
+const SANDBOX_TMPFS = ['/tmp', '/var/tmp', '/run']; // 오픈클로 기본값(적으면 기본값을 대신하므로 같이 적음)
+export const BROWSER_PROFILE_MOUNT = '/tmp/openclaw-home/.chrome';
+export function workerSandbox(workerSpace, {browser = false} = {}) {
+  if (!browser) return WORKER_SANDBOX;
+  // 방 안(명령 실행·파일 도구)에서는 프로필 폴더가 빈 폴더로 보이게 가림(tmpfs) — 로그인 쿠키를 일꾼이 읽어 결과 파일이나 밖으로 내보내지 못하게
+  return {...WORKER_SANDBOX, docker: {...WORKER_SANDBOX.docker, tmpfs: [...SANDBOX_TMPFS, `/workspace/${BROWSER_PROFILE_DIR}`]}, browser: {enabled: true, image: BROWSER_IMAGE, allowHostControl: false, binds: [`${join(workerSpace, BROWSER_PROFILE_DIR)}:${BROWSER_PROFILE_MOUNT}:rw`]}};
+}
 // 격리 상태에서는 오픈클로가 도구를 따로 한 번 더 거름: 기본 허용에 웹 도구가 없어 다시 열어 줌.
 // 브라우저는 격리 전부터 일꾼이 쓰던 도구라 그대로 둠(미니서버의 브라우저를 씀, 위 allowHostControl) — 방 안 명령이 인터넷에 닿게 되는 것은 아님
 const SANDBOX_ALSO = ['web_search', 'web_fetch', 'pdf', 'browser'];
@@ -58,10 +72,10 @@ export function workerTools(servers, {sandbox = false} = {}) {
 // 방을 쓸 수 있는지: 'ready' = 도커가 켜져 있고 방 이미지가 있음, 'missing' = 도커가 없거나 이미지가 없음(또는 HARU_WORKER_SANDBOX=0),
 // 'unknown' = 도커가 설치돼 있지만 지금 꺼져 있어 모름(재부팅 뒤 윈도우에 로그인하기 전) → 지금 설정을 그대로 둠
 const DOCKER = process.env.HARU_DOCKER || join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'resources', 'bin', 'docker.exe');
-export function sandboxState({env = process.env, exists = existsSync, run = execFileSync} = {}) {
+export function sandboxState({env = process.env, exists = existsSync, run = execFileSync, image = SANDBOX_IMAGE} = {}) {
   if (env.HARU_WORKER_SANDBOX === '0' || !exists(DOCKER)) return 'missing';
   try {
-    run(DOCKER, ['image', 'inspect', SANDBOX_IMAGE, '--format', 'ok'], {stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 20000});
+    run(DOCKER, ['image', 'inspect', image, '--format', 'ok'], {stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 20000});
     return 'ready';
   } catch (error) {
     return /No such image/i.test(String(error?.stderr ?? '')) ? 'missing' : 'unknown';
@@ -69,6 +83,25 @@ export function sandboxState({env = process.env, exists = existsSync, run = exec
 }
 // 이번에 그 일꾼을 격리해 둘지 (모르면 지금 설정대로)
 export const sandboxWanted = (state, entry) => state === 'ready' || (state === 'unknown' && entry?.sandbox?.mode === 'all');
+
+// 격리 브라우저를 쓸 수 있는지: 방과 같은 방식으로 브라우저 이미지를 봄 (HARU_WORKER_BROWSER=0이면 안 씀 → 예전처럼 미니서버 브라우저)
+export const browserState = ({env = process.env, ...rest} = {}) => (env.HARU_WORKER_BROWSER === '0' ? 'missing' : sandboxState({env, ...rest, image: BROWSER_IMAGE}));
+export const browserWanted = (state, entry) => state === 'ready' || (state === 'unknown' && entry?.sandbox?.browser?.enabled === true);
+// 그 일꾼의 브라우저 컨테이너 지우기: 연결 폴더 같은 설정이 바뀌었는데 옛 컨테이너가 남아 있으면 그 일꾼의 요청이 모두 실패함('Sandbox mounts changed').
+// 오픈클로의 다시 만들기 명령은 게이트웨이를 멈춰야 해서 컨테이너만 지움 → 다음에 브라우저를 쓸 때 게이트웨이가 새로 만듦. 프로필 폴더(로그인)는 그대로.
+export const SANDBOX_PREFIX = 'openclaw-sbx-';
+export function removeBrowserContainers(workerId, {run = execFileSync, prefix = BROWSER_PREFIX} = {}) {
+  const options = {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30000};
+  try {
+    const names = String(run(DOCKER, ['ps', '-a', '--format', '{{.Names}}'], options)).split(/\r?\n/).map(name => name.trim()).filter(name => name.startsWith(prefix));
+    if (!names.length) return 0;
+    const mine = JSON.parse(String(run(DOCKER, ['inspect', ...names], options))).filter(info => ownedBy(info, workerId)).map(info => String(info.Name || '').replace(/^\//, ''));
+    for (const name of mine) run(DOCKER, ['rm', '-f', name], options);
+    return mine.length;
+  } catch {
+    return 0;
+  }
+}
 
 // 오픈클로 2026.12.2 윈도우 버그(이슈 #219336): 작업 폴더에 이 폴더들이 없으면 방을 만들다 'Invalid array length'로 실패 → 미리 만들어 둠
 export const SANDBOX_DIRS = [['skills'], ['.agents', 'skills'], ['.openclaw', 'sandbox-skills', 'skills']];
@@ -228,6 +261,7 @@ export function main() {
   applyRetention(report);
   const sandboxNow = sandboxState();
   if (sandboxNow === 'unknown') report.push('도커가 꺼져 있어 일꾼의 격리된 방 설정은 그대로 둠');
+  const browserNow = browserState();
 
   for (const account of users) {
     const agentId = agentIdFor(account.id);
@@ -263,12 +297,17 @@ export function main() {
     // 격리된 방: 켤 때는 방 설정을 먼저, 끌 때는 도구(명령 실행 차단)를 먼저 써서 '격리 없이 명령 실행이 열린' 순간이 없게 함
     const sandbox = sandboxWanted(sandboxNow, entries[workerId]);
     const tools = workerTools(users.map(u => serverFor(u.id)), {sandbox});
-    const wanted = sandbox ? {identity: {name: '하루 일꾼'}, sandbox: WORKER_SANDBOX, tools} : {identity: {name: '하루 일꾼'}, tools, sandbox: SANDBOX_OFF};
+    const browser = sandbox && browserWanted(browserNow, entries[workerId]);
+    if (browser) mkdirSync(join(workerSpace, BROWSER_PROFILE_DIR), {recursive: true});
+    const wanted = sandbox ? {identity: {name: '하루 일꾼'}, sandbox: workerSandbox(workerSpace, {browser}), tools} : {identity: {name: '하루 일꾼'}, tools, sandbox: SANDBOX_OFF};
     for (const [key, value] of Object.entries(wanted)) {
       if (key === 'sandbox' && !sandbox && !entries[workerId]?.sandbox) continue;
       if (JSON.stringify(entries[workerId]?.[key]) !== JSON.stringify(value)) {
         configSet(`agents.entries.${workerId}.${key}`, value);
-        if (key === 'sandbox') report.push(`${account.name}: 일꾼의 격리된 방 ${sandbox ? '켬 (명령 실행은 방 안에서만)' : '끔 (명령 실행 막음)'}`);
+        if (key === 'sandbox') {
+          report.push(`${account.name}: 일꾼의 격리된 방 ${sandbox ? `켬 (명령 실행은 방 안에서만${browser ? ', 브라우저도 일꾼 전용' : ''})` : '끔 (명령 실행 막음)'}`);
+          removeBrowserContainers(workerId, {prefix: SANDBOX_PREFIX}); // 설정이 바뀌면 옛 컨테이너(브라우저·명령 실행 방)는 못 씀 — 다음에 쓸 때 새로 만들어짐
+        }
       }
     }
   }

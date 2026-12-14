@@ -39,7 +39,9 @@ const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; co
 // routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
 //   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)
 //   ownResponse: 처리 함수가 res에 직접 응답을 씀 (파일 보내기, 답을 조금씩 흘려보내기)
-export function createApp({modules, env = process.env, auth = null, routes: extraRoutes = []}) {
+// passthrough: 주소 앞부분(prefix)이 맞는 요청을 통째로 넘겨받는 곳 [{prefix, handle(req, res, {url, account}), upgrade?(req, socket, head, {url, account})}]
+//   접속 주소 검사와 로그인 확인까지만 여기서 하고 권한은 받는 쪽이 봄 (사이트 로그인 화면 중계 — core/hunbis/browser-view.mjs)
+export function createApp({modules, env = process.env, auth = null, routes: extraRoutes = [], passthrough = []}) {
   const routes = new Map();
   const knownPaths = new Set();
   const loginOn = Boolean(auth?.enabled);
@@ -105,6 +107,8 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
     const url = new URL(req.url, 'http://localhost');
     try {
       const who = auth ? auth.identify(req) : {account: null, sessionId: null};
+      const pass = passthrough.find(item => url.pathname.startsWith(item.prefix));
+      if (pass) return await pass.handle(req, res, {url, account: who.account});
       if (url.pathname.startsWith('/api/')) {
         const route = findRoute(req.method, url.pathname);
         allow(route, who.account);
@@ -126,7 +130,20 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
     }
   }
 
-  return {api, handler};
+  // 웹소켓 연결(server.on('upgrade')): passthrough 가운데 upgrade가 있는 곳만 받고 나머지는 끊음
+  function upgrade(req, socket, head) {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const pass = isAllowedHost(req.headers.host) ? passthrough.find(item => item.upgrade && url.pathname.startsWith(item.prefix)) : null;
+      if (!pass) return socket.destroy();
+      const who = auth ? auth.identify(req) : {account: null};
+      Promise.resolve(pass.upgrade(req, socket, head, {url, account: who.account})).catch(() => socket.destroy());
+    } catch {
+      socket.destroy();
+    }
+  }
+
+  return {api, handler, upgrade};
 }
 
 function sendReply(res, reply) {

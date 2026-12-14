@@ -28,6 +28,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/messenger.mjs  하루 메신저 API(/api/hunbis/...): 대화 목록(이름 바꾸기·지우기), 대화 기록, 첨부 올리기·보기(data/uploads/), 보내기·답 흘려보내기·저장
   hunbis/work.mjs       하루의 뒤 작업: 하루 도구 hunbis_work_start·hunbis_work_list, 일꾼 비서에게 시키고 끝나면 그 대화에 하루 글로 결과 올리기 (아래 '하루(AI 비서) 규칙'의 뒤 작업)
   office.mjs            워드(.docx)·엑셀(.xlsx)·파워포인트(.pptx) 파일 만들기와 PDF용 HTML (마크다운·표 → 파일, ZIP 묶기 직접 구현) · pdf.mjs  PDF 만들기(엣지 'PDF로 인쇄'). 뒤 작업의 결과 파일에 씀
+  hunbis/browser-view.mjs  설정 › 사이트 로그인: 그 계정 일꾼의 격리 브라우저 화면을 중계(/api/browser/sites·open, /browser-view/ 파일·웹소켓 — core/app.mjs의 passthrough·upgrade). 아래 '로그인해서 대신 하기'
   hunbis/title.mjs      새 대화 제목 짓기: 첫 답이 끝난 뒤 뒤에서 하루에게 한 번 물어 제목을 바꿈 (묻는 글·답 다듬기)
   hunbis/forget-session.mjs  하루에서 지운 대화의 오픈클로 세션 지우기 (openclaw sessions delete, 미니서버에서만)
   hunbis/siri.mjs       시리 단축어로 묻기(/api/hunbis/ask, 시리 전용 토큰)와 시리 토큰 만들기·끊기
@@ -100,7 +101,7 @@ public/                 화면 (모든 화면이 같이 쓰는 파일만 이 위
 public/home/            홈: home.js(위젯 그리기·편집·추가), layout.js(위젯 배치 저장), push-nudge.js(이 기기 알림 켜기 띠), home.css
 public/apps/            기능 선택 화면 + apps.css, 순서는 사람마다(order.js, 길게 누르기·편집 → 다른 카드 위로 끌면 둘이 자리 바꿈, 계정별 저장)
 public/settings/        설정 첫 화면(항목 이름 + 지금 값 목록, summary.js) + settings.css
-  account/ display/ notifications/ voice/ mail/ widget/ location/ about/   항목별 하위 화면 (메일: 하루 권한 계정만, 지메일·네이버 메일을 앱 비밀번호로 연결·확인·끊기 / 계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
+  account/ display/ notifications/ voice/ mail/ sites/ widget/ location/ about/   항목별 하위 화면 (사이트 로그인(sites): 하루 권한 계정만, 네이버 등 자기 일꾼 브라우저에 직접 로그인하는 화면을 엶 / 메일: 하루 권한 계정만, 지메일·네이버 메일을 앱 비밀번호로 연결·확인·끊기 / 계정 정보: 이름·로그인 방법·로그인된 기기·로그아웃 /
                         화면: 테마·분위기·효과·계절 기간 / 알림(이 기기 백그라운드 알림) / 음성 대화(하루 권한 계정만, 말로 하루 부르기를 폰 종류별로 한 화면에: 아이폰 = 시리 단축어 토큰·만드는 법, 안드로이드 = '하루 음성' 앱 설치 안내(/voice/ 주소 복사 → 크롬에서 앱 설치 → 빅스비로 열기). 지금 폰에 맞는 쪽을 먼저 보여 줌) / 홈 화면 위젯(캘린더 권한 계정만, 위젯 토큰 + Scriptable 스크립트 haru-calendar.js를 주소·토큰 채워 복사. 그 스크립트는 그리는 코드 haru-calendar-draw.js를 하루에서 받아 실행 — 위젯 모양은 이 파일만 고치면 폰에 다시 붙여 넣지 않아도 바뀜) / 위치(대중교통 권한 계정만, 위치 토큰 + OwnTracks 설정 링크 owntracks:///config?inline=<base64>: 받는 주소·토큰·'큰 이동만'·저장한 길의 장소를 구역(150m)으로, 계산은 location/config.js, 받은 사건 목록. 아이폰 앱은 Remote Control › Allow external configuration을 켜야 링크를 받고, 구역을 rid로만 알아봐서 장소마다 고정 rid를 붙임. 토큰 없이 구역만 다시 넣기, 넣은 구역을 계정에 기억해 빠진 구역은 잘못된 좌표로 보내 지움(아이폰만)) / 하루 정보). 새 설정 항목도 하위 화면으로 추가하고,
                         제목 위에 <a class="back-link" href="/settings/">설정</a>을 둡니다 (‹ 화살표는 CSS가 그림, 뒤로·오른쪽 밀기는 shell.js가 처리)
 public/widget/calendar/ 안드로이드 홈 화면 위젯용 캘린더 화면(웹 페이지 위젯 앱이 띄움): 로그인 없이 열리고(TOKEN_PAGES) 주소의 #t=<위젯 토큰>으로
@@ -148,6 +149,7 @@ scripts/calendar-lunar-data.mjs  음력 표 만들기 (천문연 API, 한 번만
 scripts/transit-fast-transfer-data.mjs  빠른 환승 표 만들기 (공공데이터포털 '서울교통공사_서울 도시철도 환승정보' CSV → modules/transit/fast-transfer-data.mjs)
 scripts/hunbis-sync.mjs 미니서버에서 계정별 하루 비서 에이전트·작업 폴더·하루 MCP 연결·도구 정책을 오픈클로에 맞춤 (npm run hunbis:sync)
 scripts/worker-sandbox/Dockerfile  일꾼의 격리된 방에 넣는 프로그램 (미니서버에서 docker build -t haru-worker-sandbox:3 scripts/worker-sandbox, 먼저 오픈클로 기본 이미지 openclaw-sandbox:trixie-slim 필요)
+scripts/worker-browser/  일꾼의 격리 브라우저 이미지 (Dockerfile·block-private.pac·chromium-shim.sh, 미니서버에서 docker build -t haru-worker-browser:2 scripts/worker-browser, 먼저 오픈클로 브라우저 이미지 openclaw-sandbox-browser:trixie-slim 필요)
 scripts/hunbis-auth.mjs 미니서버에서 하루 로그인 복구: 사용 한도가 풀렸는데도 막혀 있을 때 (npm run hunbis:auth, 게이트웨이 멈춤·다시 켬까지 자동)
 scripts/update-minipc.mjs  노트북에서 미니서버 서버 갱신 (ssh로 아래 파일 실행)
 scripts/update-server.ps1  미니서버에서 받기 → 테스트 → 통과 시 재시작 → 응답 확인, 로그 5MB 넘으면 넘김
@@ -314,9 +316,15 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   작업을 시작하면 하루 서버가 원본을 일꾼 작업 폴더의 in/<작업 id>/ 에 넣어 줌(work.mjs placeDocs, 끝나면 지움) → 일꾼이 방 안의 python-docx·openpyxl·python-pptx·hwp5txt로 읽고, 고친 것은 같은 형식으로 out/에 직접 저장.
   .hwp는 글 읽기만(고친 결과는 워드·PDF로), .hwpx는 결과 형식에도 있음. 방 이미지 꼬리표는 3(옛 doc·xls·ppt 읽는 catdoc 추가). 소리·영상 파일은 아직 안 받음(받아쓰기 도구 없음, 크기).
   로그인·인증·캡차·결제·접속 차단을 만나면 멈추고 보고하게 함. 메일 발송·블로그 게시는 계정 연결이 없어 아직 초안까지만.
-  **로그인해서 대신 하기**(네이버, 2026-12-14): 사용자가 오픈클로 전용 브라우저 프로필에 직접 로그인해 둔 계정만(.env HARU_NAVER_PROFILES = 이메일=프로필,… — 프로필은 openclaw browser create-profile, 게이트웨이는 화면 없는 세션이라 로그인은 같은 프로필 폴더로 엣지를 직접 열어서). 그 계정의 일꾼에게 work.mjs naverHint를 붙임:
-  그 프로필로는 naver.com만, 상품은 통합검색(search.naver.com — 쇼핑 검색 화면은 자동 접속 제한), 장바구니처럼 되돌리기 쉬운 일은 끝까지, **결제·예약 확정처럼 돈이 나가거나 되돌리기 번거로운 일은 마지막 단추 앞에서 멈추고 정리해 물은 뒤 사용자가 진행하라고 해야**(사용자 결정), 결제는 승인이 있어도 비밀번호 화면 직전까지(비밀번호는 하루에게 안 줌), 캡차·차단은 멈추고 보고(돌아가지 않음 — UA 위장 등 금지).
-  안내 글로 지키는 것이지 코드로 막는 것이 아님, 오픈클로가 프로필을 비서별로 막지 않음 → 다른 계정으로 넓히기 전에 풀 것.
+  **로그인해서 대신 하기**(네이버, 2026-12-14): **일꾼마다 격리 브라우저**(오픈클로 sandbox.browser, 일꾼별 도커 컨테이너 — 하루 동기화 workerSandbox(…, {browser}), 이미지 haru-worker-browser:2 = scripts/worker-browser/)를 쓰고,
+  사용자가 **설정 › 사이트 로그인**에서 자기 브라우저 화면을 열어 직접 로그인함(core/hunbis/browser-view.mjs: 일꾼에게 로그인 화면을 열게 한 뒤 컨테이너의 화면 창(noVNC, 127.0.0.1에만 열림)을 하루 서버가 /browser-view/ 로 중계 —
+  하루 권한 계정의 자기 일꾼 컨테이너만(꼬리표 openclaw.sessionKey·연결 폴더로 찾음, 이름은 해시), 웹소켓은 같은 주소(Origin)에서 연 것만, 하루 쿠키는 컨테이너로 안 넘김, 화면 창 비밀번호는 그 계정에게만 주소 # 뒤로).
+  미니서버 브라우저는 일꾼이 못 씀(allowHostControl: false → 다른 계정 프로필을 이름으로 쓰는 길이 없음). 로그인은 일꾼 작업 폴더의 .browser-profile 에 남고(컨테이너를 새로 만들어도 유지), 명령 실행 방·파일 도구에서는 그 폴더가 빈 폴더로 보이게 가림(tmpfs).
+  브라우저는 미니서버(게이트웨이)·집 안 망·테일스케일 주소에 못 닿음: 주소 이동은 오픈클로 기본 정책(browser.ssrfPolicy — 사설망 허용을 켜지 말 것), 페이지 안 요청은 이미지의 차단 규칙(block-private.pac, 크로미움을 감싼 chromium-shim.sh).
+  하루 동기화가 이미지 유무로 정함(없거나 HARU_WORKER_BROWSER=0이면 예전처럼 미니서버 브라우저), 설정이 바뀐 일꾼의 옛 컨테이너는 지움(안 지우면 그 일꾼 요청이 500). 일꾼에게는 작업·앞 대화에 네이버가 나올 때 work.mjs naverHint를 붙임(로그인이 안 돼 있으면 설정 › 사이트 로그인을 안내하게).
+  옛 방식(.env HARU_NAVER_PROFILES = 이메일=프로필 — 미니서버의 오픈클로 프로필 지정)은 격리 브라우저가 꺼져 있을 때만 통함(켜지면 그 프로필은 거절되므로 줄을 지울 것). 새 사이트는 browser-view.mjs SITES에 더함.
+  규칙: naver.com만, 상품은 통합검색(search.naver.com — 쇼핑 검색 화면은 자동 접속 제한), 장바구니처럼 되돌리기 쉬운 일은 끝까지, **결제·예약 확정처럼 돈이 나가거나 되돌리기 번거로운 일은 마지막 단추 앞에서 멈추고 정리해 물은 뒤 사용자가 진행하라고 해야**(사용자 결정), 결제는 승인이 있어도 비밀번호 화면 직전까지(비밀번호는 하루에게 안 줌), 캡차·차단은 멈추고 보고(돌아가지 않음 — UA 위장 등 금지).
+  멈추고 묻는 규칙은 안내 글로 지키는 것이지 코드로 막는 것이 아님(계정 사이 분리는 위처럼 코드·설정으로 막음).
   오픈클로 하위 비서 기능(sessions_spawn)은 안 씀: 하루 앱은 질문 하나에 답 하나를 받는 연결이라 늦게 끝난 결과를 받을 곳이 없고, 기다리게 하면 네 번 중 한 번만 제대로 돌아옴(2026-12-11 시험). 그래서 하루 비서의 차단 목록은 그대로(group:sessions 포함).
 - 실시간 음성 대화(전화하듯 바로 대답·끼어들기)는 2026-12-09~10에 만들어 시험한 뒤 **걷어냄**(사용자 결정 2026-12-10). 이유: ChatGPT 로그인으로 쓰는 음성 모델(`gpt-live-1-codex`)은
   잡담만 직접 답하고(하루 비서 설정·도구 없음, 이름·존댓말은 시작 때 부탁 말을 소리로 들려주는 꼼수로 맞춤, 시작 10초), 도구가 필요한 질문은 비서에게 맡겨 9~12초로 기존 방식보다 느림.
