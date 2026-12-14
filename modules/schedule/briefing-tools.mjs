@@ -39,6 +39,7 @@ export function briefingTools({service}) {
     },
     {
       name: 'briefing_list',
+      readOnly: true,
       prefetch: briefingPrefetch,
       description: '사용자가 걸어 둔 브리핑 목록: slots(시간대 — id, 이름, 반복, 담긴 부탁 items, 꺼 둔 것은 off)와 once(한 번짜리). 브리핑을 고치거나 지우기 전에 씁니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},

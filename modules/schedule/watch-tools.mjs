@@ -38,6 +38,7 @@ export function watchTools({service}) {
     },
     {
       name: 'watch_list',
+      readOnly: true,
       prefetch: watchPrefetch,
       description: '사용자가 걸어 둔 감시 목록: id, 이름, 내용(task), 간격, 끝나는 날, 다음 확인 때(꺼져 있으면 off와 까닭 why), 마지막으로 확인한 결과(last). 감시를 고치거나 지우기 전에, 또는 지금 어떤지 물을 때 씁니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},

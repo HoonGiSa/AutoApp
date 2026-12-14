@@ -106,6 +106,7 @@ export function noticeLead(text, kind = '') {
   if (kind === 'failed') return '끝내지 못했어요';
   if (kind === 'done') return '작업이 끝났어요';
   if (kind === 'watch') return '감시 알림';
+  if (kind === 'nudge') return '하루가 먼저 챙겼어요';
   return '하루';
 }
 
@@ -129,6 +130,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   const pinOrder = list => [...list.filter(c => c.fixed), ...list.filter(c => c.pinned && !c.fixed).sort((a, b) => a.pinnedAt - b.pinnedAt), ...list.filter(c => !c.pinned)];
 
   // 하루 비서 대화: 계정마다 하나, 목록 맨 위에 고정되고 지워지지 않음. 사용자가 맡긴 일·지시를 한 대화에서 계속 이어 감 (기억은 memory.mjs)
+  const lookOnlyIds = new Set(); // 보는 도구만 쓸 수 있는 차례의 답 글 id (report의 readOnly)
   function ensureRoom(account) {
     const found = store.latestConversation(account.id, ROOM_SOURCE);
     if (found) return found;
@@ -301,7 +303,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // append: 하루의 답 바로 아래에 그대로 붙일 글(긴 작업 결과 — 하루가 통째로 다시 쓰느라 몇 분 걸리지 않게, work.mjs)
   // head: 답 맨 위에 그대로 붙일 줄(무슨 결과인지). quiet: 알림을 보내지 않음(부르는 쪽이 따로 보냄). 돌려주는 asked = 하루가 실제로 답했는지
   // kind: 알림 제목에 쓰는 결과 종류 — 'done'(작업이 끝남) · 'failed'(끝내지 못함). 승인·로그인이 필요한 결과는 글의 표시를 보고 알림이 스스로 구분(noticeLead)
-  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = ''}) {
+  // readOnly: 이 차례에는 하루가 보는 도구만 쓸 수 있음(MCP가 막음 — 먼저 챙기기). skip(답): true면 글을 올리지 않고 지움(알릴 것이 없다는 답) → {skipped: true}
+  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = '', readOnly = false, skip = null}) {
     const account = accounts.getAccount(given.id);
     const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
     if (!conversation) return null;
@@ -310,6 +313,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     const agentId = agentIdFor(account.id);
     let text = fallback;
     let asked = false;
+    let skipped = false;
+    if (readOnly) lookOnlyIds.add(reply.id);
     // 하루 비서 대화면 기억해 둔 것을 함께 (되풀이 작업·작업 결과도 사용자가 정한 방식대로)
     const lead = memory && conversation.source === ROOM_SOURCE ? `${memory.hint(account.id)}\n\n` : '';
     if (prompt) {
@@ -317,11 +322,18 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       try {
         text = await askHunbis({settings, agentId, session: conversation.session, content: [{type: 'input_text', text: lead + prompt}], fetchImpl});
         asked = true;
+        skipped = Boolean(skip?.(text));
         if (head) text = `${head}\n\n${text.trim()}`;
         if (append) text = `${text.trim()}\n\n${append}`;
       } catch { /* 하루가 정리하지 못하면 결과 글을 그대로 */ } finally {
         lastUsed.set(agentId, now());
       }
+    }
+    lookOnlyIds.delete(reply.id);
+    // 올리지 않는 답(알릴 것이 없음) 또는 올릴 글이 없음(하루가 답하지 못했고 대신 올릴 글도 없음): 답하던 글을 지움
+    if (skipped || (!String(text || '').trim() && !files.length)) {
+      store.removeMessage(account.id, reply.id);
+      return {ok: skipped, asked, skipped: true};
     }
     if (files.length) await mkdir(fileDir(account.id), {recursive: true});
     for (const file of files) {
@@ -480,5 +492,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, room: ensureRoom, lookOnly: userId => { const pending = store.pendingReply(userId, now()); return Boolean(pending && lookOnlyIds.has(pending.id)); }, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
 }

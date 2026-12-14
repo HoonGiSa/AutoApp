@@ -137,6 +137,7 @@ export function calendarTools({service, now = () => Date.now()}) {
   return [
     {
       name: 'events',
+      readOnly: true,
       prefetch: ({text}) => calendarPrefetch({text, now: now()}),
       warm: () => ({}), // 깨울 때 오늘 일정 + 올해 공휴일(천문연구원)을 받아 둠
       description: '사용자의 하루 캘린더 일정을 날짜 범위로 봅니다 (내 캘린더 + 공유 캘린더, 반복 일정은 회차별로). '
@@ -277,6 +278,7 @@ export function calendarTools({service, now = () => Date.now()}) {
     },
     {
       name: 'lunar',
+      readOnly: true,
       description: '양력 ↔ 한국 음력 바꾸기 (한국천문연구원 자료, 1990~2050년). solar(YYYY-MM-DD)를 주면 음력, lunar(YYYY-MM-DD, 윤달이면 leap: true)를 주면 양력.',
       input: {
         type: 'object',
@@ -297,6 +299,7 @@ export function calendarTools({service, now = () => Date.now()}) {
     },
     {
       name: 'calendars',
+      readOnly: true,
       description: '사용자의 하루 캘린더 목록 (이름, 기본 캘린더, 내 권한, 함께 보는 사람).',
       input: {type: 'object', properties: {}, additionalProperties: false},
       run: async ({account}) => ({

@@ -444,6 +444,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     },
     {
       name: 'work_list',
+      readOnly: true,
       description: '뒤에서 하고 있는 작업 목록(무슨 일인지, 몇 분째인지). 사용자가 아까 시킨 일이 어떻게 됐는지 물을 때 씁니다. 끝난 작업은 목록에 없고 결과가 이미 대화에 올라와 있습니다.',
       input: {type: 'object', properties: {}},
       run: ({account}) => ({

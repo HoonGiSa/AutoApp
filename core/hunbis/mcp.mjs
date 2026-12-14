@@ -31,6 +31,7 @@ export function userDataReader(settings, userId) {
   };
 }
 
+export const LOOK_ONLY = '지금은 하루가 먼저 살펴보는 차례라 보는 도구만 쓸 수 있어요. 만들기·고치기·지우기·보내기·작업 시작은 사용자가 그러라고 한 뒤에 할 수 있으니, 지금은 제안만 해 주세요.';
 export function collectTools(modules) {
   return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
 }
@@ -55,9 +56,12 @@ export function createMcpRoutes({db, store, modules, talk = () => null}) {
     const tool = visible(found.account).find(t => t.fullName === params?.name);
     if (!tool) return {content: [{type: 'text', text: '쓸 수 없는 도구예요.'}], isError: true};
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    // 보기만 하는 차례(먼저 챙기기 — 사용자가 시키지 않았는데 하루가 살펴보는 때): 도구 정의에 readOnly: true가 있는 것만. 새 도구는 적지 않으면 막힘
+    const info = talk(found.account);
+    if (info?.readOnly && !tool.readOnly) return {content: [{type: 'text', text: LOOK_ONLY}], isError: true};
     store.audit({userId: found.account.id, via: 'hunbis', action: 'tool', detail: {tool: tool.fullName}});
     try {
-      const result = await tool.run({args, account: found.account, userData: userData(found.account.id), talk: talk(found.account)});
+      const result = await tool.run({args, account: found.account, userData: userData(found.account.id), talk: info});
       const text = JSON.stringify(result);
       return {content: [{type: 'text', text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(생략)` : text}]};
     } catch (error) {

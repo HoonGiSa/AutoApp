@@ -101,6 +101,11 @@ export function createMessengerStore(db) {
       return toMessage({id, role, text, status, created_at: now});
     },
 
+    // 올리지 않기로 한 글 지우기 (먼저 챙기기에서 하루가 알릴 것이 없다고 답했을 때)
+    removeMessage(userId, id) {
+      return run('DELETE FROM chat_messages WHERE user_id = ? AND id = ?', userId, id).changes > 0;
+    },
+
     finishMessage(id, {text, status}) {
       run('UPDATE chat_messages SET text = ?, status = ? WHERE id = ?', text, status, id);
     },

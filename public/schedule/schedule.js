@@ -22,7 +22,8 @@ function nextRow(item) {
 
 async function load() {
   try {
-    const [notices, briefings, watches] = await Promise.all([getJson('/api/schedule/list'), getJson('/api/schedule/briefing/list'), getJson('/api/schedule/watch/list')]);
+    const [notices, briefings, watches, nudge] = await Promise.all([getJson('/api/schedule/list'), getJson('/api/schedule/briefing/list'), getJson('/api/schedule/watch/list'), getJson('/api/schedule/nudge')]);
+    $('nudge-value').textContent = !nudge.allowed ? '' : nudge.on ? nudge.times.join(' · ') : '꺼짐';
     const open = notices.items.filter(item => !item.done);
     showPause(notices.paused === true);
     $('notice-count').textContent = `${open.length}/${notices.limit}`;

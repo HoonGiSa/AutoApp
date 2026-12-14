@@ -85,6 +85,7 @@ export function weatherTools({findPlace, current, past, now = () => Date.now()})
   return [
     {
       name: 'weather',
+      readOnly: true,
       prefetch: weatherPrefetch,
       warm: () => ({}), // 깨울 때 저장한 첫 지역 날씨를 받아 둠 (날씨 모듈이 10분 캐시)
       description: '한국 지역의 현재 날씨, 시간별·주간 예보, 미세먼지, 자외선, 일출·일몰을 기상청 자료로 알려줍니다. '
@@ -103,6 +104,7 @@ export function weatherTools({findPlace, current, past, now = () => Date.now()})
     },
     {
       name: 'past',
+      readOnly: true,
       prefetch: ({text, userData}) => pastPrefetch({text, userData, now: now()}),
       warm: () => ({from: kstDate(now(), -1)}), // 깨울 때 저장한 첫 지역의 어제 관측값 (3시간 캐시)
       description: '지난 날씨(어제까지)를 기상청 지상관측(ASOS)으로 실제 잰 값으로 알려줍니다: 최저·최고·평균기온(시각), 강수량·강수 시간, 눈, 습도, 바람, 구름, 일조, 일기 현상. '

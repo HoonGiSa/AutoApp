@@ -42,6 +42,7 @@ export function scheduleTools({service, now = () => Date.now(), pause = null}) {
     },
     {
       name: 'list',
+      readOnly: true,
       prefetch: schedulePrefetch,
       description: '사용자가 걸어 둔 예약 알림 목록 (id, 글, 다음에 울릴 때, 반복, 꺼 둔 것은 off). 예약을 지우거나 확인하기 전에 씁니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},

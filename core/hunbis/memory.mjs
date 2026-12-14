@@ -67,6 +67,7 @@ export function createMemory({db, now = Date.now}) {
     },
     {
       name: 'memory_list',
+      readOnly: true,
       description: '기억해 둔 것 목록(번호·내용). 지우기 전에 번호를 확인할 때 씁니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},
       run: ({account}) => ({memory: numbered(list(account.id)), max: MEMORY_MAX}),

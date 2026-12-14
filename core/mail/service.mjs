@@ -343,12 +343,14 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
   const tools = [
     {
       name: 'mail_boxes',
+      readOnly: true,
       description: '사용자가 하루에 연결해 둔 메일함(지메일·네이버 메일) 목록입니다. 연결이 없으면 설정 › 메일에서 연결하라고 안내하세요.',
       input: {type: 'object', properties: {}, additionalProperties: false},
       run: ({account}) => ({boxes: store.listOf(account.id).map(box => ({box: box.address, kind: PROVIDERS[box.provider].name}))}),
     },
     {
       name: 'mail_search',
+      readOnly: true,
       description: '받은편지함에서 메일을 찾습니다(보낸 사람·제목·날짜만 돌려줌, 최신순). "○○에서 온 메일", "오늘 온 메일", "안 읽은 메일"에 씁니다. 조건을 안 주면 최근 메일.',
       input: {type: 'object', properties: {
         box: text('메일 주소나 gmail·naver (비우면 연결된 모든 메일함)'), from: text('보낸 사람 이름이나 주소 일부'), subject: text('제목에 든 말'), text: text('제목·본문에 든 말'),

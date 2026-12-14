@@ -7,6 +7,7 @@ import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createBriefer} from './core/hunbis/briefing.mjs';
 import {gatewaySettings} from './core/hunbis/gateway.mjs';
 import {createProgress} from './core/hunbis/progress.mjs';
+import {createNudger} from './core/hunbis/nudge.mjs';
 import {createWatcher} from './core/hunbis/watch.mjs';
 import {createWork} from './core/hunbis/work.mjs';
 import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
@@ -81,7 +82,8 @@ export function createServerApp(db, env = process.env) {
     const [last, before] = messenger.store.listMessages(account.id, conversation.id, {limit: 2}).messages.slice().reverse();
     const asked = last?.id === pending.id && before?.role === 'user' && pending.createdAt - before.createdAt <= 5 ? before.createdAt : null;
     // pressedAt(): 이 대화에서 승인 단추를 누른 시각(한 번만 쓰임) — 말로 한 승인이 아니라 단추를 눌렀는지 확인
-    return {conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked,
+    // readOnly: 하루가 먼저 살펴보는 차례(먼저 챙기기) — MCP가 보는 도구만 허락
+    return {readOnly: messenger.lookOnly(account.id), conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked,
       pressedAt: () => work.pressedAt(account.id, conversation.id)};
   };
   // 메일(지메일·네이버 메일, IMAP): 설정 › 메일에서 연결, 하루 도구로 찾기·읽기·정리·보내기 (core/mail/service.mjs)
@@ -96,6 +98,8 @@ export function createServerApp(db, env = process.env) {
     progress: env.HARU_WORK_STEPS === '0' ? null : createProgress({settings: gatewaySettings(env)})}); // 작업 카드의 진행 단계 (게이트웨이 WebSocket, 읽기만) // view는 아래에서 만듦(작업이 끝날 때 불림)
   // 감시: 때가 되면 예약 모듈이 일꾼에게 확인만 시키고, 알릴 일이 생겼을 때만 걸어 둔 대화에 올림 (core/hunbis/watch.mjs)
   modules.find(m => m.id === 'schedule')?.setWatcher(createWatcher({messenger, work}));
+  // 먼저 챙기기: 켜 둔 계정은 정한 때에 하루가 보는 도구만으로 살펴보고, 알릴 것이 있을 때만 하루 비서 대화에 올림 (core/hunbis/nudge.mjs)
+  modules.find(m => m.id === 'schedule')?.setNudger(createNudger({messenger}));
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)

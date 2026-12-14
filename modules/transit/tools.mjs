@@ -69,6 +69,7 @@ export function transitTools({findPlace, searchRoutes, liveArrivals}) {
   return [
     {
       name: 'saved_trips',
+      readOnly: true,
       description: '사용자가 하루 대중교통에 저장해 둔 길(예: 출근, 퇴근) 목록을 봅니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},
       prefetch: ({text, userData}) => (TRANSIT_WORDS.test(text) && !routePlan({text, userData}) ? {} : null),

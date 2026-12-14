@@ -40,6 +40,10 @@ button.schedule-open:active { opacity: .6; }
 .brief-item-row .icon-button { flex: none; }
 .brief-items + .text-button { margin-top: 6px; }
 
+/* 먼저 챙기기 줄·화면 */
+.nudge-group { margin-top: 16px; }
+.nudge-try { margin-top: 16px; width: 100%; }
+
 /* 전부 멈춤 스위치 줄 (예약 메인 화면) */
 .pause-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-top: 16px; }
 
