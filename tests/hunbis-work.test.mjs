@@ -9,7 +9,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {createWork, placeDocs, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {createWork, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
 import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
@@ -209,6 +209,30 @@ test('work tools belong to the hunbis permission and the worker cannot reach Har
   const haru = agentInstructions({name: '주인'});
   assert.ok(haru.includes(WORK_SAY), '하루 안내의 시작 말은 도구가 주는 말과 같음');
   assert.match(haru, /hunbis_work_start/);
+  t.done();
+});
+
+test('a long result is not rewritten by Haru: a short lead plus the result as it is', async () => {
+  const long = `# 정리
+${'내용이 깁니다. '.repeat(200)}`;
+  const t = setup(async ({model, text}) => {
+    if (model.includes(workerIdFor(t.owner.id))) return long;
+    if (text.includes('[작업 결과]')) return '정리를 마쳤어요. 핵심은 세 가지예요.';
+    t.work.start(t.owner, '길게 정리');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '정리해 줘', files: [], source: 'app'});
+  await chat.run();
+  await t.work.settled();
+  const prompt = t.calls.find(c => c.text.startsWith('[작업 결과]')).text;
+  assert.match(prompt, /다시 쓰거나 요약해 늘어놓지 말고/);
+  assert.ok(prompt.includes(long), '하루의 대화 기억에는 결과 전체가 들어감');
+  const last = t.messenger.store.listMessages(t.owner.id, chat.conversation.id, {limit: 5}).messages.at(-1);
+  assert.equal(last.text, `정리를 마쳤어요. 핵심은 세 가지예요.
+
+${long}`);
+  assert.ok(long.length > LONG_RESULT);
+  assert.doesNotMatch(reportPrompt({task: 'x', ok: true, text: '짧은 결과'}), /다시 쓰거나/);
   t.done();
 });
 

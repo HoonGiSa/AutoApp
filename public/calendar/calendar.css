@@ -5,6 +5,13 @@
 
 /* ── 머리: ☰ 12월 2026 [오늘] 🔍 ── */
 .cal-top { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
+/* 이전·다음 달 화살표: 마우스로 쓰는 화면(컴퓨터)에서만. 폰은 달력을 밀어서 넘김 */
+.month-arrows { display: none; gap: 4px; margin-right: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .month-arrows { display: flex; }
+  .cal-top .month-title { margin-right: 0; }
+}
+.cal-page.list-mode .month-arrows { visibility: hidden; }
 .month-title { margin-right: auto; padding: 2px 4px; border: 0; background: none; color: var(--text); font-size: 28px; font-weight: 800; letter-spacing: -.6px; }
 .month-title small { margin-left: 6px; color: var(--text-2); font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .view-switch { flex: none; margin: 0 0 10px; }

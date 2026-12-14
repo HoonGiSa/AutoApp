@@ -20,3 +20,14 @@ test('HTML and unsafe links stay as plain text', () => {
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.match(html, /\[눌러\]\(javascript:alert\(1\)\)/);
 });
+
+test('tables and rules are drawn, and cells stay safe', () => {
+  const html = renderMarkdown('표:\n\n| 요건 | 내용 |\n|---|:---:|\n| **근거** | a \\| b |\n| <b>x</b> |\n\n끝');
+  assert.equal(html, '<p>표:</p><div class="md-table"><table><thead><tr><th>요건</th><th class="md-center">내용</th></tr></thead><tbody>'
+    + '<tr><td><strong>근거</strong></td><td class="md-center">a | b</td></tr><tr><td>&lt;b&gt;x&lt;/b&gt;</td><td class="md-center"></td></tr></tbody></table></div><p>끝</p>');
+  assert.equal(renderMarkdown('가\n\n---\n\n나'), '<p>가</p><hr><p>나</p>');
+  // 표가 아닌 것은 그대로: 구분 줄이 없거나 칸 수가 다름, 목록의 - 는 목록
+  assert.equal(renderMarkdown('a | b\nc | d'), '<p>a | b<br>c | d</p>');
+  assert.equal(renderMarkdown('| a | b |\n|---|'), '<p>| a | b |<br>|---|</p>');
+  assert.equal(renderMarkdown('- 하나\n- 둘'), '<ul><li>하나</li><li>둘</li></ul>');
+});

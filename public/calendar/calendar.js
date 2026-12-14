@@ -292,6 +292,7 @@ async function render() {
   renderTitle();
   $('month-view').hidden = state.view !== 'month';
   $('list-view').hidden = state.view !== 'list';
+  document.querySelector('.cal-page').classList.toggle('list-mode', state.view === 'list');
   if (state.view === 'month') await renderMonth();
   else await renderList();
 }
@@ -529,6 +530,18 @@ month.addEventListener('touchend', event => {
 }, {passive: true});
 
 $('add-event').addEventListener('click', () => sheets.openEvent({day: state.view === 'month' ? state.selected : todayNum()}));
+// 컴퓨터: 화살표 버튼과 키보드 좌우 화살표로 달 넘기기 (월 보기에서만, 글을 쓰는 중·시트가 열려 있을 때는 아님)
+const stepMonth = n => { if (state.view === 'month') goMonth(addMonths(state.month, n)); };
+$('prev-month').addEventListener('click', () => stepMonth(-1));
+$('next-month').addEventListener('click', () => stepMonth(1));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (document.querySelector('dialog[open]') || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  event.preventDefault();
+  stepMonth(event.key === 'ArrowRight' ? 1 : -1);
+});
+
 $('month-title').addEventListener('click', () => sheets.openMonthPicker(state.month, picked => goMonth(picked)));
 
 // 앱으로 돌아오면 다른 사람이 바꾼 일정이 있을 수 있어 다시 받음

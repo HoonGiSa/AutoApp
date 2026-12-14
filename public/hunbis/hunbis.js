@@ -205,8 +205,34 @@ function render() {
       && Math.floor(a.createdAt / GROUP_MS) === Math.floor(b.createdAt / GROUP_MS);
     nodes.push(renderMessage(message, {first: !sameGroup(before, message), last: !sameGroup(message, after)}));
   });
+  const note = workNote();
+  if (note) nodes.push(note);
   log.replaceChildren(...nodes);
   highlightSearch();
+}
+
+// 뒤 작업이 도는 동안 대화 맨 아래에 '작업하는 중' 표시 (움직이는 고리 + 지난 시간). 결과 글이 올라오면 사라짐.
+// 시작 시각: 하루의 '작업을 시작하고 끝나면…' 답이 보이면 그 시각, 없으면 이 화면이 처음 본 때
+let workSeen = 0;
+let workClock;
+const workStart = () => state.messages.findLast(m => m.role === 'assistant' && m.status === 'done' && m.text.includes('작업을 시작하고 끝나면'))?.createdAt || workSeen;
+function workTime() {
+  const seconds = Math.max(0, Math.floor((Date.now() - workStart()) / 1000));
+  return seconds < 60 ? `${seconds}초째` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초째`;
+}
+function workNote() {
+  clearInterval(workClock);
+  if (!state.working) { workSeen = 0; return null; }
+  workSeen ||= Date.now();
+  const row = el('div', 'work-note');
+  row.setAttribute('role', 'status');
+  const label = el('span', 'work-label');
+  label.textContent = state.working > 1 ? `작업 ${state.working}개 하는 중` : '작업하는 중';
+  const time = el('span', 'work-time');
+  time.textContent = workTime();
+  row.append(el('span', 'work-ring'), label, time);
+  workClock = setInterval(() => { if (time.isConnected) time.textContent = workTime(); else clearInterval(workClock); }, 1000);
+  return row;
 }
 
 const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 120;
@@ -261,7 +287,7 @@ function pollWhilePending() {
       try {
         const wasNear = nearBottom();
         // 뒤 작업을 기다리는 동안은 오래 걸리니, 바뀐 것이 있을 때만 다시 그림 (글을 고르거나 읽는 중에 화면이 흔들리지 않게)
-        const mark = () => { const last = state.messages.at(-1); return `${state.messages.length}:${last?.id}:${last?.status}:${last?.text.length}`; };
+        const mark = () => { const last = state.messages.at(-1); return `${state.messages.length}:${last?.id}:${last?.status}:${last?.text.length}:${state.working}`; };
         const before = mark();
         await loadLatest();
         if (mark() !== before) {
@@ -570,10 +596,10 @@ async function readReply(response, mine, {quiet = false} = {}) {
           if (fresh && event.type === 'done') for (const wait of [6000, 15000]) setTimeout(refreshConversations, wait);
           if (mine !== view) continue;
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
+          // 뒤에서 하는 작업이 있으면 '작업하는 중' 표시를 바로 띄우고(그리기 전에 넣어야 함), 결과 글이 올라올 때까지 가끔 다시 받음
+          state.working = event.working || 0;
           render();
           keepBottomIfNear();
-          // 뒤에서 하는 작업이 있으면 결과 글이 올라올 때까지 가끔 다시 받음
-          state.working = event.working || 0;
         }
       }
     }

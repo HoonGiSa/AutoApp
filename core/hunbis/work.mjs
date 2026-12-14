@@ -88,15 +88,21 @@ export async function collectFiles(dir, {pdf = createPdfMaker()} = {}) {
   return {files, skipped};
 }
 
-export const WORK_HINT = '[하루가 맡긴 작업] 아래 일을 끝까지 하고 결과만 보고하세요. 물어볼 사람이 없으니 되묻지 말고, 정해지지 않은 것은 알맞게 정한 뒤 무엇을 그렇게 정했는지 적으세요. 글·문서를 써 달라는 일이면 완성한 글 전체를 보고에 담으세요. 하지 못한 부분은 무엇이 막혔는지(로그인·권한·접속 차단 등) 그대로 적으세요.';
+export const WORK_HINT = '[하루가 맡긴 작업] 아래 일을 끝까지 하고 결과만 보고하세요. 물어볼 사람이 없으니 되묻지 말고, 정해지지 않은 것은 알맞게 정한 뒤 무엇을 그렇게 정했는지 적으세요. 글·문서를 써 달라는 일이면 완성한 글 전체를 보고에 담으세요. 하지 못한 부분은 무엇이 막혔는지(로그인·권한·접속 차단 등) 그대로 적으세요. 보고는 사용자에게 그대로 보여 줄 수 있게 존댓말(해요체)로, 읽기 좋게(제목·목록·표) 쓰고, 맡았다·시켰다 같은 말 없이 직접 한 일처럼 쓰세요.';
 
-export const reportPrompt = ({task, ok, text, files = [], skipped = []}) => [
+// 결과가 이보다 길면 하루에게 통째로 다시 쓰게 하지 않음: 하루는 짧은 머리말만 쓰고 결과 글은 서버가 그 아래에 그대로 붙임
+// (2026-12-14 측정: 일꾼 2분 + 하루가 1만 자를 다시 쓰는 데 2분 반 → 다시 쓰기를 없앰. 하루의 대화 기억에는 결과 전체가 그대로 들어감)
+export const LONG_RESULT = 1200;
+
+export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = false}) => [
   '[작업 결과] 아까 이 대화에서 시작한 작업이 끝나서 하루 서버가 알려 드려요. 사용자가 보낸 글이 아니에요.',
   `시작한 작업: ${task}`,
   ok ? `결과:\n${text}` : `작업을 끝내지 못했어요. 이유: ${text}`,
   files.length ? `만든 파일(이 글에 첨부로 함께 전달돼요. 파일을 첨부했다고 말해 주세요): ${files.join(', ')}` : '',
   skipped.length ? `전달하지 못한 파일(형식이 맞지 않거나 너무 크거나 개수를 넘음): ${skipped.join(', ')}` : '',
-  '이제 사용자에게 이 결과를 알려 주세요. 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 사용자는 알림으로 앞부분만 먼저 보니 첫 문장에 무엇이 끝났는지 쓰세요. 완성한 글이나 정리한 내용은 줄이지 말고 그대로 전하고, 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.',
+  long
+    ? '이제 사용자에게 작업이 끝났다고 알려 주세요. **위 결과 전체는 하루 서버가 네 답 바로 아래에 그대로 붙여서 보여 줘요. 그러니 결과를 다시 쓰거나 요약해 늘어놓지 말고**, 무엇이 끝났는지와 가장 중요한 점을 두세 문장으로만 말하세요(사용자는 알림으로 이 앞부분을 먼저 봐요). 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.'
+    : '이제 사용자에게 이 결과를 알려 주세요. 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 사용자는 알림으로 앞부분만 먼저 보니 첫 문장에 무엇이 끝났는지 쓰세요. 완성한 글이나 정리한 내용은 줄이지 말고 그대로 전하고, 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.',
 ].filter(Boolean).join('\n\n');
 
 // 하루에게 물을 수 없을 때(계속 답하는 중이거나 실패) 대화에 그대로 올리는 글
@@ -114,10 +120,11 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
 
   // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
   async function deliver(account, job, outcome) {
+    const long = outcome.ok && outcome.text.length > LONG_RESULT;
     const base = {account, conversationId: job.conversationId, fallback: fallbackText(outcome), files: outcome.files};
     for (let attempt = 0; attempt < RETRY_MAX; attempt += 1) {
       try {
-        return await messenger.report({...base, prompt: reportPrompt({task: job.task, ...outcome, files: outcome.files.map(f => f.name)})});
+        return await messenger.report({...base, append: long ? outcome.text : '', prompt: reportPrompt({task: job.task, ...outcome, long, files: outcome.files.map(f => f.name)})});
       } catch (error) {
         if (error.status !== 409) throw error;
         await wait(RETRY_MS);

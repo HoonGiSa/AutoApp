@@ -1,4 +1,4 @@
-// 하루 답 글을 화면용 HTML로 바꿉니다 (굵게, `코드`, 링크, 목록, 제목, 코드 묶음, 줄바꿈).
+// 하루 답 글을 화면용 HTML로 바꿉니다 (굵게, `코드`, 링크, 목록, 제목, 표, 가로줄, 코드 묶음, 줄바꿈).
 // 먼저 모든 글자를 HTML로 해석되지 않게 바꾼 뒤(escape) 정해진 모양만 태그로 만듭니다.
 // 링크는 http·https만, 새 창으로 엽니다. 그 밖의 HTML은 글자 그대로 보입니다.
 
@@ -16,6 +16,19 @@ function inline(text) {
   html = html.replace(/(^|[\s(（])(https?:\/\/[^\s<)）]+[^\s<)）.,!?;:。])/g, (_, before, href) => before + hold(anchor(href, href)));
   html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   return html.replace(/\u0000(\d+)\u0000/g, (_, index) => keep[Number(index)]);
+}
+
+// 표: '| 가 | 나 |' 줄 바로 아래에 '|---|---|' 줄이 오면 표. 칸 안의 \| 는 글자 |, 정렬(:--- ---: :---:)도 읽음
+const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const cellsOf = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+const isTableStart = (line, next) => line.includes('|') && next !== undefined && next.includes('-') && next.includes('|') && DIVIDER.test(next)
+  && cellsOf(line).length === cellsOf(next).length;
+
+function tableHtml(head, aligns, rows) {
+  const cell = (tag, text, i) => `<${tag}${aligns[i] ? ` class="md-${aligns[i]}"` : ''}>${inline(text ?? '')}</${tag}>`;
+  const headRow = `<tr>${head.map((text, i) => cell('th', text, i)).join('')}</tr>`;
+  const bodyRows = rows.map(row => `<tr>${head.map((_, i) => cell('td', row[i], i)).join('')}</tr>`).join('');
+  return `<div class="md-table"><table><thead>${headRow}</thead><tbody>${bodyRows}</tbody></table></div>`;
 }
 
 export function renderMarkdown(text) {
@@ -40,6 +53,17 @@ export function renderMarkdown(text) {
       out.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
       continue;
     }
+    if (isTableStart(line, lines[i + 1])) {
+      flushParagraph(); flushList();
+      const head = cellsOf(line);
+      const aligns = cellsOf(lines[i + 1]).map(mark => (/^:-+:$/.test(mark) ? 'center' : /-:$/.test(mark) ? 'right' : ''));
+      const rows = [];
+      i += 1;
+      while (i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|')) rows.push(cellsOf(lines[++i]));
+      out.push(tableHtml(head, aligns, rows));
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flushParagraph(); flushList(); out.push('<hr>'); continue; } // 가로줄 --- *** ___
     const heading = /^\s{0,3}#{1,6}\s+(.+)$/.exec(line);
     const bullet = /^\s*[-*•]\s+(.+)$/.exec(line);
     const numbered = /^\s*\d+[.)]\s+(.+)$/.exec(line);

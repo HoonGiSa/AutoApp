@@ -254,7 +254,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // prompt를 하루에게 보내 받은 답을 올리고, prompt가 비었거나 하루가 답하지 못하면 fallback을 그대로 올림.
   // files [{name, mime, data}]: 그 글에 붙일 첨부(작업이 만든 파일). 형식·크기 검사는 부르는 쪽이 함.
   // 하루가 다른 답을 하는 중이면 ApiError(409) (부르는 쪽이 기다렸다 다시). 대화가 지워졌거나 하루 권한이 꺼졌으면 아무것도 안 하고 null.
-  async function report({account: given, conversationId, prompt, fallback, files = []}) {
+  // append: 하루의 답 바로 아래에 그대로 붙일 글(긴 작업 결과 — 하루가 통째로 다시 쓰느라 몇 분 걸리지 않게, work.mjs)
+  async function report({account: given, conversationId, prompt, fallback, files = [], append = ''}) {
     const account = accounts.getAccount(given.id);
     const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
     if (!conversation) return null;
@@ -266,6 +267,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       lastUsed.set(agentId, Infinity);
       try {
         text = await askHunbis({settings, agentId, session: conversation.session, content: [{type: 'input_text', text: prompt}], fetchImpl});
+        if (append) text = `${text.trim()}\n\n${append}`;
       } catch { /* 하루가 정리하지 못하면 결과 글을 그대로 */ } finally {
         lastUsed.set(agentId, now());
       }

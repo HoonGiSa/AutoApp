@@ -174,8 +174,28 @@ html.kb-slide .chat-page { transition: height .3s cubic-bezier(.38, .7, .125, 1)
 .bubble code { padding: 1px 5px; border-radius: 6px; background: var(--fill); font-size: 13px; }
 .bubble pre { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--fill); overflow-x: auto; }
 .bubble pre code { padding: 0; background: none; }
+/* 표: 말풍선보다 넓으면 표만 옆으로 밀어 봄 */
+.bubble .md-table { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 10px; }
+.bubble * + .md-table, .bubble .md-table + *, .bubble * + hr, .bubble hr + * { margin-top: 8px; }
+.bubble table { border-collapse: collapse; width: 100%; font-size: .93em; }
+.bubble th, .bubble td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); min-width: 64px; }
+.bubble th + th, .bubble td + td { border-left: 1px solid var(--line); }
+.bubble th { background: var(--fill); font-weight: 800; white-space: nowrap; }
+.bubble tbody tr:last-child td { border-bottom: 0; }
+.bubble .md-center { text-align: center; }
+.bubble .md-right { text-align: right; }
+.bubble hr { height: 1px; margin-bottom: 0; border: 0; background: var(--line); }
 .bubble a { word-break: break-all; }
 .bubble-error { margin-top: 4px; font-size: 12px; color: var(--danger); }
+
+/* 뒤 작업이 도는 동안: 돌아가는 고리 + 지난 시간 (hunbis.js workNote) */
+.work-note { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 12px 0 2px 46px; padding: 8px 14px 8px 10px; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 13px; }
+.work-ring { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--accent); animation: work-spin .9s linear infinite; }
+.work-label { font-weight: 700; color: var(--text); animation: work-breathe 1.8s ease-in-out infinite; }
+.work-time { font-variant-numeric: tabular-nums; }
+@keyframes work-spin { to { transform: rotate(360deg); } }
+@keyframes work-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .work-ring { animation-duration: 2.4s; } .work-label { animation: none; } }
 
 /* 답 기다리는 점 세 개 */
 .typing-dots { display: inline-flex; gap: 4px; padding: 4px 2px; }
