@@ -127,7 +127,7 @@ export function createServerApp(db, env = process.env) {
   // 사이트 로그인 화면 중계: 일꾼 전용 브라우저의 화면을 그 계정에게만 보여 줘 직접 로그인하게 함 (core/hunbis/browser-view.mjs)
   const view = createBrowserView({env, forgetSession: forget.forget});
   const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, mail.toolModule], talk});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 
 export function startServer() {

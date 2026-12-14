@@ -46,6 +46,7 @@ const state = {
   loadingOlder: false,
   streaming: false, // 이 화면에서 보내고 답을 받는 중
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
+  works: [], // 그 작업들 [{id, task, startedAt}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
 };
 
@@ -215,24 +216,50 @@ function render() {
 // 시작 시각: 하루의 '작업을 시작하고 끝나면…' 답이 보이면 그 시각, 없으면 이 화면이 처음 본 때
 let workSeen = 0;
 let workClock;
-const workStart = () => state.messages.findLast(m => m.role === 'assistant' && m.status === 'done' && m.text.includes('작업을 시작하고 끝나면'))?.createdAt || workSeen;
-function workTime() {
-  const seconds = Math.max(0, Math.floor((Date.now() - workStart()) / 1000));
+function workTime(since) {
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
   return seconds < 60 ? `${seconds}초째` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초째`;
 }
 function workNote() {
   clearInterval(workClock);
   if (!state.working) { workSeen = 0; return null; }
   workSeen ||= Date.now();
-  const row = el('div', 'work-note');
-  row.setAttribute('role', 'status');
-  const label = el('span', 'work-label');
-  label.textContent = state.working > 1 ? `작업 ${state.working}개 하는 중` : '작업하는 중';
-  const time = el('span', 'work-time');
-  time.textContent = workTime();
-  row.append(el('span', 'work-ring'), label, time);
-  workClock = setInterval(() => { if (time.isConnected) time.textContent = workTime(); else clearInterval(workClock); }, 1000);
-  return row;
+  // 작업 카드: 작업마다 무슨 일인지·얼마나 됐는지·중지 단추 (목록을 아직 못 받았으면 '작업하는 중' 한 줄)
+  const works = state.works.length ? state.works : [{id: '', task: '', startedAt: workSeen}];
+  const box = el('div', 'work-cards');
+  box.setAttribute('role', 'status');
+  const times = [];
+  works.forEach((work, index) => {
+    const card = el('div', 'work-note');
+    const body = el('div', 'work-body');
+    const head = el('div', 'work-head');
+    const label = el('span', 'work-label');
+    label.textContent = index === 0 ? '작업하는 중' : '차례를 기다리는 중'; // 같은 계정의 작업은 한 번에 하나씩
+    const time = el('span', 'work-time');
+    time.textContent = workTime(work.startedAt);
+    times.push([time, work.startedAt]);
+    head.append(label, time);
+    body.append(head);
+    if (work.task) {
+      const task = el('p', 'work-task');
+      task.textContent = work.task;
+      body.append(task);
+    }
+    card.append(el('span', 'work-ring'), body);
+    if (work.id) {
+      const stop = el('button', 'work-stop');
+      stop.type = 'button';
+      stop.dataset.id = work.id;
+      stop.textContent = '중지';
+      card.append(stop);
+    }
+    box.append(card);
+  });
+  workClock = setInterval(() => {
+    if (!box.isConnected) return clearInterval(workClock);
+    for (const [time, since] of times) time.textContent = workTime(since);
+  }, 1000);
+  return box;
 }
 
 const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 120;
@@ -247,7 +274,7 @@ function keepBottomIfNear() { if (stickToBottom) toBottom(); }
 // ── 대화 불러오기 ─────────────────────────
 async function loadLatest() {
   const id = state.conversationId;
-  if (!id) { state.working = 0; return; } // 새 대화: 불러올 글 없음
+  if (!id) { state.working = 0; state.works = []; return; } // 새 대화: 불러올 글 없음
   const data = await (await api(`/api/hunbis/messages?${new URLSearchParams({conversation: id})}`)).json();
   if (id !== state.conversationId) return; // 그 사이 다른 대화로 바꿈
   // 이미 더 이전 대화를 불러왔으면 그 부분은 둡니다.
@@ -256,6 +283,7 @@ async function loadLatest() {
   state.messages = [...older, ...data.messages];
   if (!older.length) state.hasMore = data.hasMore;
   state.working = data.working || 0;
+  state.works = data.works || [];
 }
 
 async function loadOlder() {
@@ -591,6 +619,7 @@ async function readReply(response, mine, {quiet = false} = {}) {
         } else if (event.type === 'working' && mine === view) {
           // 하루가 뒤 작업을 시작한 순간: 답이 끝나기를 기다리지 않고 작업하는 중 표시를 바로 띄움
           state.working = event.working || 0;
+          state.works = event.works || [];
           render();
           keepBottomIfNear();
         } else if (event.type === 'done' || event.type === 'error') {
@@ -603,6 +632,7 @@ async function readReply(response, mine, {quiet = false} = {}) {
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           // 뒤에서 하는 작업이 있으면 '작업하는 중' 표시를 바로 띄우고(그리기 전에 넣어야 함), 결과 글이 올라올 때까지 가끔 다시 받음
           state.working = event.working || 0;
+          state.works = event.works || [];
           render();
           keepBottomIfNear();
         }
@@ -833,6 +863,45 @@ log.addEventListener('click', async event => {
   }
 });
 siteSheet.addEventListener('close', () => siteFrame.replaceChildren()); // 닫으면 화면 연결도 끊음
+
+// 작업 카드의 '중지': 그 작업을 멈춤(결과 글은 올라오지 않음). 이미 해 둔 일은 되돌려지지 않는다고 알려 줌
+log.addEventListener('click', async event => {
+  const button = event.target.closest('.work-stop');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    const {works} = await (await postJson('/api/hunbis/work/stop', {id: button.dataset.id, conversationId: state.conversationId})).json();
+    state.works = works || [];
+    state.working = state.works.length;
+    render();
+    toast('작업을 멈췄어요. 이미 해 둔 일은 그대로 남아 있어요.');
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message);
+  }
+});
+// 승인 카드(하루가 '[승인 요청]'이라고 적은 자리): '승인'은 서버에 기록한 뒤 그 말을 대신 보내 하루가 이어서 하게 함. 말로만 한 승인은 통하지 않음(서버가 단추 기록만 인정)
+const APPROVE_TEXT = '승인했어요. 진행해 주세요.';
+const DECLINE_TEXT = '진행하지 않을게요.';
+log.addEventListener('click', async event => {
+  const button = event.target.closest('.approve-yes, .approve-no');
+  if (!button || button.disabled) return;
+  if (state.streaming) return toast('하루의 답이 끝나면 다시 눌러 주세요.');
+  const card = button.closest('.approve-card');
+  const messageId = button.closest('[data-id]')?.dataset.id;
+  for (const each of card.querySelectorAll('button')) each.disabled = true;
+  try {
+    if (button.classList.contains('approve-yes')) {
+      await postJson('/api/hunbis/approve', {conversationId: state.conversationId, messageId});
+      await sendMessage({text: APPROVE_TEXT});
+    } else {
+      await sendMessage({text: DECLINE_TEXT});
+    }
+  } catch (error) {
+    for (const each of card.querySelectorAll('button')) each.disabled = false;
+    toast(error.message);
+  }
+});
 document.getElementById('site-close').addEventListener('click', () => siteSheet.close());
 // 입력칸·단추: 폰에서는 브라우저 화면 안에서 자판이 안 올라와서, 여기 적은 글과 단추를 서버가 브라우저에 대신 넣음(/api/browser/type).
 // 적은 글은 넣고 나면 바로 지움(아이디·비밀번호일 수 있음). '가리기'를 켜면 적는 글이 점으로 보임.

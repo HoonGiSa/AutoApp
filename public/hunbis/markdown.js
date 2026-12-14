@@ -10,6 +10,9 @@ const LOGIN_SITES = {네이버: 'naver'};
 const LOGIN_MARK = new RegExp(`\\[(${Object.keys(LOGIN_SITES).join('|')}) 로그인\\]`, 'g');
 // '[로그인 화면 열기]': 하루가 일하다 로그인 화면을 만났을 때(어느 사이트든) — 브라우저가 지금 보고 있는 화면을 그대로 엶
 const LOGIN_NOW = '[로그인 화면 열기]';
+// '[승인 요청]': 결제·예약 확정처럼 마지막 단추 앞에서 멈춘 일 — 승인·거절 단추로 보임 (누르면 hunbis.js가 서버에 기록, core/hunbis/work.mjs APPROVE_MARK와 같게)
+const APPROVE_NOW = '[승인 요청]';
+const APPROVE_HTML = '<span class="approve-card"><button type="button" class="approve-yes">승인</button><button type="button" class="approve-no">거절</button></span>';
 const anchor = (href, label) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 
 function inline(text) {
@@ -19,6 +22,7 @@ function inline(text) {
   html = html.replace(/`([^`\n]+)`/g, (_, code) => hold(`<code>${code}</code>`));
   html = html.replace(LOGIN_MARK, (_, name) => hold(`<button type="button" class="site-login" data-site="${LOGIN_SITES[name]}">${name} 로그인 화면 열기</button>`));
   html = html.split(LOGIN_NOW).join(hold('<button type="button" class="site-login" data-site="">로그인 화면 열기</button>'));
+  html = html.split(APPROVE_NOW).join(hold(APPROVE_HTML));
   html = html.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, href) => hold(anchor(href, label)));
   html = html.replace(/(^|[\s(（])(https?:\/\/[^\s<)）]+[^\s<)）.,!?;:。])/g, (_, before, href) => before + hold(anchor(href, href)));
   html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');

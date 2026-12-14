@@ -40,3 +40,11 @@ test('a site login mark becomes a button, and nothing else in brackets does', ()
   assert.ok(html.includes('<code>[네이버 로그인]</code>'));
   assert.ok(renderMarkdown('쿠팡 로그인이 필요해요.\n\n[로그인 화면 열기]').includes('<button type="button" class="site-login" data-site="">로그인 화면 열기</button>'), '어느 사이트든 지금 화면 열기');
 });
+
+test('[승인 요청]은 승인·거절 단추로 보이고, 표시 글자는 화면과 서버가 같음', async () => {
+  const {APPROVE_MARK} = await import('../core/hunbis/work.mjs');
+  const html = renderMarkdown(`볼펜 1개 1,000원이에요. 이대로 진행할까요?\n\n${APPROVE_MARK}`);
+  assert.ok(html.includes('<button type="button" class="approve-yes">승인</button>'));
+  assert.ok(html.includes('<button type="button" class="approve-no">거절</button>'));
+  assert.ok(!html.includes(APPROVE_MARK), '표시 글자는 화면에 안 보임');
+});

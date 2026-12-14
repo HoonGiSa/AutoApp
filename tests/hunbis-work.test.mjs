@@ -9,7 +9,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {contextText, CONTEXT_MAX, createWork, naverHint, naverProfile, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {contextText, CONTEXT_MAX, createWork, naverHint, naverProfile, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY, REDO_SAY, APPROVE_MARK, APPROVE_MS} from '../core/hunbis/work.mjs';
 import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
@@ -200,7 +200,7 @@ test('the result is dropped quietly when the conversation is gone or Haru is tur
 
 test('work tools belong to the hunbis permission and the worker cannot reach Haru tools', () => {
   const t = setup(async () => '');
-  assert.deepEqual(collectTools([t.work.toolModule]).map(tool => `${tool.module}:${tool.fullName}`), [`${HUNBIS}:hunbis_work_start`, `${HUNBIS}:hunbis_work_list`]);
+  assert.deepEqual(collectTools([t.work.toolModule]).map(tool => `${tool.module}:${tool.fullName}`), [`${HUNBIS}:hunbis_work_start`, `${HUNBIS}:hunbis_work_stop`, `${HUNBIS}:hunbis_work_list`]);
   const tools = workerTools(['haru-aaa', 'haru-bbb']);
   for (const denied of ['group:runtime', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'terminal', 'file_fetch', 'file_write', 'haru-aaa__*', 'haru-bbb__*']) assert.ok(tools.deny.includes(denied), denied);
   assert.ok(!tools.deny.includes('browser') && !tools.deny.includes('group:ui') && !tools.deny.includes('group:fs'));
@@ -252,7 +252,9 @@ test('the start line reaches the screen as soon as the tool is called', async ()
   const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '조사해 줘', files: [], source: 'app'});
   const result = await chat.run(piece => seen.push(piece), event => seen.push(event));
   await t.work.settled();
-  assert.deepEqual(seen, [{type: 'working', working: 1}, WORK_SAY, '도구 뒤']); // 작업하는 중 표시도 같은 순간에
+  assert.equal(seen[0].works.length, 1, '작업 카드에 보일 작업 목록도 함께');
+  assert.equal(seen[0].works[0].task, seen[0].works[0].task.slice(0, 200));
+  assert.deepEqual([{type: seen[0].type, working: seen[0].working}, ...seen.slice(1)], [{type: 'working', working: 1}, WORK_SAY, '도구 뒤']); // 작업하는 중 표시도 같은 순간에
   assert.equal(result.reply.text, WORK_SAY);
   assert.equal(t.messenger.sayNow(t.owner.id, '답하는 중이 아니면 아무 일도 없음'), undefined);
   t.done();
@@ -364,7 +366,7 @@ test('only an account with a logged-in Naver profile gets the Naver rules, and t
   assert.equal(naverProfile({HARU_NAVER_PROFILES: '=haru-shop'}, {email: ''}), '');
   assert.equal(naverHint(''), '');
   const hint = naverHint('haru-shop');
-  for (const need of [/profile 값을 "haru-shop"/, /naver\.com 으로 끝나는 곳만/, /search\.naver\.com/, /마지막 단추 바로 앞에서 멈추고/, /<사용자>가 그렇게 정리된 내용을 보고 난 뒤 직접/, /비밀번호·인증 번호는 묻지도 넣지도/, /돌아가는 길을 찾지 않아요/]) assert.match(hint, need);
+  for (const need of [/profile 값을 "haru-shop"/, /naver\.com 으로 끝나는 곳만/, /search\.naver\.com/, /마지막 단추 바로 앞에서 멈추고/, /하루 서버가 붙인 \[승인\] 줄이 있을 때만/, /비밀번호·인증 번호는 묻지도 넣지도/, /돌아가는 길을 찾지 않아요/]) assert.match(hint, need);
 
   const run = async env => {
     const t = setup(async (call, t) => {
@@ -411,5 +413,102 @@ test('같은 계정의 작업은 일꾼에게 한 번에 하나씩 맡김 (겹�
   assert.equal(most, 1, '일꾼에게 동시에 둘을 맡기지 않음');
   assert.deepEqual(order, ['가', '나'], '시작한 순서대로');
   assert.equal(t.work.count(t.owner.id, chat.conversation.id), 0);
+  t.done();
+});
+
+test('작업 멈추기: 중지하면 결과 글이 올라오지 않고 일꾼 세션은 지움', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) { await held; return '다 했어요'; }
+    if (call.text.startsWith('[작업 결과]')) return '끝났어요';
+    t.work.start(t.owner, '오래 걸리는 일');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '해 줘', source: 'app'});
+  await chat.run();
+  const [shown] = t.work.list(t.owner.id, chat.conversation.id);
+  assert.equal(shown.task, '오래 걸리는 일');
+  assert.equal(t.work.stop(t.owner, {id: 'nope'}).length, 0, '없는 작업');
+  assert.equal(t.work.stop(t.owner, {id: shown.id}).length, 1);
+  assert.equal(t.work.count(t.owner.id, chat.conversation.id), 0, '멈추면 바로 목록에서 빠짐');
+  assert.equal(t.work.stop(t.owner, {id: shown.id}).length, 0, '이미 멈춘 작업');
+  release();
+  await t.work.settled();
+  assert.deepEqual(t.texts(chat.conversation.id), ['user:done:해 줘', `assistant:done:${WORK_SAY}`], '멈춘 작업의 결과는 올리지 않음');
+  assert.equal(t.forgotten.length, 1);
+  t.done();
+});
+
+test('고쳐서 다시 시작(replace): 하던 작업을 멈추고 새 작업에 앞 작업을 알려 줌', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let turn = 0;
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) {
+      if (call.text.includes('[앞서 멈춘 작업]')) return '검은색으로 담았어요';
+      await held;
+      return '흰색으로 담았어요';
+    }
+    if (call.text.startsWith('[작업 결과]')) return '담았어요';
+    turn += 1;
+    if (turn === 1) {
+      t.tool('work_start').run({args: {task: '손선풍기 담기'}, account: t.owner});
+      return WORK_SAY;
+    }
+    const result = t.tool('work_start').run({args: {task: '손선풍기 검은색으로 담기', replace: true}, account: t.owner});
+    assert.deepEqual(result, {started: true, stopped: 1, say: REDO_SAY});
+    return REDO_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '손선풍기 담아 줘', source: 'app'});
+  await chat.run();
+  const again = await t.messenger.startChat({account: t.owner, conversation: chat.conversation, text: '검은색으로 해 줘', source: 'app'});
+  await again.run();
+  assert.deepEqual(t.work.list(t.owner.id, chat.conversation.id).map(w => w.task), ['손선풍기 검은색으로 담기'], '앞 작업은 멈추고 새 작업만 남음');
+  release();
+  await t.work.settled();
+  const workers = t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.equal(workers.length, 2);
+  assert.ok(workers[1].text.includes('[앞서 멈춘 작업]') && workers[1].text.includes('"손선풍기 담기"'));
+  assert.ok(!workers[1].text.includes(REDO_SAY), '다시 시작한다는 말은 앞 대화로 넘기지 않음');
+  const texts = t.texts(chat.conversation.id);
+  assert.equal(texts.filter(line => line === 'assistant:done:담았어요').length, 1, '결과는 새 작업 것 하나만');
+  t.done();
+});
+
+test('승인 단추: 눌렀다는 기록이 있어야 다음 작업에 [승인] 줄이 붙고, 한 번만 쓰임', async () => {
+  let turn = 0;
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return call.text.startsWith('[승인]') ? '결제 화면 앞까지 갔어요' : '주문서를 준비했어요. 이대로 진행할까요?';
+    if (call.text.startsWith('[작업 결과]')) return call.text.includes('이대로 진행할까요') ? `볼펜 1개 1,000원이에요.\n\n${APPROVE_MARK}` : '끝났어요';
+    turn += 1;
+    t.tool('work_start').run({args: {task: `볼펜 주문 ${turn}`}, account: t.owner});
+    return WORK_SAY;
+  });
+  const say = async (conversation, text) => {
+    const chat = await t.messenger.startChat({account: t.owner, conversation, text, source: 'app'});
+    await chat.run();
+    await t.work.settled();
+    return chat;
+  };
+  const chat = await say(null, '볼펜 주문해 줘');
+  const conversationId = chat.conversation.id;
+  const ask = t.calls.find(c => c.text.startsWith('[작업 결과]'));
+  assert.ok(ask.text.includes(APPROVE_MARK), '승인을 기다리는 결과면 하루에게 승인 단추 표시를 적게 함');
+  const card = t.messenger.store.listMessages(t.owner.id, conversationId).messages.at(-1);
+  assert.ok(card.text.includes(APPROVE_MARK));
+  assert.throws(() => t.work.approve(t.owner, {conversationId, messageId: 'other'}), {status: 409});
+  assert.deepEqual(t.work.approve(t.owner, {conversationId, messageId: card.id}), {approved: true});
+
+  await say(chat.conversation, '승인했어요. 진행해 주세요.');
+  const workers = t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  assert.ok(!workers[0].text.includes('[승인] <사용자>'), '단추를 누르기 전 작업에는 없음');
+  assert.ok(workers[1].text.startsWith('[승인] <사용자>') && workers[1].text.includes('볼펜 1개 1,000원이에요.'), '승인한 내용이 그대로 붙음');
+  assert.ok(!workers[1].text.split('[할 일]')[0].includes(APPROVE_MARK), '단추 표시는 떼고 넘김');
+  assert.throws(() => t.work.approve(t.owner, {conversationId, messageId: card.id}), {status: 409}, '그 뒤로 말이 오갔으면 지난 요청');
+
+  await say(chat.conversation, '하나 더 주문해 줘');
+  assert.ok(!t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`)[2].text.startsWith('[승인]'), '승인은 한 번만 쓰임(말로는 안 됨)');
+  assert.ok(APPROVE_MS > 0);
   t.done();
 });

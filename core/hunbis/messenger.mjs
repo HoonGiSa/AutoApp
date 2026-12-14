@@ -234,7 +234,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const agentId = agentIdFor(account.id);
       lastUsed.set(agentId, Infinity);
       speakers.set(account.id, line => {
-        onEvent({type: 'working', working: workCount(account.id, conversation.id)}); // 작업하는 중 표시도 지금 바로 (답이 끝나기를 기다리지 않음)
+        onEvent({type: 'working', working: workCount(account.id, conversation.id), works: workList(account.id, conversation.id)}); // 작업하는 중 표시도 지금 바로 (답이 끝나기를 기다리지 않음)
         if (partial || said) return;
         said = line;
         onDelta(line);
@@ -279,6 +279,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
   // 하는 중인 뒤 작업 수 (core/hunbis/work.mjs가 넣어 줌)
   let workCount = () => 0;
+  let workList = () => []; // 그 대화에서 하는 중인 작업들 [{id, task, startedAt}] (화면의 작업 카드)
 
   // 하루 서버가 시켜서 하루가 먼저 말하기 (뒤 작업 결과 알리기, work.mjs). 사용자 글 없이 하루 글만 대화에 올림.
   // prompt를 하루에게 보내 받은 답을 올리고, prompt가 비었거나 하루가 답하지 못하면 fallback을 그대로 올림.
@@ -376,7 +377,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const conversation = conversationOf(account, url.searchParams.get('conversation'));
       const before = Number(url.searchParams.get('before')) || null;
       const {messages, hasMore} = store.listMessages(account.id, conversation.id, {before});
-      return {messages: messages.map(withUrls), hasMore, working: workCount(account.id, conversation.id)};
+      return {messages: messages.map(withUrls), hasMore, working: workCount(account.id, conversation.id), works: workList(account.id, conversation.id)};
     }},
 
     {method: 'GET', path: '/api/hunbis/search', access, handle: ({url, account}) => {
@@ -443,7 +444,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       const send = line => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(line) + '\n'); };
       send({type: 'start', conversation: publicConversation(chat.conversation), user: withUrls(chat.user), reply: withUrls(chat.reply)});
       const result = await chat.run(piece => send({type: 'delta', text: piece}), send);
-      if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined, working: workCount(account.id, chat.conversation.id) || undefined});
+      if (result.ok) send({type: 'done', reply: withUrls(result.reply), end: result.end || undefined, working: workCount(account.id, chat.conversation.id) || undefined, works: workList(account.id, chat.conversation.id)});
       else send({type: 'error', error: result.error, reply: withUrls(result.reply)});
       // 앱을 닫았거나(연결 끊김) 다른 화면·다른 앱을 보는 중이면 휴대폰 알림
       if (res.destroyed || !isWatching(account.id)) notifyReply(account, chat.conversation, result);
@@ -463,5 +464,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: fn => { workCount = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, titlesDone: () => Promise.all([...titling])};
 }
