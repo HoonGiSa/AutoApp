@@ -243,7 +243,7 @@ for (const [name, options] of [['MOVE (네이버)', {move: true}], ['COPY + 지�
 
     // 같은 차례, 뒤에서 도는 일, 다른 대화, 다른 계정에서는 실행되지 않음
     const run = talk => t.tool('mail_trash_run').run({args: {plan: planned.plan}, account: t.owner, talk});
-    await assert.rejects(run(turn1), {status: 409, message: /승인 단추를 누르거나 "승인"이라고 말한 다음 차례/});
+    await assert.rejects(run(turn1), {status: 409, message: /승인 단추를 누르거나 그러라고만 답한 다음/});
     t.clock.now += 60_000;
     const pressed = at => () => at; // 승인 단추를 누른 시각 (server.mjs talk의 pressedAt)
     await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /사용자가 승인하지 않았어요/}, '승인 기록 없음');
