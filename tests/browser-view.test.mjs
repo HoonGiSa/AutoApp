@@ -236,7 +236,7 @@ test('the worker gets the own-browser Naver rules only when Naver comes up', () 
   const hint = naverHint(OWN_BROWSER);
   assert.match(hint, /search\.naver\.com/);
   assert.match(hint, /직접 정해요/, '찾는 방법은 한정하지 않음(사용자 결정)');
-  assert.match(hint, /search\.shopping\.naver\.com.*정렬/, '쇼핑 검색 화면의 정렬도 쓸 수 있음');
+  assert.match(hint, /정렬.*search\.shopping\.naver\.com/, '쇼핑 검색 화면의 정렬도 쓸 수 있음');
   assert.doesNotMatch(hint, /\(own\)|마지막 단추/, '같이 쓰는 규칙은 siteHint에만');
   assert.match(naverHint('haru-shop'), /마지막 단추 바로 앞에서 멈추고/, '옛 프로필 방식은 규칙을 함께');
   assert.match(reportPrompt({task: 't', ok: true, text: '쿠팡 로그인이 필요해요.'}), /\[로그인 화면 열기\]/);
