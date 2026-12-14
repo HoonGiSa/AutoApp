@@ -1168,6 +1168,7 @@ const convList = document.getElementById('conv-list');
 const chatTitle = document.getElementById('chat-title');
 const convSheet = document.getElementById('conv-sheet');
 const convName = document.getElementById('conv-name');
+const convPin = document.getElementById('conv-pin');
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 3.5 20.5 8.5 18 9.6 14.9 12.7 15.6 17 14.2 18.4 10 14.2 5.4 18.8 4.2 19.8 5.2 18.6 9.8 14 5.6 9.8 7 8.4 11.3 9.1 14.4 6z"/></svg>';
 const MORE_ICON ='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
@@ -1178,7 +1179,7 @@ function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationI
 
 function upsertConversation(conversation) {
   state.conversations = [conversation, ...state.conversations.filter(c => c.id !== conversation.id)]
-    .sort((a, b) => Boolean(b.pinned) - Boolean(a.pinned) || b.updatedAt - a.updatedAt); // 하루 비서 대화(고정)가 맨 위
+    .sort((a, b) => Boolean(b.fixed) - Boolean(a.fixed) || Boolean(b.pinned) - Boolean(a.pinned) || (a.pinned ? a.pinnedAt - b.pinnedAt : b.updatedAt - a.updatedAt)); // 하루 비서 → 고정한 대화(먼저 고정한 것부터) → 최근 것부터
   if (panel.open) renderPanel();
 }
 
@@ -1261,7 +1262,7 @@ function renderPanel() {
       heading.textContent = group;
       nodes.push(heading);
     }
-    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}${conversation.pinned ? ' pinned' : ''}`);
+    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}${conversation.pinned ? ' pinned' : ''}${conversation.fixed ? ' fixed' : ''}`);
     const open = el('button', 'conv-open');
     open.type = 'button';
     const title = el('span', 'conv-title');
@@ -1274,10 +1275,10 @@ function renderPanel() {
       closePanel();
       if (conversation.id !== state.conversationId) openConversation(conversation.id);
     });
-    if (conversation.pinned) { row.append(open); nodes.push(row); continue; } // 고정 대화는 이름 바꾸기·지우기가 없음
+    if (conversation.fixed) { row.append(open); nodes.push(row); continue; } // 하루 비서 대화는 고정 풀기·이름 바꾸기·지우기가 없음
     const more = el('button', 'conv-more', MORE_ICON);
     more.type = 'button';
-    more.setAttribute('aria-label', `${conversation.title} 이름 바꾸기·지우기`);
+    more.setAttribute('aria-label', `${conversation.title} 고정·이름 바꾸기·지우기`);
     more.addEventListener('click', () => editConversation(conversation));
     row.addEventListener('contextmenu', event => { event.preventDefault(); editConversation(conversation); });
     row.append(open, more);
@@ -1309,6 +1310,7 @@ let editing = null;
 function editConversation(conversation) {
   editing = conversation;
   convName.value = conversation.title;
+  convPin.textContent = conversation.pinned ? '고정 풀기' : '맨 위에 고정';
   convSheet.showModal();
 }
 const postJson = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -1321,6 +1323,17 @@ document.getElementById('conv-form').addEventListener('submit', async event => {
     upsertConversation(conversation);
     showTitle();
     convSheet.close();
+  } catch (error) {
+    toast(error.message);
+  }
+});
+convPin.addEventListener('click', async () => {
+  try {
+    const {conversation} = await (await postJson('/api/hunbis/conversation/pin', {id: editing.id, pinned: !editing.pinned})).json();
+    upsertConversation(conversation);
+    convSheet.close();
+    renderPanel();
+    toast(conversation.pinned ? '맨 위에 고정했어요.' : '고정을 풀었어요.');
   } catch (error) {
     toast(error.message);
   }

@@ -97,6 +97,8 @@ const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u
 // forgetSession(agentId, session): 지운 대화의 오픈클로 쪽 기억 지우기 (core/hunbis/forget-session.mjs, 서버가 넣어 줌)
 // notify(userId, {title, body, url, tag}): 휴대폰 알림 보내기 (core/push.mjs의 notifyUser, 서버가 넣어 줌)
 // prefetch: 미리 챙기기 (core/hunbis/prefetch.mjs의 createPrefetcher 결과, 서버가 넣어 줌). gather(account, text) → 질문 앞에 붙일 하루 앱 자료
+export const PIN_MAX = 5; // 사용자가 고정할 수 있는 대화 수 (하루 비서 대화는 따로)
+
 export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, memory = null, notify = null, prefetch = null, autoTitle = false, log = console.log}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
@@ -111,7 +113,10 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     if (!conversation) throw new ApiError(404, '대화를 찾지 못했어요. 목록에서 다시 골라 주세요.');
     return conversation;
   }
-  const publicConversation = ({session, ...rest}) => ({...rest, ...(rest.source === ROOM_SOURCE ? {pinned: true} : {})}); // 오픈클로 대화 이름은 화면에 안 보냄
+  // 화면에 보낼 대화 정보 (오픈클로 대화 이름은 안 보냄). pinned: 목록 맨 위 고정, fixed: 하루 비서 대화(고정을 풀거나 이름을 바꾸거나 지울 수 없음)
+  const publicConversation = ({session, pinnedAt, ...rest}) => ({...rest, ...(rest.source === ROOM_SOURCE ? {pinned: true, fixed: true} : pinnedAt ? {pinned: true, pinnedAt} : {})});
+  // 목록 순서: 하루 비서 대화 → 고정한 대화(먼저 고정한 것부터) → 나머지(최근 것부터)
+  const pinOrder = list => [...list.filter(c => c.fixed), ...list.filter(c => c.pinned && !c.fixed).sort((a, b) => a.pinnedAt - b.pinnedAt), ...list.filter(c => !c.pinned)];
 
   // 하루 비서 대화: 계정마다 하나, 목록 맨 위에 고정되고 지워지지 않음. 사용자가 맡긴 일·지시를 한 대화에서 계속 이어 감 (기억은 memory.mjs)
   function ensureRoom(account) {
@@ -332,8 +337,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     {method: 'GET', path: '/api/hunbis/conversations', access, handle: ({account}) => {
       store.failStale(now());
       if (memory) ensureRoom(account);
-      const all = store.listConversations(account.id).map(publicConversation);
-      return {conversations: [...all.filter(c => c.pinned), ...all.filter(c => !c.pinned)]}; // 하루 비서 대화가 맨 위
+      return {conversations: pinOrder(store.listConversations(account.id).map(publicConversation))};
     }},
 
     {method: 'POST', path: '/api/hunbis/conversation/rename', access, handle: ({body, account}) => {
@@ -343,6 +347,16 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       if (!title) throw new ApiError(400, '대화 이름을 적어 주세요.');
       if (title.length > TITLE_MAX) throw new ApiError(400, `대화 이름은 ${TITLE_MAX}자까지예요.`);
       store.renameConversation(account.id, conversation.id, title);
+      return {conversation: publicConversation(store.getConversation(account.id, conversation.id))};
+    }},
+
+    // 대화를 목록 맨 위에 고정·풀기 {id, pinned}
+    {method: 'POST', path: '/api/hunbis/conversation/pin', access, handle: ({body, account}) => {
+      const conversation = conversationOf(account, body?.id);
+      if (conversation.source === ROOM_SOURCE) throw new ApiError(400, '하루 비서 대화는 언제나 고정돼 있어요.');
+      const pin = body?.pinned === true;
+      if (pin && !conversation.pinnedAt && store.pinnedCount(account.id) >= PIN_MAX) throw new ApiError(400, `대화는 ${PIN_MAX}개까지 고정할 수 있어요. 다른 대화의 고정을 풀고 다시 해 주세요.`);
+      if (pin !== Boolean(conversation.pinnedAt)) store.setPinned(account.id, conversation.id, pin ? now() : null);
       return {conversation: publicConversation(store.getConversation(account.id, conversation.id))};
     }},
 

@@ -110,3 +110,30 @@ test('a briefing made in the room posts only the result there: no user message, 
   assert.equal(t.messenger.store.listMessages(t.owner.id, plain.conversationId).messages.length, 2);
   t.done();
 });
+
+test('other conversations can be pinned under the room (up to PIN_MAX) and unpinned', async () => {
+  const {PIN_MAX} = await import('../core/hunbis/messenger.mjs');
+  const t = setup();
+  const ids = [];
+  for (let i = 0; i < PIN_MAX + 2; i += 1) {
+    const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: `대화 ${i}`, files: [], source: 'app'});
+    await chat.run();
+    ids.push(chat.conversation.id);
+    await new Promise(resolve => setTimeout(resolve, 3));
+  }
+  const pin = (id, pinned, account = t.owner) => t.route('POST', '/api/hunbis/conversation/pin').handle({account, body: {id, pinned}});
+  assert.equal(pin(ids[0], true).conversation.pinned, true);
+  await new Promise(resolve => setTimeout(resolve, 3));
+  pin(ids[2], true);
+  let list = t.list(t.owner);
+  assert.deepEqual(list.slice(0, 3).map(c => [c.title, Boolean(c.fixed), c.pinned]), [[ROOM_TITLE, true, true], ['대화 0', false, true], ['대화 2', false, true]], '하루 비서 → 먼저 고정한 것부터');
+  assert.equal(list[3].title, `대화 ${PIN_MAX + 1}`, '나머지는 최근 것부터');
+  assert.equal(pin(ids[0], false).conversation.pinned, undefined);
+  assert.equal(t.list(t.owner)[1].title, '대화 2');
+  for (const id of ids.slice(0, PIN_MAX)) pin(id, true);
+  assert.throws(() => pin(ids[PIN_MAX], true), {status: 400});
+  pin(ids[1], true); // 이미 고정한 것은 그대로
+  assert.throws(() => pin(t.list(t.owner)[0].id, false), {status: 400}, '하루 비서 대화는 못 풂');
+  assert.throws(() => pin(ids[0], true, t.other), {status: 404}, '남의 대화');
+  t.done();
+});

@@ -10,7 +10,7 @@ export const TITLE_MAX = 40;
 
 const toFile = row => ({id: row.id, name: row.name, mime: row.mime, size: row.size});
 const toMessage = (row, files = []) => ({id: row.id, role: row.role, text: row.text, status: row.status, createdAt: row.created_at, files});
-const toConversation = row => ({id: row.id, title: row.title, session: row.session, source: row.source || 'app', createdAt: row.created_at, updatedAt: row.updated_at, pending: Boolean(row.pending)});
+const toConversation = row => ({id: row.id, title: row.title, session: row.session, source: row.source || 'app', createdAt: row.created_at, updatedAt: row.updated_at, pending: Boolean(row.pending), pinnedAt: row.pinned_at || null});
 
 // 대화 제목: 첫 줄 앞부분 (글이 없으면 첨부 이름)
 export function titleFrom(text, files = []) {
@@ -62,6 +62,14 @@ export function createMessengerStore(db) {
 
     renameConversation(userId, id, title) {
       return run("UPDATE chat_conversations SET title = ?, title_by = 'user' WHERE id = ? AND user_id = ?", title, id, userId).changes > 0;
+    },
+
+    // 목록 맨 위에 고정·풀기 (at: 고정한 시각, null이면 풀기)
+    setPinned(userId, id, at) {
+      return run('UPDATE chat_conversations SET pinned_at = ? WHERE id = ? AND user_id = ?', at, id, userId).changes > 0;
+    },
+    pinnedCount(userId) {
+      return one('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id = ? AND pinned_at IS NOT NULL', userId).n;
     },
 
     // 하루가 지은 제목 넣기: 아직 첫 글 제목 그대로인 대화만 (사람이 이름을 바꿨거나 예전 대화면 안 바꿈)

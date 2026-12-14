@@ -283,6 +283,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   게이트웨이 tts.speak는 글만 받고 목소리는 설정에서 정해짐. 실시간 음성은 아래 참고.
 - **하루 비서 대화**(core/hunbis/memory.mjs, 2026-12-14): 피클·닷츠·뮤즈처럼 한 대화에서 비서 일을 계속 맡기는 고정 대화. 계정마다 하나(chat_conversations.source `assistant`, 제목 '하루 비서'), 목록 맨 위 고정, 이름 바꾸기·지우기 없음(서버 400). 하루 탭을 열 때는 예전대로(사용자 결정).
   기억: 사용자가 계속 지키라고 한 것을 하루가 도구 hunbis_memory_save·list·delete로 적음(30가지·300자, user_settings `haru-assistant-memory-v1` — 화면이 쓰는 값이 아니라 USER_DATA_KEYS에 없음). 그 대화에 글을 보낼 때마다 서버가 ROOM_HINT + 목록을 앞머리에 붙임(대화 기록엔 안 남음, 오픈클로가 대화를 압축해도 안 잊게). 다른 대화에는 안 붙음.
+  다른 대화도 사용자가 고정할 수 있음(⋯ 시트, 계정당 5개 PIN_MAX, chat_conversations.pinned_at, /api/hunbis/conversation/pin). 화면에 보내는 pinned = 맨 위 고정, fixed = 하루 비서 대화(풀기·이름 바꾸기·지우기 없음).
   되풀이 작업: 이 대화에서 건 브리핑(schedule_briefing_add)은 이 대화에 묶임(MCP가 도구에 `talk` {conversationId, room}을 넘김 → briefings.conversation_id) → 때가 되면 묻는 글 없이 **결과 글만** 올림(맨 위에 이름 한 줄, messenger.report의 head·quiet, 기억도 함께). **이 대화에는 사용자가 직접 타이핑·음성으로 한 말만 남기고, 뒤에서 도는 일은 결과만 보여 줌**(사용자 결정 2026-12-14).
   오픈클로는 대화가 모델 한도에 가까워지면 앞부분을 요약(자동 압축, 기본값 그대로) — 하루 DB의 대화 기록은 그대로 남음.
 - **뒤 작업**(core/hunbis/work.mjs, 2026-12-11): 글·문서·메일 초안, 여러 곳을 찾아 정리하기, 웹사이트 열어 보기처럼 오래 걸리는 일은 하루 앱 기능으로 만들지 않고 하루에게 비서 일처럼 시킴(사용자 결정).

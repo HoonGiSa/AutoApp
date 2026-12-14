@@ -433,9 +433,11 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 }
 .conv-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .conv-row.current .conv-title { font-weight: 700; }
-/* 하루 비서 대화: 목록 맨 위에 고정 (핀 표시, 이름 바꾸기·지우기 없음) */
-.conv-row.pinned { margin: 4px 0 6px; background: var(--accent-soft); }
-.conv-row.pinned .conv-title { font-weight: 700; }
+/* 고정한 대화: 목록 맨 위(핀 표시). 하루 비서 대화(.fixed)는 색을 넣어 구분 — 고정 풀기·이름 바꾸기·지우기 없음 */
+.conv-row.fixed { margin: 4px 0 6px; background: var(--accent-soft); }
+.conv-row.fixed .conv-title { font-weight: 700; }
+/* 대화 시트의 고정 버튼 (이름 칸 아래 한 줄) */
+.conv-pin-button { width: 100%; margin-top: 10px; padding: 13px 18px; border: 0; border-radius: 12px; background: var(--fill); font-weight: 600; }
 .conv-pin { flex: none; display: grid; place-items: center; margin-right: 6px; color: var(--accent); }
 .conv-pin svg { width: 16px; height: 16px; }
 .conv-pending { flex: none; padding: 0; }
