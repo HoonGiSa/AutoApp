@@ -459,3 +459,12 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 
 /* 대화 고치기 시트 */
 .conv-delete { color: var(--danger); }
+
+/* 하루 비서 대화의 '기억해 둔 것' 시트 */
+.memory-note { margin: 0 0 12px; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.memory-body { max-height: 55dvh; overflow-y: auto; }
+.memory-row { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: .5px solid var(--line); }
+.memory-text { flex: 1; min-width: 0; font-size: 15px; line-height: 1.45; word-break: keep-all; }
+.memory-remove { flex: none; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--danger); font-size: 13px; font-weight: 600; }
+.memory-count { margin: 10px 4px 0; font-size: 12px; color: var(--text-3); text-align: right; }
+.memory-empty { margin: 18px 0; font-size: 14px; color: var(--text-2); text-align: center; line-height: 1.6; }

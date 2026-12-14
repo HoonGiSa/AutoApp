@@ -79,5 +79,18 @@ export function createMemory({db, now = Date.now}) {
     },
   ];
 
-  return {list, add, remove, hint, toolModule: {id: HUNBIS, tools}};
+  // 화면용: 하루 비서 대화의 '기억' 시트가 목록을 보고 지움 (적는 것은 하루에게 말로)
+  const access = `feature:${HUNBIS}`;
+  const routes = [
+    {method: 'GET', path: '/api/hunbis/memory', access, core: true, handle: ({account}) => ({memory: numbered(list(account.id)), max: MEMORY_MAX})},
+    // text도 같이 받아 그 번호의 글이 맞을 때만 지움 (그사이 하루가 목록을 바꿨으면 엉뚱한 것을 지우지 않게)
+    {method: 'POST', path: '/api/hunbis/memory/delete', access, core: true, handle: ({body, account}) => {
+      const notes = list(account.id);
+      const index = notes.findIndex((note, i) => i === Number(body?.number) - 1 && note.text === body?.text);
+      if (index < 0) throw new ApiError(409, '기억 목록이 바뀌었어요. 다시 열어 확인해 주세요.');
+      return {memory: numbered(remove(account.id, index + 1)), max: MEMORY_MAX};
+    }},
+  ];
+
+  return {list, add, remove, hint, routes, toolModule: {id: HUNBIS, tools}};
 }

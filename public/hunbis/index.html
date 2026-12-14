@@ -30,6 +30,9 @@
         <button type="button" id="open-search" class="chat-tool" aria-label="이 대화에서 검색">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
         </button>
+        <button type="button" id="open-memory" class="chat-tool" aria-label="하루가 기억해 둔 것" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+        </button>
         <button type="button" id="open-drawer" class="chat-tool" aria-label="서랍: 이 대화의 사진·파일·링크">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l1.5 2.5h5L16 13h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></svg>
         </button>
@@ -124,6 +127,14 @@
   </dialog>
 
   <!-- 서랍: 이 대화에서 주고받은 사진·파일·링크 -->
+  <!-- 하루 비서 대화: 하루가 기억해 둔 지시 목록 (지우기만, 적는 것은 하루에게 말로) -->
+  <dialog id="memory-sheet" class="sheet memory-sheet">
+    <div class="sheet-grip"></div>
+    <h2 tabindex="-1" autofocus>기억해 둔 것</h2>
+    <p class="memory-note">하루 비서 대화에서 언제나 따르는 것들이에요. 새로 기억시키거나 바꾸려면 하루에게 말하면 돼요.</p>
+    <div id="memory-body" class="memory-body"></div>
+  </dialog>
+
   <dialog id="drawer-sheet" class="sheet drawer-sheet">
     <div class="sheet-grip"></div>
     <h2 tabindex="-1" autofocus>서랍</h2>

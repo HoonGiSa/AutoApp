@@ -1166,6 +1166,46 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const panel = document.getElementById('panel');
 const convList = document.getElementById('conv-list');
 const chatTitle = document.getElementById('chat-title');
+// ── 하루 비서 대화의 기억 목록 (보기·지우기) ─────────────────────────
+const openMemory = document.getElementById('open-memory');
+const memorySheet = document.getElementById('memory-sheet');
+const memoryBody = document.getElementById('memory-body');
+function renderMemory({memory, max}) {
+  if (!memory.length) {
+    memoryBody.innerHTML = '<p class="memory-empty">아직 기억해 둔 것이 없어요.<br>“앞으로 보고서는 항상 워드로 줘”처럼 말해 보세요.</p>';
+    return;
+  }
+  const rows = memory.map(note => {
+    const row = el('div', 'memory-row');
+    const text = el('span', 'memory-text');
+    text.textContent = note.text;
+    const remove = el('button', 'memory-remove');
+    remove.type = 'button';
+    remove.textContent = '지우기';
+    remove.addEventListener('click', async () => {
+      try {
+        renderMemory(await (await postJson('/api/hunbis/memory/delete', {number: note.number, text: note.text})).json());
+      } catch (error) {
+        toast(error.message);
+        loadMemory();
+      }
+    });
+    row.append(text, remove);
+    return row;
+  });
+  const count = el('p', 'memory-count');
+  count.textContent = `${memory.length} / ${max}`;
+  memoryBody.replaceChildren(...rows, count);
+}
+async function loadMemory() {
+  try { renderMemory(await (await api('/api/hunbis/memory')).json()); } catch (error) { toast(error.message); }
+}
+openMemory.addEventListener('click', () => {
+  memoryBody.replaceChildren();
+  memorySheet.showModal();
+  loadMemory();
+});
+
 const convSheet = document.getElementById('conv-sheet');
 const convName = document.getElementById('conv-name');
 const convPin = document.getElementById('conv-pin');
@@ -1174,7 +1214,10 @@ const MORE_ICON ='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true
 let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
 
 const currentConversation = () => state.conversations.find(c => c.id === state.conversationId) || null;
-function showTitle() { chatTitle.textContent = currentConversation()?.title || '새 대화'; }
+function showTitle() {
+  chatTitle.textContent = currentConversation()?.title || '새 대화';
+  openMemory.hidden = !currentConversation()?.fixed; // 기억 버튼은 하루 비서 대화에서만
+}
 function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationId || 'new'); } catch { /* 저장 못 해도 지금 화면엔 그대로 */ } }
 
 function upsertConversation(conversation) {

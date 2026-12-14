@@ -137,3 +137,16 @@ test('other conversations can be pinned under the room (up to PIN_MAX) and unpin
   assert.throws(() => pin(ids[0], true, t.other), {status: 404}, '남의 대화');
   t.done();
 });
+
+test('the memory sheet can list and delete what Haru remembers (own notes only, stale deletes refused)', () => {
+  const t = setup();
+  const route = (method, path) => t.memory.routes.find(r => r.method === method && r.path === path);
+  t.memory.add(t.owner.id, '첫째');
+  t.memory.add(t.owner.id, '둘째');
+  assert.deepEqual(route('GET', '/api/hunbis/memory').handle({account: t.owner}), {memory: [{number: 1, text: '첫째'}, {number: 2, text: '둘째'}], max: MEMORY_MAX});
+  assert.deepEqual(route('GET', '/api/hunbis/memory').handle({account: t.other}).memory, []);
+  assert.throws(() => route('POST', '/api/hunbis/memory/delete').handle({account: t.owner, body: {number: 1, text: '둘째'}}), {status: 409}, '번호와 글이 안 맞으면 안 지움');
+  assert.deepEqual(route('POST', '/api/hunbis/memory/delete').handle({account: t.owner, body: {number: 1, text: '첫째'}}).memory, [{number: 1, text: '둘째'}]);
+  assert.ok(t.memory.routes.every(r => r.access === 'feature:hunbis' && r.core));
+  t.done();
+});

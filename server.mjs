@@ -117,7 +117,7 @@ export function createServerApp(db, env = process.env) {
   for (const module of modules) module.start?.();
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule], talk});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...memory.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes]});
 }
 
 export function startServer() {

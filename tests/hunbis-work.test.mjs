@@ -9,7 +9,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {contextText, CONTEXT_MAX, createWork, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
+import {contextText, CONTEXT_MAX, createWork, naverHint, naverProfile, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY} from '../core/hunbis/work.mjs';
 import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
@@ -354,4 +354,35 @@ test('the worker runs commands only inside the sandbox', () => {
   assert.equal(sandboxWanted('unknown', {sandbox: {mode: 'all'}}), true);
   assert.equal(sandboxWanted('unknown', {}), false);
   assert.match(workerInstructions(), /격리된 방/);
+});
+
+test('only an account with a logged-in Naver profile gets the Naver rules, and they stop before payment or booking', async () => {
+  assert.equal(naverProfile({}, {email: 'owner@example.com'}), '');
+  assert.equal(naverProfile({HARU_NAVER_PROFILES: 'other@example.com=shop-a, Owner@Example.com = haru-shop'}, {email: 'owner@example.com'}), 'haru-shop');
+  assert.equal(naverProfile({HARU_NAVER_PROFILES: 'other@example.com=shop-a'}, {email: 'owner@example.com'}), '');
+  assert.equal(naverProfile({HARU_NAVER_PROFILES: 'owner@example.com=bad name"'}, {email: 'owner@example.com'}), ''); // 이상한 이름은 안 씀
+  assert.equal(naverProfile({HARU_NAVER_PROFILES: '=haru-shop'}, {email: ''}), '');
+  assert.equal(naverHint(''), '');
+  const hint = naverHint('haru-shop');
+  for (const need of [/profile 값을 "haru-shop"/, /naver\.com 으로 끝나는 곳만/, /search\.naver\.com/, /마지막 단추 바로 앞에서 멈추고/, /<사용자>가 그렇게 정리된 내용을 보고 난 뒤 직접/, /비밀번호·인증 번호는 묻지도 넣지도/, /돌아가는 길을 찾지 않아요/]) assert.match(hint, need);
+
+  const run = async env => {
+    const t = setup(async (call, t) => {
+      if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return '담았어요';
+      if (call.text.startsWith('[작업 결과]')) return '담았어요.';
+      t.tool('work_start').run({args: {task: '볼펜 장바구니에 담아 줘'}, account: t.owner});
+      return WORK_SAY;
+    });
+    Object.assign(ENV, env);
+    try {
+      await (await t.messenger.startChat({account: t.owner, conversation: null, text: '볼펜 담아 줘', source: 'app'})).run();
+      await t.work.settled();
+      return t.calls.find(call => call.model === `openclaw/${workerIdFor(t.owner.id)}`).text;
+    } finally {
+      delete ENV.HARU_NAVER_PROFILES;
+      t.done();
+    }
+  };
+  assert.match(await run({HARU_NAVER_PROFILES: 'owner@example.com=haru-shop'}), /\[네이버\] 이 사용자의 네이버는 브라우저 프로필 "haru-shop"/);
+  assert.doesNotMatch(await run({HARU_NAVER_PROFILES: 'someone@example.com=haru-shop'}), /\[네이버\]/); // 다른 계정의 프로필은 안 알려 줌
 });
