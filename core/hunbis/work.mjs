@@ -300,7 +300,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
   async function deliver(account, job, outcome) {
     const long = outcome.ok && outcome.text.length > LONG_RESULT;
-    const base = {account, conversationId: job.conversationId, fallback: fallbackText(outcome), files: outcome.files};
+    const base = {account, conversationId: job.conversationId, fallback: fallbackText(outcome), files: outcome.files, kind: outcome.ok ? 'done' : 'failed'};
     for (let attempt = 0; attempt < RETRY_MAX; attempt += 1) {
       try {
         return await messenger.report({...base, append: long ? outcome.text : '', prompt: reportPrompt({task: job.task, ...outcome, long, files: outcome.files.map(f => f.name)})});

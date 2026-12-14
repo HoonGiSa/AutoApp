@@ -99,6 +99,15 @@ const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u
 // prefetch: 미리 챙기기 (core/hunbis/prefetch.mjs의 createPrefetcher 결과, 서버가 넣어 줌). gather(account, text) → 질문 앞에 붙일 하루 앱 자료
 export const PIN_MAX = 5; // 사용자가 고정할 수 있는 대화 수 (하루 비서 대화는 따로)
 
+// 알림 제목의 앞말: 알림만 보고도 무엇을 해야 하는지 알게 — 사용자가 결정해야 하는 것(승인) · 막힌 것(로그인) · 못 끝낸 것 · 끝난 작업 · 보통 답
+export function noticeLead(text, kind = '') {
+  if (String(text).includes('[승인 요청]')) return '승인이 필요해요';
+  if (String(text).includes('[로그인 화면 열기]')) return '로그인이 필요해요';
+  if (kind === 'failed') return '끝내지 못했어요';
+  if (kind === 'done') return '작업이 끝났어요';
+  return '하루';
+}
+
 export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, memory = null, notify = null, prefetch = null, autoTitle = false, log = console.log}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
@@ -290,7 +299,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 하루가 다른 답을 하는 중이면 ApiError(409) (부르는 쪽이 기다렸다 다시). 대화가 지워졌거나 하루 권한이 꺼졌으면 아무것도 안 하고 null.
   // append: 하루의 답 바로 아래에 그대로 붙일 글(긴 작업 결과 — 하루가 통째로 다시 쓰느라 몇 분 걸리지 않게, work.mjs)
   // head: 답 맨 위에 그대로 붙일 줄(무슨 결과인지). quiet: 알림을 보내지 않음(부르는 쪽이 따로 보냄). 돌려주는 asked = 하루가 실제로 답했는지
-  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false}) {
+  // kind: 알림 제목에 쓰는 결과 종류 — 'done'(작업이 끝남) · 'failed'(끝내지 못함). 승인·로그인이 필요한 결과는 글의 표시를 보고 알림이 스스로 구분(noticeLead)
+  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = ''}) {
     const account = accounts.getAccount(given.id);
     const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
     if (!conversation) return null;
@@ -321,17 +331,17 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     store.finishMessage(reply.id, {text, status: 'done'});
     const result = {ok: true, asked, reply: store.getMessage(account.id, reply.id)};
     // 매번 울리도록 꼬리표에 시각을 넣음 (같은 꼬리표면 폰에 남은 지난 알림이 소리 없이 내용만 바뀜)
-    if (!quiet && !isWatching(account.id)) notifyReply(account, conversation, result, `hunbis-work-${reply.id}`);
+    if (!quiet && !isWatching(account.id)) notifyReply(account, conversation, result, `hunbis-work-${reply.id}`, kind);
     return result;
   }
 
   // 답이 끝났다는 휴대폰 알림 (알림을 켠 기기가 없으면 아무것도 안 함)
   // quietTalks: 개발 시험으로 보낸 대화(보낼 때 quiet: true) — 그 대화의 답·작업 결과는 휴대폰 알림을 안 보냄 (서버 메모리, 다시 켜면 잊음)
-  function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`) {
+  function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`, kind = '') {
     if (!notify || quietTalks.has(conversation.id)) return;
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
-      title: `하루 · ${conversation.title}`.slice(0, 60),
+      title: `${noticeLead(result.ok ? result.reply.text : '', kind)} · ${conversation.title}`.slice(0, 60),
       body: text.length > NOTICE_MAX ? `${text.slice(0, NOTICE_MAX - 1)}…` : text || '답이 왔어요.',
       url: `/hunbis/?c=${encodeURIComponent(conversation.id)}`,
       tag,

@@ -9,7 +9,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {createAuth} from '../core/auth/routes.mjs';
 import {openDb} from '../core/db.mjs';
 import {createBriefer} from '../core/hunbis/briefing.mjs';
-import {createMessengerRoutes, FILE_TYPES} from '../core/hunbis/messenger.mjs';
+import {createMessengerRoutes, FILE_TYPES, noticeLead} from '../core/hunbis/messenger.mjs';
 import {readSse} from '../core/hunbis/gateway.mjs';
 import {agentIdFor} from '../core/hunbis/names.mjs';
 import {BYE_ANSWER, createSiriRoutes, isEndWord, LATER_ANSWER, REPEAT_ANSWER, VOICE_HINT} from '../core/hunbis/siri.mjs';
@@ -316,6 +316,12 @@ test('a finished reply notifies the phone only when the hunbis screen is not in 
   const notice = t.notices[0];
   assert.equal(notice.userId, t.owner.id);
   assert.equal(notice.title, '하루 · 내일 날씨');
+  // 알림 제목 앞말: 결정이 필요한 것·막힌 것·못 끝낸 것·끝난 작업을 구분
+  assert.equal(noticeLead('볼펜 1개 1,000원이에요.\n\n[승인 요청]', 'done'), '승인이 필요해요');
+  assert.equal(noticeLead('네이버 로그인이 필요해요.\n[로그인 화면 열기]', 'done'), '로그인이 필요해요');
+  assert.equal(noticeLead('사이트가 열리지 않았어요', 'failed'), '끝내지 못했어요');
+  assert.equal(noticeLead('장바구니에 담았어요', 'done'), '작업이 끝났어요');
+  assert.equal(noticeLead('내일은 맑아요'), '하루');
   assert.equal(notice.body, '내일은 맑아요.', '마크다운 기호는 걷어 냄');
   assert.equal(notice.url, '/hunbis/?c=' + first.lines[0].conversation.id);
   assert.equal(notice.tag, 'hunbis-' + first.lines[0].conversation.id);
