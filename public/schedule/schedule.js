@@ -45,7 +45,7 @@ async function load() {
 // 전부 멈춤: 알림·브리핑을 한 번에 멈춤 (계정에 저장 — 모든 기기 같음). 멈춘 동안 지난 한 번짜리는 울리지 않고 지나감
 function showPause(paused) {
   $('pause').checked = paused;
-  $('pause-note').textContent = paused ? '멈춰 있어요. 지금은 아무것도 울리지 않고 감시도 쉬어요 (그동안 지난 한 번짜리는 지나가요)' : '켜 두면 알림·브리핑·감시가 멈춰요';
+  $('pause-note').textContent = paused ? '멈춰 있어요. 지금은 아무것도 울리지 않고 감시·먼저 챙기기도 쉬어요 (그동안 지난 한 번짜리는 지나가요)' : '켜 두면 예약이 모두 쉬어요';
   $('next-label').textContent = paused ? '다가올 예약 (멈춤)' : '다가올 예약';
 }
 $('pause').addEventListener('change', async event => {
