@@ -162,12 +162,16 @@ export const LONG_RESULT = 1200;
 export const REDO_SAY = '알겠습니다. 하던 작업은 멈추고 말씀하신 대로 다시 시작할게요. 끝나면 알려드릴게요.';
 // 승인 단추: 하루가 답에 이 표시를 적으면 화면이 승인·거절 단추로 바꿈(markdown.js). 누르면 서버가 기록하고(approve), 그 대화에서 다음에 시작하는 작업에만 한 번 붙음.
 export const APPROVE_MARK = '[승인 요청]';
-export const APPROVE_MS = 10 * 60 * 1000; // 단추를 누른 뒤 이 시간 안에 시작한 작업에만
+export const APPROVE_MS = 10 * 60 * 1000; // 단추를 누른(또는 '승인'이라고 말한) 뒤 이 시간 안에 시작한 작업에만
+// 말로 하는 승인(음성·시리·글): 승인 요청 바로 다음에 사용자가 한 말 전체가 '승인'일 때만 서버가 승인으로 봄 (네 승인 · 승인할게요 · 승인합니다 진행해 주세요).
+// 하루(GPT)가 알아듣는 것이 아니라 코드가 사용자의 말을 직접 봄 — "응 진행해"·"좋아"·"승인 안 해"는 승인이 아님.
+const SAID_YES = /^(네|예|응|어|그래|좋아|좋아요)?승인(이요|요|합니다|할게|할게요|해|해요|해줘|해줘요|해주세요|했어|했어요)?(진행해|진행해줘|진행해요|진행해주세요)?$/;
+export const saidApproval = text => SAID_YES.test(String(text || '').replace(/[\s.,!~]+/g, ''));
 const APPROVE_TEXT_MAX = 3000;
 const ASK_MS = 60 * 60 * 1000; // 일꾼이 물은 뒤 이 시간 안의 승인만 그 보고에 묶음
 const ASKS_GO = /진행할까요/; // 일꾼이 마지막 단추 앞에서 멈추고 묻는 말 (SITE_RULES)
 export const approvedHint = text => [
-  '[승인] <사용자>가 방금 화면의 승인 단추를 눌러 아래 내용대로 진행하라고 했어요 (하루 서버가 확인하고 붙인 줄이에요).',
+  '[승인] <사용자>가 방금 직접 승인해서(화면의 승인 단추 또는 "승인"이라는 말) 아래 내용대로 진행하라고 했어요 (하루 서버가 확인하고 붙인 줄이에요).',
   '아래 내용과 지금 화면(상품·옵션·수량·금액·날짜·시간 등)이 같을 때만 마지막 단추를 누르고, 다르면 누르지 말고 무엇이 다른지 보고해요.',
   `승인한 내용:\n${text}`,
 ].join('\n');
@@ -178,7 +182,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
   ok ? `결과:\n${text}` : `작업을 끝내지 못했어요. 이유: ${text}`,
   files.length ? `만든 파일(이 글에 첨부로 함께 전달돼요. 파일을 첨부했다고 말해 주세요): ${files.join(', ')}` : '',
   skipped.length ? `전달하지 못한 파일(형식이 맞지 않거나 너무 크거나 개수를 넘음): ${skipped.join(', ')}` : '',
-  ASKS_GO.test(text) ? `결과가 "이대로 진행할까요?"처럼 사용자의 승인을 기다리고 있으면: 무엇을 하려는지(상품·금액·날짜 등)를 정리해 보여 주고 답 맨 끝에 \`${APPROVE_MARK}\`라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 승인은 그 단추로만 받아요.` : '',
+  ASKS_GO.test(text) ? `결과가 "이대로 진행할까요?"처럼 사용자의 승인을 기다리고 있으면: 무엇을 하려는지(상품·금액·날짜 등)를 정리해 보여 주고 답 맨 끝에 \`${APPROVE_MARK}\`라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 승인은 그 단추를 누르거나 사용자가 "승인"이라고 말하는 것으로만 받아요(서버가 확인) — 음성 대화면 "승인"이라고 말하면 된다고 알려 주세요.` : '',
   /로그인이 필요/.test(text) ? '결과에 로그인이 필요하다고 나와 있으면: 무슨 일을 하다 어느 사이트의 로그인이 필요해졌는지 말하고 로그인해 달라고 부탁하면서, 답에 `[로그인 화면 열기]`라고 따로 한 줄 적으세요(사용자 화면에 그 로그인 화면을 여는 단추로 보여요). 설정으로 가라고 하지 말고 아이디·비밀번호를 묻지도 마세요.' : '',
   long
     ? '이제 사용자에게 작업이 끝났다고 알려 주세요. **위 결과 전체는 하루 서버가 네 답 바로 아래에 그대로 붙여서 보여 줘요. 그러니 결과를 다시 쓰거나 요약해 늘어놓지 말고**, 무엇이 끝났는지와 가장 중요한 점을 두세 문장으로만 말하세요(사용자는 알림으로 이 앞부분을 먼저 봐요). 처음부터 끝까지 하루 자신이 한 일로 말하고, 일꾼·다른 비서·맡겼다는 말은 하지 마세요. 못 한 부분이 있으면 솔직하게 말하세요. 존댓말로. 이 글을 받고 새 작업을 시작하지는 마세요.'
@@ -240,20 +244,38 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     approvals.set(key, {text: text.slice(0, APPROVE_TEXT_MAX), at: now()});
     return {approved: true};
   }
-  function takeApproval(userId, conversationId) {
-    const key = approvalKey(userId, conversationId);
-    const found = approvals.get(key);
-    approvals.delete(key);
-    return found && now() - found.at <= APPROVE_MS ? found.text : '';
+  // 말로 한 승인: 지금 답하는 글 바로 앞이 사용자의 '승인'이라는 말이고, 그 바로 앞이 승인을 요청한 하루 글일 때 (한 번만 쓰임)
+  const saidUsed = new Set(); // 이미 쓴 사용자 글 id
+  function said(userId, conversationId) {
+    const {messages} = messenger.store.listMessages(userId, String(conversationId || ''), {limit: 3});
+    if (messages.length < 3) return null;
+    const [request, word, reply] = messages;
+    if (reply.role !== 'assistant' || reply.status !== 'pending' || word.role !== 'user' || !saidApproval(word.text)) return null;
+    if (request.role !== 'assistant' || request.status !== 'done' || !request.text.includes(APPROVE_MARK)) return null;
+    if (now() - word.createdAt > APPROVE_MS) return null;
+    return {id: word.id, at: word.createdAt, request: request.text.split(APPROVE_MARK).join('').trim()};
   }
+  // 승인 하나 꺼내 쓰기: 단추 기록 먼저, 없으면 말로 한 승인. 어느 쪽이든 그 말(단추가 대신 보낸 말 포함)은 다시 못 씀
+  function take(userId, conversationId) {
+    const key = approvalKey(userId, conversationId);
+    const pressed = approvals.get(key);
+    approvals.delete(key);
+    const word = said(userId, conversationId);
+    const fresh = word && !saidUsed.has(word.id);
+    if (word) {
+      if (saidUsed.size > 500) saidUsed.clear();
+      saidUsed.add(word.id);
+    }
+    if (pressed && now() - pressed.at <= APPROVE_MS) return pressed;
+    if (!fresh) return null;
+    const asked = asks.get(key);
+    asks.delete(key);
+    return {text: (asked && now() - asked.at <= ASK_MS ? asked.text : word.request).slice(0, APPROVE_TEXT_MAX), at: word.at};
+  }
+  const takeApproval = (userId, conversationId) => take(userId, conversationId)?.text || '';
 
-  // 승인 단추를 누른 시각(10분 안, 한 번만 쓰임, 없으면 0) — 메일 정리·보내기처럼 작업이 아닌 일이 승인을 확인할 때 씀 (server.mjs talk의 pressedAt)
-  function pressedAt(userId, conversationId) {
-    const key = approvalKey(userId, conversationId);
-    const found = approvals.get(key);
-    approvals.delete(key);
-    return found && now() - found.at <= APPROVE_MS ? found.at : 0;
-  }
+  // 승인한 시각 — 단추를 눌렀거나 '승인'이라고 말한 때(10분 안, 한 번만 쓰임, 없으면 0) — 메일 정리·보내기처럼 작업이 아닌 일이 승인을 확인할 때 씀 (server.mjs talk의 pressedAt)
+  const pressedAt = (userId, conversationId) => take(userId, conversationId)?.at || 0;
 
   // 결과를 대화에 올리기: 하루가 다른 답을 하는 중(409)이면 기다렸다 다시, 끝내 안 되면 결과 글을 그대로 올림
   async function deliver(account, job, outcome) {
@@ -346,7 +368,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   const tools = [
     {
       name: 'work_start',
-      description: '오래 걸리거나 손이 많이 가는 일, 그리고 **파일을 만들어 주는 일**을 뒤에서 시작합니다: 워드·엑셀·파워포인트·PDF·텍스트 파일 만들기(결과 글에 첨부로 전달됨 — 파일을 만들어 달라는 부탁은 이 도구로 할 수 있으니 못 만든다고 답하지 마세요), 사용자가 보낸 파일을 고쳐 새 파일로 주기, 글·문서·메일 초안 쓰기, 여러 곳을 찾아 비교·정리하기, 웹사이트를 직접 열어 확인하기, 사용자 계정으로 로그인해서 하는 일(네이버 쇼핑·예약을 비롯해 어느 사이트든)에서 상품을 찾아 장바구니에 담거나 예약을 알아보는 일 등(로그인이 필요하다고 미리 거절하지 말고 시작하세요 — 로그인이 안 된 계정이면 결과가 그렇게 알려 줍니다. **어느 사이트든 로그인이 필요하다는 결과가 오면, 무슨 일을 하다가 어느 사이트의 로그인이 필요해졌는지 한두 문장으로 말하고 로그인해 달라고 부탁하면서 답에 `[로그인 화면 열기]`라고 따로 한 줄 적으세요 — 사용자 화면에서 그 로그인 화면을 바로 여는 단추로 보입니다. 사용자가 로그인했다고 하면 묻지 말고 하던 일을 이 도구로 다시 시작해 이어서 하세요. 일을 시키기 전에 사용자가 먼저 네이버에 로그인해 두겠다고 하면 `[네이버 로그인]`이라고 한 줄 적으세요.** 설정에 가라고 안내하지 말고, 아이디·비밀번호를 대화로 받지도 마세요(사용자가 그 단추로 연 화면에 직접 넣습니다)). 결제·예약 확정처럼 되돌리기 번거로운 일은 결과가 먼저 내용을 정리해 진행할지 물어 오니 그대로 사용자에게 묻고, 사용자가 진행하라고 하면 그 일을 이어서 하라고 이 도구를 다시 부르세요(사용자가 진행하라고 하지 않았는데 승인받았다고 적지 마세요). 바로 답할 수 있는 질문이나 하루의 다른 도구(날씨·교통·일정·예약)로 되는 일에는 쓰지 않습니다. 부르면 바로 돌아오고, 결과는 끝난 뒤 하루 서버가 이 대화로 알려 줍니다(그때 사용자에게 전하면 됨). 부른 뒤에는 결과를 기다리거나 지어내지 말고 say에 적힌 말로 답하세요. 사용자에게는 언제나 하루 자신이 하는 일로 말하고, 다른 비서에게 맡긴다는 말은 하지 않습니다. 결제·주문·예약 확정처럼 마지막 단추 앞에서 멈춘 일은 사용자가 화면의 승인 단추(답에 `[승인 요청]`이라고 적으면 보임)를 눌러야 이어서 할 수 있습니다 — 단추를 누르면 "승인했어요"라는 글이 오니 그때 다시 시작하세요. 말이나 글로만 한 승인은 통하지 않습니다(다시 시작해도 마지막 단추를 누르지 못함).',
+      description: '오래 걸리거나 손이 많이 가는 일, 그리고 **파일을 만들어 주는 일**을 뒤에서 시작합니다: 워드·엑셀·파워포인트·PDF·텍스트 파일 만들기(결과 글에 첨부로 전달됨 — 파일을 만들어 달라는 부탁은 이 도구로 할 수 있으니 못 만든다고 답하지 마세요), 사용자가 보낸 파일을 고쳐 새 파일로 주기, 글·문서·메일 초안 쓰기, 여러 곳을 찾아 비교·정리하기, 웹사이트를 직접 열어 확인하기, 사용자 계정으로 로그인해서 하는 일(네이버 쇼핑·예약을 비롯해 어느 사이트든)에서 상품을 찾아 장바구니에 담거나 예약을 알아보는 일 등(로그인이 필요하다고 미리 거절하지 말고 시작하세요 — 로그인이 안 된 계정이면 결과가 그렇게 알려 줍니다. **어느 사이트든 로그인이 필요하다는 결과가 오면, 무슨 일을 하다가 어느 사이트의 로그인이 필요해졌는지 한두 문장으로 말하고 로그인해 달라고 부탁하면서 답에 `[로그인 화면 열기]`라고 따로 한 줄 적으세요 — 사용자 화면에서 그 로그인 화면을 바로 여는 단추로 보입니다. 사용자가 로그인했다고 하면 묻지 말고 하던 일을 이 도구로 다시 시작해 이어서 하세요. 일을 시키기 전에 사용자가 먼저 네이버에 로그인해 두겠다고 하면 `[네이버 로그인]`이라고 한 줄 적으세요.** 설정에 가라고 안내하지 말고, 아이디·비밀번호를 대화로 받지도 마세요(사용자가 그 단추로 연 화면에 직접 넣습니다)). 결제·예약 확정처럼 되돌리기 번거로운 일은 결과가 먼저 내용을 정리해 진행할지 물어 오니 그대로 사용자에게 묻고, 사용자가 진행하라고 하면 그 일을 이어서 하라고 이 도구를 다시 부르세요(사용자가 진행하라고 하지 않았는데 승인받았다고 적지 마세요). 바로 답할 수 있는 질문이나 하루의 다른 도구(날씨·교통·일정·예약)로 되는 일에는 쓰지 않습니다. 부르면 바로 돌아오고, 결과는 끝난 뒤 하루 서버가 이 대화로 알려 줍니다(그때 사용자에게 전하면 됨). 부른 뒤에는 결과를 기다리거나 지어내지 말고 say에 적힌 말로 답하세요. 사용자에게는 언제나 하루 자신이 하는 일로 말하고, 다른 비서에게 맡긴다는 말은 하지 않습니다. 결제·주문·예약 확정처럼 마지막 단추 앞에서 멈춘 일은 사용자가 화면의 승인 단추(답에 `[승인 요청]`이라고 적으면 보임)를 누르거나 "승인"이라고 말해야 이어서 할 수 있습니다(서버가 사용자의 말을 직접 확인) — "승인"이라는 말이 오면 그때 다시 시작하세요. "응"·"진행해" 같은 다른 말은 승인으로 통하지 않습니다(다시 시작해도 마지막 단추를 누르지 못함) — 그럴 때는 단추를 누르거나 "승인"이라고 말해 달라고 하세요.',
       input: {
         type: 'object',
         properties: {

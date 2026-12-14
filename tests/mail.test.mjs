@@ -243,10 +243,10 @@ for (const [name, options] of [['MOVE (네이버)', {move: true}], ['COPY + 지�
 
     // 같은 차례, 뒤에서 도는 일, 다른 대화, 다른 계정에서는 실행되지 않음
     const run = talk => t.tool('mail_trash_run').run({args: {plan: planned.plan}, account: t.owner, talk});
-    await assert.rejects(run(turn1), {status: 409, message: /승인 단추를 누른 다음 차례/});
+    await assert.rejects(run(turn1), {status: 409, message: /승인 단추를 누르거나 "승인"이라고 말한 다음 차례/});
     t.clock.now += 60_000;
     const pressed = at => () => at; // 승인 단추를 누른 시각 (server.mjs talk의 pressedAt)
-    await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /말이나 글로 한 승인은 통하지 않아요/}, '말로만 한 승인');
+    await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /사용자가 승인하지 않았어요/}, '승인 기록 없음');
     await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: () => 0}), {status: 409}, '단추를 안 누름');
     await assert.rejects(run({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: pressed(t.clock.now - 120_000)}), {status: 409}, '계획보다 먼저 누른 단추');
     await assert.rejects(run({conversationId: 'c1', askedAt: null}), {status: 409}, '사용자 말 없이 도는 일(브리핑·작업 결과)');
@@ -300,7 +300,7 @@ test('mail is sent only from a draft the user answered', async () => {
   await assert.rejects(send(turn1), {status: 409});
   await assert.rejects(send({conversationId: 'c1', askedAt: null}), {status: 409});
   t.clock.now += 30_000;
-  await assert.rejects(send({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /승인 단추를 누르지 않았어요/}, '말로만 한 승인으로는 안 보냄');
+  await assert.rejects(send({conversationId: 'c1', askedAt: t.clock.now - 5}), {status: 409, message: /사용자가 승인하지 않았어요/}, '승인 기록 없이는 안 보냄');
   assert.equal(t.sent.length, 0);
   assert.match(made.note, /\[승인 요청\]/);
   const result = await send({conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: () => t.clock.now - 6});

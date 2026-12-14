@@ -217,18 +217,18 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     return {
       plan: id, count,
       items: [...targets.values()].flatMap(target => target.parts.map(part => ({box: store.get(target.boxId, account.id)?.address, ...part}))),
-      note: `아직 아무것도 옮기지 않았어요. 위 내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누른 다음에만 mail_trash_run을 부를 수 있어요(지금 차례에는 안 됨, 말로 한 승인은 안 통함). 휴지통의 메일은 30일쯤 뒤 메일 서비스가 지워요.`,
+      note: `아직 아무것도 옮기지 않았어요. 위 내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누르거나 "승인"이라고 말한 다음에만 mail_trash_run을 부를 수 있어요(지금 차례에는 안 됨, 서버가 확인 — 음성 대화면 "승인"이라고 말하면 된다고 알려 주세요). 휴지통의 메일은 30일쯤 뒤 메일 서비스가 지워요.`,
     };
   }
 
-  // 승인 규칙: 계획·초안을 만든 뒤에 사용자가 같은 대화에서 승인 단추를 눌러야 함 (말·글로 한 '좋아'는 승인이 아님 — 하루가 잘못 알아듣는 길을 없앰)
+  // 승인 규칙: 계획·초안을 만든 뒤에 사용자가 같은 대화에서 승인 단추를 누르거나 '승인'이라고 말해야 함 (그 밖의 말 '좋아'·'응'은 승인이 아님 — 하루가 잘못 알아듣는 길을 없앰)
   const approved = (item, talk, what) => {
     if (!item) throw new ApiError(400, `${what}을(를) 못 찾았어요(30분이 지났거나 이미 했어요). 다시 만들어 주세요.`);
     if (!talk?.askedAt || talk.conversationId !== item.conversationId || talk.askedAt <= item.at) {
-      throw new ApiError(409, `아직 할 수 없어요. ${what}을(를) 사용자에게 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요. 사용자가 승인 단추를 누른 다음 차례에 다시 부르세요.`);
+      throw new ApiError(409, `아직 할 수 없어요. ${what}을(를) 사용자에게 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요. 사용자가 승인 단추를 누르거나 "승인"이라고 말한 다음 차례에 다시 부르세요.`);
     }
     if ((talk.pressedAt?.() || 0) <= item.at) {
-      throw new ApiError(409, `사용자가 승인 단추를 누르지 않았어요. 말이나 글로 한 승인은 통하지 않아요. ${what}을(를) 다시 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적어 단추로 승인받으세요(하루 앱 화면에서만 누를 수 있어요).`);
+      throw new ApiError(409, `사용자가 승인하지 않았어요. 승인은 화면의 승인 단추를 누르거나 "승인"이라고 말하는 것만 통해요(서버가 확인 — "응"·"좋아" 같은 말은 안 됨). ${what}을(를) 다시 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적은 뒤, 단추를 누르거나 "승인"이라고 말해 달라고 하세요.`);
     }
   };
 
@@ -273,7 +273,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     const id = `d${randomBytes(4).toString('hex')}`;
     state.drafts.set(id, {at: now(), conversationId: talk.conversationId, boxId: from.id, to: list, subject: title, text: body, inReplyTo: reply?.mail.messageId || ''});
     return {draft: id, from: from.address, to: list, subject: title, text: body,
-      note: `아직 보내지 않았어요. 받는 사람·제목·내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누른 다음에만 mail_send를 부를 수 있어요(지금 차례에는 안 됨, 말로 한 승인은 안 통함). 고칠 것이 있으면 초안을 새로 만드세요.`};
+      note: `아직 보내지 않았어요. 받는 사람·제목·내용을 사용자에게 그대로 보여 주고 답 맨 끝에 ${APPROVE_MARK}이라고 따로 한 줄 적으세요(사용자 화면에 승인·거절 단추로 보여요). 사용자가 승인 단추를 누르거나 "승인"이라고 말한 다음에만 mail_send를 부를 수 있어요(지금 차례에는 안 됨, 서버가 확인 — 음성 대화면 "승인"이라고 말하면 된다고 알려 주세요). 고칠 것이 있으면 초안을 새로 만드세요.`};
   }
 
   async function send(account, {draft: id} = {}, talk) {
@@ -376,7 +376,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     },
     {
       name: 'mail_trash_run',
-      description: '사용자가 승인한 정리 계획대로 메일을 휴지통으로 옮깁니다. 계획을 보여 준 뒤 사용자가 화면의 승인 단추를 누른 다음 차례에만 됩니다(서버가 확인, 말로 한 승인은 안 통함). 사용자가 일부만 하자고 하면 계획을 새로 만드세요.',
+      description: '사용자가 승인한 정리 계획대로 메일을 휴지통으로 옮깁니다. 계획을 보여 준 뒤 사용자가 화면의 승인 단추를 누르거나 "승인"이라고 말한 다음 차례에만 됩니다(서버가 확인). 사용자가 일부만 하자고 하면 계획을 새로 만드세요.',
       input: {type: 'object', properties: {plan: text('mail_trash_plan이 준 plan')}, required: ['plan'], additionalProperties: false},
       run: ({args, account, talk}) => runPlan(account, args, talk),
     },
@@ -389,7 +389,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     },
     {
       name: 'mail_send',
-      description: '사용자가 승인한 초안을 보냅니다. 초안을 보여 준 뒤 사용자가 화면의 승인 단추를 누른 다음 차례에만 됩니다(서버가 확인, 말로 한 승인은 안 통함).',
+      description: '사용자가 승인한 초안을 보냅니다. 초안을 보여 준 뒤 사용자가 화면의 승인 단추를 누르거나 "승인"이라고 말한 다음 차례에만 됩니다(서버가 확인).',
       input: {type: 'object', properties: {draft: text('mail_draft가 준 draft')}, required: ['draft'], additionalProperties: false},
       run: ({args, account, talk}) => send(account, args, talk),
     },

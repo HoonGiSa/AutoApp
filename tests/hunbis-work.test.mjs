@@ -9,7 +9,7 @@ import {openDb} from '../core/db.mjs';
 import {collectTools} from '../core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {contextText, CONTEXT_MAX, createWork, naverHint, naverProfile, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY, REDO_SAY, APPROVE_MARK, APPROVE_MS} from '../core/hunbis/work.mjs';
+import {contextText, CONTEXT_MAX, createWork, naverHint, naverProfile, LONG_RESULT, placeDocs, reportPrompt, TASK_MAX, WORK_HINT, WORK_MAX, WORK_SAY, REDO_SAY, APPROVE_MARK, APPROVE_MS, saidApproval} from '../core/hunbis/work.mjs';
 import {DOC_TYPES, docNote} from '../core/hunbis/messenger.mjs';
 import {workerInstructions, workerTools, agentInstructions, sandboxState, sandboxWanted, WORKER_SANDBOX, SANDBOX_IMAGE} from '../scripts/hunbis-sync.mjs';
 
@@ -510,5 +510,34 @@ test('승인 단추: 눌렀다는 기록이 있어야 다음 작업에 [승인] 
   await say(chat.conversation, '하나 더 주문해 줘');
   assert.ok(!t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`)[2].text.startsWith('[승인]'), '승인은 한 번만 쓰임(말로는 안 됨)');
   assert.ok(APPROVE_MS > 0);
+  t.done();
+});
+
+test('말로 하는 승인: 승인 요청 바로 다음에 "승인"이라고 한 말만 서버가 승인으로 봄', async () => {
+  for (const yes of ['승인', '승인.', '네 승인', '승인할게요', '승인합니다. 진행해 주세요', '응 승인해 줘', '승인했어요. 진행해 주세요.']) assert.ok(saidApproval(yes), yes);
+  for (const no of ['응 진행해', '좋아', '네', '아니', '승인 안 해', '승인하지 마', '승인 말고 취소', '승인은 나중에 할게', '']) assert.ok(!saidApproval(no), no);
+
+  let turn = 0;
+  const t = setup(async (call, t) => {
+    if (call.model === `openclaw/${workerIdFor(t.owner.id)}`) return call.text.startsWith('[승인]') ? '결제 화면 앞까지 갔어요' : '주문서를 준비했어요. 이대로 진행할까요?';
+    if (call.text.startsWith('[작업 결과]')) return call.text.includes('이대로 진행할까요') ? `볼펜 1개 1,000원이에요.\n\n${APPROVE_MARK}` : '끝났어요';
+    turn += 1;
+    t.tool('work_start').run({args: {task: `볼펜 주문 ${turn}`}, account: t.owner});
+    return WORK_SAY;
+  });
+  const say = async (conversation, text) => {
+    const chat = await t.messenger.startChat({account: t.owner, conversation, text, source: 'app'});
+    await chat.run();
+    await t.work.settled();
+    return chat;
+  };
+  const workers = () => t.calls.filter(c => c.model === `openclaw/${workerIdFor(t.owner.id)}`);
+  const chat = await say(null, '볼펜 주문해 줘');
+  await say(chat.conversation, '응 진행해');
+  assert.ok(!workers()[1].text.startsWith('[승인]'), '다른 말은 승인이 아님');
+  await say(chat.conversation, '네, 승인할게요');
+  assert.ok(workers()[2].text.startsWith('[승인] <사용자>') && workers()[2].text.split('[하루가 맡긴 작업]')[0].includes('주문서를 준비했어요'), '"승인"이라는 말 → 승인 줄 + 일꾼의 원래 보고');
+  await say(chat.conversation, '승인');
+  assert.ok(!workers()[3].text.startsWith('[승인]'), '승인 요청 바로 다음이 아니면(앞 글이 승인 요청이 아님) 안 됨');
   t.done();
 });
