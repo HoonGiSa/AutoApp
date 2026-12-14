@@ -46,7 +46,7 @@ const state = {
   loadingOlder: false,
   streaming: false, // 이 화면에서 보내고 답을 받는 중
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
-  works: [], // 그 작업들 [{id, task, startedAt}] — 작업 카드(무슨 일인지 + 중지 단추)
+  works: [], // 그 작업들 [{id, task, startedAt, step?}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
 };
 
@@ -237,7 +237,7 @@ function workNote() {
     const body = el('div', 'work-body');
     const head = el('div', 'work-head');
     const label = el('span', 'work-label');
-    label.textContent = index === 0 ? '작업하는 중' : '차례를 기다리는 중'; // 같은 계정의 작업은 한 번에 하나씩
+    label.textContent = index === 0 ? work.step || '작업하는 중' : '차례를 기다리는 중'; // 같은 계정의 작업은 한 번에 하나씩. step: 지금 하는 일(브라우저로 보는 중 등)
     const time = el('span', 'work-time');
     time.textContent = workTime(work.startedAt);
     times.push([time, work.startedAt]);
@@ -318,7 +318,7 @@ function pollWhilePending() {
       try {
         const wasNear = nearBottom();
         // 뒤 작업을 기다리는 동안은 오래 걸리니, 바뀐 것이 있을 때만 다시 그림 (글을 고르거나 읽는 중에 화면이 흔들리지 않게)
-        const mark = () => { const last = state.messages.at(-1); return `${state.messages.length}:${last?.id}:${last?.status}:${last?.text.length}:${state.working}`; };
+        const mark = () => { const last = state.messages.at(-1); return `${state.messages.length}:${last?.id}:${last?.status}:${last?.text.length}:${state.working}:${state.works.map(work => work.step || '').join('|')}`; };
         const before = mark();
         await loadLatest();
         if (mark() !== before) {

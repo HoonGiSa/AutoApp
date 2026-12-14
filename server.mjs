@@ -5,6 +5,8 @@ import {createApp} from './core/app.mjs';
 import {createAuth} from './core/auth/routes.mjs';
 import {createHunbisAutoSync} from './core/hunbis/auto-sync.mjs';
 import {createBriefer} from './core/hunbis/briefing.mjs';
+import {gatewaySettings} from './core/hunbis/gateway.mjs';
+import {createProgress} from './core/hunbis/progress.mjs';
 import {createWork} from './core/hunbis/work.mjs';
 import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
 import {createMail} from './core/mail/service.mjs';
@@ -89,7 +91,8 @@ export function createServerApp(db, env = process.env) {
   // 브리핑 예약: 때가 되면 예약 모듈이 하루에게 대신 물음 (core/hunbis/briefing.mjs)
   modules.find(m => m.id === 'schedule')?.setBriefer(createBriefer({messenger}));
   // 뒤 작업: 하루가 오래 걸리는 일을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 결과를 올림 (core/hunbis/work.mjs)
-  const work = createWork({messenger, env, forgetSession: forget.forget, onLoginWall: (userId, url) => view.loginWall(userId, url)}); // view는 아래에서 만듦(작업이 끝날 때 불림)
+  const work = createWork({messenger, env, forgetSession: forget.forget, onLoginWall: (userId, url) => view.loginWall(userId, url),
+    progress: env.HARU_WORK_STEPS === '0' ? null : createProgress({settings: gatewaySettings(env)})}); // 작업 카드의 진행 단계 (게이트웨이 WebSocket, 읽기만) // view는 아래에서 만듦(작업이 끝날 때 불림)
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)

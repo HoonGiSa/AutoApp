@@ -6,7 +6,8 @@ import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
 import {docxFromMarkdown, pptxFromMarkdown, xlsxFromCsv, xlsxFromJson} from '../office.mjs';
 import {createPdfMaker} from '../pdf.mjs';
-import {askHunbis, gatewaySettings, GatewayError} from './gateway.mjs';
+import {askHunbis, gatewaySettings, GatewayError, sessionKeyFor} from './gateway.mjs';
+import {stepText} from './progress.mjs';
 import {workerIdFor} from './names.mjs';
 
 // 하루의 뒤 작업: 오래 걸리는 일(글 초안, 여러 곳을 찾아 정리, 웹사이트 열어 보기)을 하루가 도구(hunbis_work_start)로 시작하면
@@ -206,7 +207,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
 const fallbackText = ({ok, text}) => (ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`);
 
 // outDir(userId, 작업 id): 일꾼이 결과 파일을 두는 폴더 (기본: 오픈클로의 일꾼 작업 폴더 아래 out/<작업 id>)
-export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {},
+export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, progress = null,
   outDir = (userId, id) => join(env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), `workspace-${workerIdFor(userId)}`, 'out', id),
   wait = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); })}) {
   const settings = gatewaySettings(env);
@@ -318,6 +319,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     const dir = outDir(account.id, job.id);
     const inDir = (userId, id) => join(dirname(dirname(outDir(userId, id))), 'in', id); // out/<id> 옆의 in/<id>
     let outcome;
+    let unwatch = () => {};
     await inTurn(account.id, async () => {
     if (job.stopped) return; // 차례를 기다리던 중에 멈춤
     try {
@@ -330,6 +332,8 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       const legacy = naverProfile(env, account);
       const own = !legacy && env.HARU_WORKER_BROWSER !== '0';
       const naver = legacy ? naverHint(legacy) : own ? [siteHint(), mentionsNaver(`${job.task}\n${context}`) ? naverHint(OWN_BROWSER) : ''].filter(Boolean).join('\n\n') : '';
+      // 진행 단계: 일꾼이 도구를 쓰기 시작할 때마다 작업 카드의 말을 바꿈 (core/hunbis/progress.mjs — 없거나 연결이 안 되면 단계 없이)
+      unwatch = progress?.watch(sessionKeyFor(workerId, session), name => { job.steps += 1; job.step = stepText(name) || job.step; }) || (() => {});
       const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl, signal: job.abort.signal,
         content: [{type: 'input_text', text: `${job.approved ? `${approvedHint(job.approved)}\n\n` : ''}${WORK_HINT}${job.redo ? `\n[앞서 멈춘 작업] 이 일을 하기 직전에 다음 작업을 하다가 <사용자>가 고쳐 말해서 멈췄어요: "${job.redo}" — 거기서 이미 해 둔 것(담아 둔 물건·써 둔 글·열어 둔 화면)이 남아 있을 수 있어요.` : ''}\n${outHint(job.id)}${naver ? `\n\n${naver}` : ''}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}${context ? `\n\n${context}` : ''}\n\n[할 일]\n${job.task}`}, ...attached]});
       const wall = takeLoginUrl(text);
@@ -340,6 +344,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
     }
     });
+    unwatch();
     forgetSession(workerId, session);
     if (job.stopped) { // 멈춘 작업: 결과를 올리지 않고 만든 것만 치움
       await rm(dir, {recursive: true, force: true}).catch(() => {});
@@ -369,7 +374,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     if (jobsOf(account.id).length >= WORK_MAX) throw new ApiError(409, `지금 하는 작업이 ${WORK_MAX}개라 더 시작할 수 없어요. 하나가 끝나면 다시 말씀해 달라고 전해 주세요.`);
     const pending = messenger.store.pendingReply(account.id, now());
     if (!pending) throw new ApiError(409, '지금은 작업을 시작할 수 없어요. 사용자에게 다시 말씀해 달라고 전해 주세요.');
-    const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId: pending.conversationId, task, startedAt: now(),
+    const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId: pending.conversationId, task, startedAt: now(), step: '', steps: 0,
       abort: new AbortController(), stopped: false, redo: stopped.map(old => old.task.slice(0, 600)).join(' / '),
       approved: takeApproval(account.id, pending.conversationId)};
     jobs.set(job.id, job);
@@ -381,7 +386,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
 
   const count = (userId, conversationId) => jobsOf(userId).filter(job => job.conversationId === conversationId).length;
   const list = (userId, conversationId) => jobsOf(userId).filter(job => job.conversationId === conversationId)
-    .map(job => ({id: job.id, task: job.task.slice(0, 200), startedAt: job.startedAt}));
+    .map(job => ({id: job.id, task: job.task.slice(0, 200), startedAt: job.startedAt, ...(job.step ? {step: job.step, steps: job.steps} : {})}));
   messenger.setWorkCount(count, list);
 
   // 하루 도구 (MCP 이름: hunbis_work_start·hunbis_work_list). 하루 권한이 있는 계정에게만 보임
