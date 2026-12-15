@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="하루">
   <script src="/theme.js"></script>
-  <title>감시 · 하루</title>
+  <title>모니터링 · 하루</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/schedule/schedule.css">
 </head>
@@ -20,30 +20,30 @@
   <main class="page">
     <header class="page-head">
       <a class="back-link" href="/schedule/">예약</a>
-      <h1 class="large-title">감시</h1>
+      <h1 class="large-title">모니터링</h1>
     </header>
 
     <section id="blocked" class="card empty-card" hidden>
       <strong>하루를 쓰는 계정만 쓸 수 있어요</strong>
-      <p>감시는 하루(AI 비서)가 뒤에서 확인해 주는 기능이에요.</p>
+      <p>모니터링은 하루(AI 비서)가 뒤에서 확인해 주는 기능이에요.</p>
     </section>
 
     <div id="head" class="section-head" hidden>
-      <h2>걸어 둔 감시 <small id="count" class="head-count"></small></h2>
+      <h2>하루에게 맡긴 것 <small id="count" class="head-count"></small></h2>
     </div>
 
     <section id="empty" class="card empty-card" hidden>
-      <strong>걸어 둔 감시가 없어요</strong>
-      <p>하루 탭에서 글이나 음성으로 부탁하면 걸려요.<br>“이 상품이 3만 원 아래로 내려가면 알려 줘”<br>“토요일 공연 표가 나오면 알려 줘”</p>
+      <strong>맡겨 둔 모니터링이 없어요</strong>
+      <p>하루 탭에서 글이나 음성으로 부탁하면 걸려요.<br>“이 상품이 3만 원 아래로 내려가면 알려 줘”<br>“토요일 공연 표가 나오면 알려 줘”<br>“답장해야 할 메일이 오면 알려 줘”<br>“아침마다 오늘 일정 중에 준비할 게 있으면 챙겨 줘”</p>
     </section>
 
     <section id="list" class="card group" aria-live="polite" hidden></section>
-    <p id="note" class="group-note" hidden>정한 간격마다 하루가 뒤에서 확인만 하고, 알릴 일이 생겼을 때만 걸어 둔 대화와 휴대폰 알림으로 알려요. 담기·예매·결제는 하지 않아요. 내용이나 간격을 바꾸려면 하루에게 말씀해 주세요.</p>
+    <p id="note" class="group-note" hidden>정한 간격마다 하루가 뒤에서 확인만 하고, 알릴 일이 있을 때만 맡긴 대화와 휴대폰 알림으로 알려요. 무엇을 사거나 예매하거나 바꾸거나 보내지는 않아요. 새로 맡기거나 내용·간격을 바꾸려면 하루에게 말씀해 주세요.</p>
   </main>
 
   <dialog id="delete-sheet" class="sheet" aria-labelledby="delete-title">
     <div class="sheet-grip"></div>
-    <h2 id="delete-title" tabindex="-1" autofocus>감시 지우기</h2>
+    <h2 id="delete-title" tabindex="-1" autofocus>모니터링 지우기</h2>
     <p id="delete-text"></p>
     <div class="sheet-actions">
       <button id="delete-cancel" class="secondary" type="button">취소</button>

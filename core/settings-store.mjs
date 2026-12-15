@@ -12,10 +12,6 @@ export function createSettingsStore(db) {
       db.prepare(`INSERT INTO user_settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(userId, key, value, now);
     },
-    // 그 이름의 값을 가진 모든 계정 [{userId, value}] (때 맞춰 도는 일이 켜 둔 계정을 찾을 때)
-    listByKey(key) {
-      return db.prepare('SELECT user_id, value FROM user_settings WHERE key = ? ORDER BY user_id').all(key).map(row => ({userId: row.user_id, value: row.value}));
-    },
     remove(userId, key) {
       db.prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?').run(userId, key);
     },

@@ -1,10 +1,10 @@
-// 예약 › 감시 화면: 걸어 둔 감시를 보고, 켜고 끄고, 지웁니다. 거는 것과 고치는 것은 하루에게 말로(하루 도구 schedule_watch_*).
+// 예약 › 모니터링 화면: 하루에게 맡긴 모니터링을 보고, 켜고 끄고, 지웁니다. 거는 것과 고치는 것은 하루에게 말로(하루 도구 schedule_watch_*).
 import {getJson, postJson} from '/api.js';
 import {svg, toast} from '/shell.js';
 
 const $ = id => document.getElementById(id);
 const TRASH = '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/>';
-let pending = null; // 지우려고 고른 감시
+let pending = null; // 지우려고 고른 모니터링
 
 // 얼마 전인지 (마지막 확인)
 function ago(at) {
@@ -27,7 +27,7 @@ function row(item, paused) {
   task.textContent = item.task;
   const when = document.createElement('small');
   const state = !item.enabled ? item.stateText || '꺼 둠' : paused ? '멈춤' : `다음 ${item.next}`;
-  when.textContent = `${item.every} · ${item.until}까지 · ${state}`;
+  when.textContent = `${item.lookText} · ${item.every} · ${item.until ? `${item.until}까지` : '끌 때까지'} · ${state}`;
   text.append(title, task, when);
   if (item.lastAt) {
     const last = document.createElement('small');
@@ -57,7 +57,7 @@ function row(item, paused) {
   remove.innerHTML = svg(TRASH);
   remove.onclick = () => {
     pending = item;
-    $('delete-text').textContent = `“${item.name}” 감시를 지울까요?`;
+    $('delete-text').textContent = `“${item.name}” 모니터링을 지울까요?`;
     $('delete-sheet').showModal();
   };
   line.append(toggle, remove);
@@ -85,7 +85,7 @@ $('delete-confirm').onclick = async () => {
   if (!pending) return;
   try {
     await postJson('/api/schedule/watch/delete', {id: pending.id});
-    toast('감시를 지웠어요.');
+    toast('모니터링을 지웠어요.');
   } catch (error) {
     toast(error.message);
   }

@@ -25,7 +25,7 @@ export const WORK_MAX = 3; // 계정마다 동시에 하는 작업
 export const TASK_MAX = 4000;
 const RESULT_MAX = 12000; // 하루에게 넘기는 결과 최대 글자 수
 const WORK_TIMEOUT_MS = 15 * 60 * 1000;
-const CHECK_TIMEOUT_MS = 6 * 60 * 1000; // 감시 확인 한 번
+const CHECK_TIMEOUT_MS = 6 * 60 * 1000; // 모니터링 확인 한 번
 const RETRY_MS = 30 * 1000; // 하루가 다른 답을 하는 중이면 기다렸다 다시
 const RETRY_MAX = 20;
 const SESSION_PREFIX = 'haru-work-';
@@ -365,7 +365,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     }
   }
 
-  // 감시 확인(core/hunbis/watch.mjs): 대화 없이 일꾼에게 물어 보고 글만 돌려받음 → {ok, text}. 작업 카드·결과 글이 없고 작업 수(WORK_MAX)에도 안 들어감.
+  // 모니터링 확인(core/hunbis/watch.mjs): 대화 없이 일꾼에게 물어 보고 글만 돌려받음 → {ok, text}. 작업 카드·결과 글이 없고 작업 수(WORK_MAX)에도 안 들어감.
   // 그 계정의 다른 작업과 같은 줄에 서서 차례로 돎(일꾼의 브라우저 연결이 하나라서). 무엇을 시킬지는 부르는 쪽이 글로 정함.
   async function check(account, prompt, {timeoutMs: limit = CHECK_TIMEOUT_MS} = {}) {
     const workerId = workerIdFor(account.id);
@@ -376,11 +376,11 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
         const text = await askHunbis({settings, agentId: workerId, session, timeoutMs: limit, fetchImpl, content: [{type: 'input_text', text: prompt}]});
         const wall = takeLoginUrl(text);
         if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
-        log(`하루 감시: 확인 ${Math.round((now() - started) / 1000)}초`); // 내용은 안 남김
+        log(`하루 모니터링: 확인 ${Math.round((now() - started) / 1000)}초`); // 내용은 안 남김
         return {ok: true, text: wall.text.slice(0, RESULT_MAX)};
       });
     } catch (error) {
-      log('하루 감시: 확인 실패');
+      log('하루 모니터링: 확인 실패');
       return {ok: false, text: error instanceof GatewayError ? error.message : '확인 중에 문제가 생겼어요.'};
     } finally {
       forgetSession(workerId, session);

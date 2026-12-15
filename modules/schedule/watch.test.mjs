@@ -7,7 +7,7 @@ import {createScheduleModule} from './index.mjs';
 import {DAY_CHECKS, EVERY_DEFAULT, everyText, FAILS_MAX, WATCH_MAX} from './watch-service.mjs';
 import {watchPrefetch} from './watch-tools.mjs';
 
-// 감시: 정한 간격마다 확인을 시키고, 알릴 일일 때만 끄거나 이어 감. 수·간격·기간·하루 횟수 제한, 전부 멈춤, 하루 도구
+// 모니터링: 정한 간격마다 확인을 시키고, 알릴 일일 때만 끄거나 이어 감. 수·간격·기간·하루 횟수 제한, 전부 멈춤, 하루 도구
 
 const at = text => parseLocal(text);
 const HOUR = 60 * 60 * 1000;
@@ -52,12 +52,16 @@ test('watch rules: defaults, limits on interval, period, count and text', () => 
   assert.equal(made.every, '3시간마다');
   assert.equal(made.until, '12월 22일');
   assert.equal(made.keep, false);
+  assert.equal(made.look, 'web');
+  assert.equal(made.lookText, '웹');
+  assert.throws(() => service.create(people.me, {task: '가', look: 'pc'}), /web/);
+  assert.throws(() => service.create(people.me, {task: '가', time: '25:00'}), /HH:MM/);
   assert.throws(() => service.create(people.me, {task: ''}), /적어 주세요/);
   assert.throws(() => service.create(people.me, {task: 'x'.repeat(601)}), /600자/);
   assert.throws(() => service.create(people.me, {task: '가', everyMinutes: 30}), /60분/);
   assert.throws(() => service.create(people.me, {task: '가', everyMinutes: 2000}), /1440분/);
   assert.throws(() => service.create(people.me, {task: '가', days: 31}), /30일/);
-  for (let i = 1; i < WATCH_MAX; i += 1) service.create(people.me, {task: `감시 ${i}`, everyMinutes: 1440, days: 30, repeat: true});
+  for (let i = 1; i < WATCH_MAX; i += 1) service.create(people.me, {task: `모니터링 ${i}`, everyMinutes: 1440, days: 30, repeat: true});
   assert.throws(() => service.create(people.me, {task: '하나 더'}), /3개까지/);
   assert.equal(everyText(1440), '하루에 한 번');
   assert.equal(everyText(90), '1시간 30분마다');
@@ -116,7 +120,7 @@ test('login needed pauses the watch; repeated failures pause it and tell the use
   assert.equal(item.enabled, false);
   assert.equal(item.state, 'failed');
   assert.equal(sent.length, 1);
-  assert.match(sent[0].title, /감시를 멈췄어요/);
+  assert.match(sent[0].title, /모니터링을 멈췄어요/);
   assert.equal(sent[0].url, '/schedule/watch/');
 });
 
@@ -133,13 +137,13 @@ test('pause-all skips checks; the period ends with one notice and the watch is r
   await step(24 * HOUR);
   assert.equal(service.list(people.me).items.length, 0);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].title, /감시가 끝났어요/);
+  assert.match(sent[0].title, /모니터링이 끝났어요/);
 });
 
 test('checks per account are capped per day', async () => {
   const {service, module, people, watcher, asked, step} = setup({now: at('2026-12-15T00:00')});
   module.setWatcher(watcher);
-  for (let i = 0; i < WATCH_MAX; i += 1) service.create(people.me, {task: `감시 ${i}`, everyMinutes: 60, days: 30});
+  for (let i = 0; i < WATCH_MAX; i += 1) service.create(people.me, {task: `모니터링 ${i}`, everyMinutes: 60, days: 30});
   for (let hour = 0; hour < 24; hour += 1) await step(hour ? HOUR : 0);
   assert.equal(asked.length, DAY_CHECKS); // 3개 × 24번 = 72번이 될 것을 48번에서 멈춤
   await step(HOUR); // 다음 날
@@ -167,6 +171,7 @@ test('Haru tools: add (bound to the talk), list, update, turn on and off, delete
   assert.equal(changed.off, undefined); // 고치면 켜짐
   await assert.rejects(tool('watch_update', people.me, {id: 'nope', enabled: true}), /찾지 못했/);
   assert.deepEqual(await tool('watch_delete', people.me, {id: added.id}), {ok: true, name: '공연 표'});
+  assert.deepEqual(watchPrefetch({text: '모니터링 걸어 둔 거 뭐 있어?'}), {});
   assert.deepEqual(watchPrefetch({text: '감시 걸어 둔 거 뭐 있어?'}), {});
   assert.equal(watchPrefetch({text: '오늘 날씨'}), null);
 });
@@ -180,4 +185,43 @@ test('watch routes: list, toggle, delete', async () => {
   assert.equal(route('POST', 'watch/toggle')({account: people.me, body: {id: made.id, enabled: false}}).enabled, false);
   assert.deepEqual(route('POST', 'watch/delete')({account: people.me, body: {id: made.id}}), {ok: true, name: '가격 확인'});
   assert.throws(() => route('POST', 'watch/delete')({account: people.mom, body: {id: made.id}}), /찾지 못했/);
+});
+
+test('one list for both: my own data is watched the same way, at a set time, until turned off', async () => {
+  const {service, module, people, watcher, asked, sent, tool, step} = setup({now: at('2026-12-15T22:00')});
+  module.setWatcher(watcher);
+  const added = await tool('watch_add', people.me, {task: '답장해야 할 메일이 오면 알림', look: 'mine', name: '메일 챙기기', everyMinutes: 1440, time: '08:00', days: 0, repeat: true}, {conversationId: 'conv-2'});
+  assert.equal(added.look, 'mine');
+  assert.equal(added.until, '끌 때까지');
+  assert.equal(added.next, '내일 08:00');
+  assert.equal(await step(0), 0); // 시각을 정하면 걸자마자 확인하지 않음
+  assert.equal(await step(10 * HOUR), 1); // 다음 날 08:00
+  assert.equal(asked[0].look, 'mine');
+  assert.equal(asked[0].conversationId, 'conv-2');
+  // 늦게 돌아도 때가 밀리지 않음: 다음 확인은 그다음 날 08:00
+  assert.equal(await step(23 * HOUR), 0);
+  assert.equal(await step(HOUR), 1);
+  // 끝나는 날이 없음
+  await step(40 * 24 * HOUR);
+  const [item] = service.list(people.me).items;
+  assert.equal(item.untilAt, 0);
+  assert.equal(item.lookText, '내 자료');
+  assert.equal(sent.length, 0);
+});
+
+test('turning it back on or changing it checks soon without moving the set time', async () => {
+  const {service, module, people, watcher, asked, step} = setup({now: at('2026-12-15T22:00')});
+  module.setWatcher(watcher);
+  const made = service.create(people.me, {task: '일정 챙기기', look: 'mine', everyMinutes: 1440, time: '08:00', days: 0, repeat: true});
+  service.setEnabled(people.me, {id: made.id, enabled: false});
+  assert.equal(service.setEnabled(people.me, {id: made.id, enabled: true}).next, '오늘 22:00');
+  assert.equal(await step(0), 1);
+  assert.equal(service.list(people.me).items[0].next, '내일 08:00');
+  assert.equal(service.update(people.me, {id: made.id, task: '일정과 날씨 챙기기'}).task, '일정과 날씨 챙기기');
+  assert.equal(await step(0), 1);
+  assert.equal(await step(10 * HOUR), 1);
+  assert.equal(asked.length, 3);
+  assert.equal(service.update(people.me, {id: made.id, time: '07:30', days: 3}).until, '12월 19일');
+  assert.equal(await step(0), 0);
+  assert.equal(service.list(people.me).items[0].next, '내일 07:30');
 });

@@ -105,8 +105,7 @@ export function noticeLead(text, kind = '') {
   if (String(text).includes('[로그인 화면 열기]')) return '로그인이 필요해요';
   if (kind === 'failed') return '끝내지 못했어요';
   if (kind === 'done') return '작업이 끝났어요';
-  if (kind === 'watch') return '감시 알림';
-  if (kind === 'nudge') return '하루가 먼저 챙겼어요';
+  if (kind === 'watch') return '모니터링 알림';
   return '하루';
 }
 
