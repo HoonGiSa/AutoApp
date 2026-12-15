@@ -126,6 +126,9 @@ export function takeLoginUrl(report) {
 }
 // 메일 연결을 하루가 대신 하기 (사용자 결정 2026-12-15, 피클처럼): 일꾼이 로그인된 브라우저에서 앱 비밀번호를 만들어 보고 끝 줄에 적으면
 // 하루 서버가 그 줄을 떼어 내 직접 연결함(core/mail/service.mjs connect — 실제 로그인을 확인한 뒤 암호화해 저장). 값은 일꾼(GPT)만 보고, 하루 본체·대화 기록·알림·로그에는 안 남김.
+// 메일을 지우거나 휴지통으로 옮기는 일인지 (작업 시작 도구가 메일 도구로 돌려보낼 때 씀)
+export const isMailCleanup = text => /메일|mail/i.test(String(text || '')) && /삭제|지우|지워|휴지통/.test(String(text || ''));
+export const MAIL_CLEANUP_SAY = '연결된 메일함의 메일을 지우는(휴지통으로 옮기는) 일은 뒤 작업으로 하지 않아요. 메일 도구로 바로 할 수 있어요: hunbis_mail_search·hunbis_mail_clean_scan으로 찾고, hunbis_mail_trash_plan(match에 보낸 사람·제목을 주면 그 조건의 메일 전부 — 받은편지함 밖 폴더(SNS·프로모션 등)도, 수천 통도 됨)으로 계획을 만들어 승인받은 뒤 hunbis_mail_trash_run. 수천 통도 몇 초~수십 초예요.';
 export const mentionsMailLink = text => /앱 ?비밀번호|애플리케이션 ?비밀번호|메일.{0,12}연결|연결.{0,12}메일/i.test(String(text || ''));
 // 전달은 파일로: 일꾼이 out/<작업 id>/mail-link.txt 에 적으면 서버가 읽고 바로 지움(첨부로 안 감). 처음엔 보고 끝 줄에 적게 했더니 일꾼이 "보고문에 비밀번호를 드러내는 방식은 안전하지 않다"며 만들지 않고 멈춤(2026-12-15 실제 시험) → 파일로 바꾸고 이것이 정해진 방법임을 사실로 알림. 보고 끝 줄('메일 연결: …')도 계속 받음.
 export const MAIL_LINK_FILE = 'mail-link.txt';
@@ -234,7 +237,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
 const fallbackText = ({ok, text}) => (ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`);
 
 // outDir(userId, 작업 id): 일꾼이 결과 파일을 두는 폴더 (기본: 오픈클로의 일꾼 작업 폴더 아래 out/<작업 id>)
-export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, onMailKey = null, progress = null,
+export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, onMailKey = null, mailBoxes = null, progress = null,
   outDir = (userId, id) => join(env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), `workspace-${workerIdFor(userId)}`, 'out', id),
   wait = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); })}) {
   const settings = gatewaySettings(env);
@@ -482,6 +485,8 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
         required: ['task'],
       },
       run: ({args, account}) => {
+        // 연결된 메일함의 메일을 지우는 일은 뒤 작업으로 받지 않음: 브라우저로는 몇 분씩 걸리다 끊기고(2026-12-15 두 번), 서버가 승인을 확인하는 메일 도구를 비켜 감
+        if (mailBoxes && isMailCleanup(args.task) && !mentionsMailLink(args.task) && mailBoxes(account) > 0) throw new ApiError(409, MAIL_CLEANUP_SAY);
         const job = start(account, args.task, {replace: args.replace === true});
         const say = job.replaced ? REDO_SAY : WORK_SAY;
         messenger.sayNow?.(account.id, say); // 화면에는 지금 바로 (하루가 같은 말을 쓸 때까지 기다리지 않음)

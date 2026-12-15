@@ -45,7 +45,7 @@ function setup(answer) {
   t.messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, notify: async (userId, message) => { notices.push({userId, ...message}); }, log: () => {}});
   t.work = createWork({messenger: t.messenger, env: ENV, fetchImpl, log: () => {}, forgetSession: (agentId, session) => forgotten.push({agentId, session}),
     wait: () => new Promise(resolve => setImmediate(resolve)), outDir: (_userId, id) => join(dir, 'out', id),
-    onMailKey: async (account, key) => { if (t.mailFail) throw Object.assign(new Error(t.mailFail), {kind: 'auth'}); (t.linked ||= []).push({userId: account.id, ...key}); },
+    mailBoxes: () => t.boxes || 0, onMailKey: async (account, key) => { if (t.mailFail) throw Object.assign(new Error(t.mailFail), {kind: 'auth'}); (t.linked ||= []).push({userId: account.id, ...key}); },
     pdfMaker: {fromMarkdown: async (markdown, title) => Buffer.from(`%PDF-${title}:${markdown}`)}});
   t.tool = name => t.work.toolModule.tools.find(tool => tool.name === name);
   t.texts = conversationId => t.messenger.store.listMessages(owner.id, conversationId).messages.map(m => `${m.role}:${m.status}:${m.text}`);
@@ -590,6 +590,17 @@ test('mail link: the app password line is taken off the report by the server, us
   assert.match(u.calls.at(-1).text, /지메일 me@gmail\.com 연결에 실패했어요: 메일 서버가 로그인을 받아 주지 않았어요\./);
   assert.ok(!u.calls.at(-1).text.includes('wxyzwxyz'));
   t.done(); u.done();
+});
+
+test('deleting mail in a connected mailbox is not taken as background work', async () => {
+  const t = setup(async () => '');
+  const start = task => t.tool('work_start').run({args: {task}, account: t.owner});
+  t.boxes = 1;
+  assert.throws(() => start('네이버 메일에서 광고 메일을 휴지통으로 옮겨 줘'), {status: 409, message: /hunbis_mail_trash_plan/});
+  assert.equal(t.work.count(t.owner.id), 0);
+  t.boxes = 0; // 연결한 메일이 없으면 평소처럼 (연결부터 하는 작업일 수 있음)
+  assert.throws(() => start('네이버 메일에서 광고 메일을 지워 줘'), {message: /작업을 시작할 수 없어요/}); // 메일 때문에 막힌 것이 아님(여기서는 답하는 중인 대화가 없어서)
+  t.done();
 });
 
 test('mail link by file: the worker writes the app password to a file only the server reads; it is removed and never attached', async () => {

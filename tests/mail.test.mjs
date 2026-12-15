@@ -6,7 +6,7 @@ import {openDb} from '../core/db.mjs';
 import {createReader, decodeFolder, openImap, parseResponse, trashFolder, uidSet} from '../core/mail/imap.mjs';
 import {buildMessage, decodeWords, htmlToText, parseAddress, parseMessage} from '../core/mail/mime.mjs';
 import {seal, unseal} from '../core/mail/secret.mjs';
-import {createMail, TRASH_MAX} from '../core/mail/service.mjs';
+import {createMail, mailFolders, TRASH_MAX} from '../core/mail/service.mjs';
 import {sendMail} from '../core/mail/smtp.mjs';
 
 // ── 가짜 메일 서버 (IMAP) ────────────────────────────────────────────────────
@@ -18,7 +18,7 @@ const mail = (uid, from, subject, {seen = false, bulk = false, date = '14-Dec-20
   raw: `From: ${from}\r\nTo: me@naver.com\r\nSubject: ${b64(subject)}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from(body).toString('base64')}\r\n`,
 });
 
-function fakeImap({pass = 'app-pass-1234', move = true, trashName = 'Deleted Messages', messages = [], validity = 7} = {}) {
+function fakeImap({pass = 'app-pass-1234', move = true, trashName = 'Deleted Messages', messages = [], validity = 7, window = 0} = {}) {
   const server = {inbox: [...messages], trash: [], commands: [], logins: 0, validity};
   server.connect = (_options, onConnect) => {
     const socket = new EventEmitter();
@@ -44,7 +44,7 @@ function fakeImap({pass = 'app-pass-1234', move = true, trashName = 'Deleted Mes
       if (upper.startsWith('SELECT')) return send(`* ${server.inbox.length} EXISTS\r\n* OK [UIDVALIDITY ${server.validity}] ok\r\n${tag} OK [READ-WRITE]\r\n`);
       if (upper.startsWith('UID SEARCH')) {
         const from = /FROM "([^"]+)"/i.exec(command)?.[1];
-        const found = server.inbox.filter(m => (!from || m.header.includes(from)) && (!/UNSEEN/i.test(command) || !m.flags.includes('\\Seen')));
+        const found = (window ? server.inbox.slice(0, window) : server.inbox).filter(m => (!from || m.header.includes(from)) && (!/UNSEEN/i.test(command) || !m.flags.includes('\\Seen')));
         return send(`* SEARCH ${found.map(m => m.uid).join(' ')}\r\n${tag} OK\r\n`);
       }
       if (upper.startsWith('UID FETCH')) {
@@ -236,7 +236,7 @@ for (const [name, options] of [['MOVE (네이버)', {move: true}], ['COPY + 지�
     const turn1 = {conversationId: 'c1', askedAt: t.clock.now - 10};
     await assert.rejects(async () => t.tool('mail_trash_plan').run({args: {groups: [box.groups[0].group]}, account: t.owner, talk: null}), {status: 409});
     await assert.rejects(async () => t.tool('mail_trash_plan').run({args: {}, account: t.owner, talk: turn1}), {status: 400});
-    const planned = t.tool('mail_trash_plan').run({args: {groups: [box.groups[0].group]}, account: t.owner, talk: turn1});
+    const planned = await t.tool('mail_trash_plan').run({args: {groups: [box.groups[0].group]}, account: t.owner, talk: turn1});
     assert.equal(planned.count, 3);
     assert.match(planned.note, /아직 아무것도 옮기지 않았어요/);
     assert.equal(server.trash.length, 0);
@@ -273,7 +273,7 @@ test('a plan can name single mails, expires, and has a size limit', async () => 
   await t.mailer.connect(t.owner, {provider: 'naver', address: 'me@naver.com', password: 'app-pass-1234'});
   const found = await t.mailer.search(t.owner, {from: 'boss@work.example'});
   const talk = {conversationId: 'c1', askedAt: t.clock.now};
-  const planned = t.mailer.plan(t.owner, {refs: [found.mails[0].ref, found.mails[0].ref]}, talk);
+  const planned = await t.mailer.plan(t.owner, {refs: [found.mails[0].ref, found.mails[0].ref]}, talk);
   assert.equal(planned.count, 1);
   assert.match(planned.items[0].what, /boss@work\.example “회의 자료”/);
   await assert.rejects(async () => t.mailer.plan(t.owner, {refs: ['m999']}, talk), {status: 400});
@@ -281,6 +281,33 @@ test('a plan can name single mails, expires, and has a size limit', async () => 
   await assert.rejects(t.mailer.runPlan(t.owner, {plan: planned.plan}, {conversationId: 'c1', askedAt: t.clock.now - 1}), {status: 400, message: /30분이 지났거나/});
   assert.equal(naver.trash.length, 0);
   assert.ok(TRASH_MAX >= 1000);
+});
+
+test('a plan by sender takes every matching mail, even ones the service shows only later', async () => {
+  const many = Array.from({length: 30}, (_v, i) => mail(i + 1, 'notify@facebook.example', `알림 ${i + 1}`));
+  const naver = fakeImap({messages: [...many.slice(0, 5), mail(100, 'boss@work.example', '회의 자료'), ...many.slice(5)], window: 10}); // 한 번에 10통만 내놓는 메일 서비스
+  const t = setup({servers: {'imap.naver.com': naver}});
+  await t.mailer.connect(t.owner, {provider: 'naver', address: 'me@naver.com', password: 'app-pass-1234'});
+  const talk = {conversationId: 'c1', askedAt: t.clock.now};
+  await assert.rejects(t.mailer.plan(t.owner, {match: [{from: 'f'}]}, talk), {status: 400});
+  await assert.rejects(t.mailer.plan(t.owner, {match: [{from: 'nobody@none.example'}]}, talk), {status: 400, message: /조건에 맞는 메일이 없어요/});
+  const planned = await t.mailer.plan(t.owner, {match: [{from: 'facebook'}]}, talk);
+  assert.equal(planned.count, 9);
+  assert.match(planned.items[0].what, /facebook 전부/);
+  assert.equal(naver.trash.length, 0);
+  t.clock.now += 60_000;
+  const done = await t.mailer.runPlan(t.owner, {plan: planned.plan}, {conversationId: 'c1', askedAt: t.clock.now - 5, pressedAt: () => t.clock.now - 6});
+  assert.deepEqual(done.done.map(item => item.moved), [30]);
+  assert.deepEqual(naver.inbox.map(m => m.uid), [100], '조건에 안 맞는 메일은 그대로');
+});
+
+test('mail is looked for in every folder except trash, spam, sent and drafts', () => {
+  const folders = [['INBOX', []], ['SNS', []], ['프로모션', []], ['Deleted Messages', ['\\trash']], ['Junk', ['\\junk']], ['Sent Messages', ['\\sent']], ['Drafts', ['\\drafts']],
+    ['[Gmail]/전체보관함', ['\\all']], ['내게쓴메일함', []]].map(([name, flags]) => ({name, raw: name, flags}));
+  assert.deepEqual(mailFolders(folders).map(f => f.name), ['INBOX', 'SNS', '프로모션']);
+  assert.deepEqual(mailFolders(folders, 'sns').map(f => f.name), ['SNS']);
+  assert.deepEqual(mailFolders(folders, '받은편지함').map(f => f.name), ['INBOX']);
+  assert.throws(() => mailFolders(folders, '휴지통'), {status: 400});
 });
 
 test('mail is sent only from a draft the user answered', async () => {
