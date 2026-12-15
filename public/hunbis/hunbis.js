@@ -1355,6 +1355,16 @@ const convSheet = document.getElementById('conv-sheet');
 const convName = document.getElementById('conv-name');
 const convPin = document.getElementById('conv-pin');
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 3.5 20.5 8.5 18 9.6 14.9 12.7 15.6 17 14.2 18.4 10 14.2 5.4 18.8 4.2 19.8 5.2 18.6 9.8 14 5.6 9.8 7 8.4 11.3 9.1 14.4 6z"/></svg>';
+const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const PIN_MAX = 5; // 서버(core/hunbis/messenger.mjs PIN_MAX)와 같게 — 넘으면 서버도 거절
+const pickButton = document.getElementById('panel-pick');
+const pickBar = document.getElementById('pick-bar');
+const pickCount = document.getElementById('pick-count');
+const pickPin = document.getElementById('pick-pin');
+const pickDelete = document.getElementById('pick-delete');
+const pickSheet = document.getElementById('pick-sheet');
+let picking = false; // 여러 대화 고르는 중
+const picked = new Set(); // 고른 대화 id
 const MORE_ICON ='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
 
@@ -1438,6 +1448,7 @@ function groupLabel(ms) {
 function renderPanel() {
   if (!state.conversations.length) {
     convList.innerHTML = '<p class="conv-empty">아직 지난 대화가 없어요.</p>';
+    showPicking();
     return;
   }
   const nodes = [];
@@ -1453,6 +1464,22 @@ function renderPanel() {
     const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}${conversation.pinned ? ' pinned' : ''}${conversation.fixed ? ' fixed' : ''}`);
     const open = el('button', 'conv-open');
     open.type = 'button';
+    if (picking) { // 여러 개 고르기: 줄을 누르면 고르고 풀기 (하루 비서 대화는 못 고름)
+      const title = el('span', 'conv-title');
+      title.textContent = conversation.title || '새 대화';
+      if (conversation.fixed) { row.classList.add('unpickable'); open.disabled = true; open.append(el('span', 'conv-pin', PIN_ICON), title); row.append(open); nodes.push(row); continue; }
+      const on = picked.has(conversation.id);
+      row.classList.toggle('picked', on);
+      open.setAttribute('role', 'checkbox');
+      open.setAttribute('aria-checked', String(on));
+      open.append(el('span', 'conv-check', CHECK_ICON));
+      if (conversation.pinned) open.append(el('span', 'conv-pin', PIN_ICON));
+      open.append(title);
+      open.addEventListener('click', () => { if (!picked.delete(conversation.id)) picked.add(conversation.id); renderPanel(); });
+      row.append(open);
+      nodes.push(row);
+      continue;
+    }
     const title = el('span', 'conv-title');
     title.textContent = conversation.title || '새 대화';
     if (conversation.pinned) open.append(el('span', 'conv-pin', PIN_ICON));
@@ -1473,10 +1500,81 @@ function renderPanel() {
     nodes.push(row);
   }
   convList.replaceChildren(...nodes);
+  showPicking();
+}
+
+// ── 여러 대화 고르기: 위의 '선택' → 줄을 눌러 고르고 → 아래에서 한 번에 고정·지우기 ─────────────────────────
+function pickedList() {
+  return state.conversations.filter(c => picked.has(c.id) && !c.fixed);
+}
+function showPicking() {
+  const list = pickedList();
+  pickButton.textContent = picking ? '완료' : '선택';
+  pickButton.hidden = !picking && !state.conversations.some(c => !c.fixed);
+  pickBar.hidden = !picking;
+  document.getElementById('panel-new').hidden = picking;
+  document.getElementById('open-settings').hidden = picking;
+  pickCount.textContent = list.length ? `${list.length}개 고름` : '대화를 골라 주세요';
+  pickPin.textContent = list.length && list.every(c => c.pinned) ? '고정 풀기' : '고정';
+  pickPin.disabled = pickDelete.disabled = !list.length;
+}
+function setPicking(on) {
+  picking = on;
+  picked.clear();
+  renderPanel();
 }
 
 // 왼쪽 패널 열기·닫기 (바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통 sidePanel)
 const sidebar = sidePanel(panel);
+panel.addEventListener('close', () => { if (picking) setPicking(false); }); // 패널을 닫으면 고르기도 끝
+pickButton.addEventListener('click', () => setPicking(!picking));
+pickPin.addEventListener('click', async () => {
+  const list = pickedList();
+  const unpin = list.every(c => c.pinned);
+  const targets = unpin ? list : list.filter(c => !c.pinned);
+  const pinnedNow = state.conversations.filter(c => c.pinned && !c.fixed).length;
+  if (!unpin && pinnedNow + targets.length > PIN_MAX) { toast(`대화는 ${PIN_MAX}개까지 고정할 수 있어요.\n지금 ${pinnedNow}개가 고정돼 있어요.`); return; }
+  pickPin.disabled = pickDelete.disabled = true;
+  let done = 0;
+  let failed = '';
+  for (const target of targets) {
+    try {
+      const {conversation} = await (await postJson('/api/hunbis/conversation/pin', {id: target.id, pinned: !unpin})).json();
+      upsertConversation(conversation);
+      done += 1;
+    } catch (error) { failed = error.message; break; }
+  }
+  setPicking(false);
+  toast(failed ? failed.replace('. ', '.\n') : unpin ? `대화 ${done}개의 고정을 풀었어요.` : `대화 ${done}개를 맨 위에 고정했어요.`);
+});
+pickDelete.addEventListener('click', () => {
+  const list = pickedList();
+  if (!list.length) return;
+  document.getElementById('pick-sheet-text').textContent = `고른 대화 ${list.length}개를 지울까요? 대화 내용·첨부와 하루의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`;
+  pickSheet.showModal();
+});
+document.getElementById('pick-cancel').addEventListener('click', () => pickSheet.close());
+document.getElementById('pick-confirm').addEventListener('click', async () => {
+  pickSheet.close();
+  const list = pickedList();
+  let done = 0;
+  let kept = 0;
+  let gone = false; // 보고 있던 대화를 지움
+  for (const target of list) {
+    try {
+      await postJson('/api/hunbis/conversation/delete', {id: target.id});
+      state.conversations = state.conversations.filter(c => c.id !== target.id);
+      if (target.id === state.conversationId) gone = true;
+      done += 1;
+    } catch (error) {
+      if (error.status === 404) { state.conversations = state.conversations.filter(c => c.id !== target.id); done += 1; } // 다른 기기에서 이미 지움
+      else kept += 1; // 답하는 중인 대화 등
+    }
+  }
+  setPicking(false);
+  if (gone) openConversation(null);
+  toast(kept ? `대화 ${done}개를 지웠어요.\n${kept}개는 지우지 못했어요(하루가 답하는 중이면 답이 온 뒤에 지워 주세요).` : `대화 ${done}개를 지웠어요.`);
+});
 function openPanel() {
   renderPanel();
   sidebar.open();

@@ -399,6 +399,8 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .panel-head { display: flex; align-items: center; gap: 10px; padding: 0 6px 12px; }
 .panel-head .chat-avatar { width: 34px; height: 34px; border-radius: 12px; font-size: 15px; }
 .panel-head strong { font-size: 18px; font-weight: 800; letter-spacing: -.3px; }
+.panel-pick { margin-left: auto; padding: 6px 10px; border: 0; border-radius: 10px; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; }
+.panel-pick:active { background: var(--fill); }
 .panel-new, .panel-foot {
   display: flex;
   align-items: center;
@@ -462,6 +464,19 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 }
 .conv-more svg { width: 18px; height: 18px; }
 .conv-more:active { background: var(--fill); }
+
+/* 여러 대화 고르기: 줄 앞 동그라미(고르면 채워짐), 아래 고정·지우기 줄. 하루 비서 대화는 못 고름 */
+.conv-check { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; border: 2px solid var(--text-3); border-radius: 50%; color: transparent; }
+.conv-check svg { width: 12px; height: 12px; }
+.conv-row.picked .conv-check { border-color: var(--accent); background: var(--accent); color: var(--card); }
+.conv-row.unpickable { opacity: .45; }
+.pick-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 0 0 8px; }
+.pick-bar[hidden] { display: none; }
+.pick-count { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.pick-action { padding: 11px 16px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; }
+.pick-action.conv-delete { color: var(--danger); }
+.pick-action:disabled { opacity: .4; }
+.pick-action:active { filter: brightness(.95); }
 
 /* 대화 고치기 시트 */
 .conv-delete { color: var(--danger); }
