@@ -8,7 +8,7 @@ import {FEATURE, MINUTE, whenText} from './service.mjs';
 // 알림 예약(service.mjs)·브리핑(briefing-service.mjs)과 따로 둡니다. 확인하는 일은 server.mjs가 setWatcher로 넣습니다(core/hunbis/watch.mjs).
 // 아래 한도는 하루(GPT) 사용량을 지키려는 것: 확인 한 번이 뒤 작업(또는 하루에게 묻기) 한 번이라, 대화에 쓸 몫이 남게 수·간격·기간·하루 횟수를 묶어 둠.
 
-export const WATCH_MAX = 3; // 계정마다 걸어 둘 수 있는 모니터링 수
+export const WATCH_MAX = 5; // 계정마다 걸어 둘 수 있는 모니터링 수
 export const EVERY_MIN = 60; // 확인 간격(분)
 export const EVERY_MAX = 24 * 60;
 export const EVERY_DEFAULT = 180;

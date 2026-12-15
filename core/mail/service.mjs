@@ -360,7 +360,8 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     },
     {
       name: 'mail_read',
-      description: '메일 하나의 본문을 읽습니다(mail_search가 준 ref). 사용자가 읽어 달라·요약해 달라·답장 쓰자고 한 메일만 읽으세요. 읽어도 읽음 표시는 바뀌지 않습니다.',
+      readOnly: true, // 읽기만 함(읽음 표시도 안 바뀜) — 모니터링 확인 차례에도 쓸 수 있음 (사용자 결정 2026-12-15)
+      description: '메일 하나의 본문을 읽습니다(mail_search가 준 ref). 사용자가 읽어 달라·요약해 달라·답장 쓰자고 한 메일, 또는 사용자가 맡긴 모니터링을 확인하는 데 필요한 메일만 읽으세요. 읽어도 읽음 표시는 바뀌지 않습니다.',
       input: {type: 'object', properties: {ref: text('mail_search가 준 ref')}, required: ['ref'], additionalProperties: false},
       run: ({args, account}) => read(account, args),
     },

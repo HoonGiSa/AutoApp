@@ -62,7 +62,7 @@ test('watch rules: defaults, limits on interval, period, count and text', () => 
   assert.throws(() => service.create(people.me, {task: '가', everyMinutes: 2000}), /1440분/);
   assert.throws(() => service.create(people.me, {task: '가', days: 31}), /30일/);
   for (let i = 1; i < WATCH_MAX; i += 1) service.create(people.me, {task: `모니터링 ${i}`, everyMinutes: 1440, days: 30, repeat: true});
-  assert.throws(() => service.create(people.me, {task: '하나 더'}), /3개까지/);
+  assert.throws(() => service.create(people.me, {task: '하나 더'}), /5개까지/);
   assert.equal(everyText(1440), '하루에 한 번');
   assert.equal(everyText(90), '1시간 30분마다');
 });
@@ -145,7 +145,7 @@ test('checks per account are capped per day', async () => {
   module.setWatcher(watcher);
   for (let i = 0; i < WATCH_MAX; i += 1) service.create(people.me, {task: `모니터링 ${i}`, everyMinutes: 60, days: 30});
   for (let hour = 0; hour < 24; hour += 1) await step(hour ? HOUR : 0);
-  assert.equal(asked.length, DAY_CHECKS); // 3개 × 24번 = 72번이 될 것을 48번에서 멈춤
+  assert.equal(asked.length, DAY_CHECKS); // 5개 × 24번 = 120번이 될 것을 48번에서 멈춤
   await step(HOUR); // 다음 날
   assert.equal(asked.length, DAY_CHECKS + WATCH_MAX);
 });
