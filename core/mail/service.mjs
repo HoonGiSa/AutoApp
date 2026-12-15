@@ -19,6 +19,8 @@ export const APPROVE_MARK = '[승인 요청]'; // 하루가 답 끝에 적으면
 //   - 하루(GPT)에게 가는 것: 정리·찾기에는 보낸 사람·제목·날짜만, 본문은 read로 고른 메일 하나만.
 //   - 비밀번호·메일 내용은 로그에 남기지 않음.
 
+// 메일이 연결돼 있지 않을 때 하루에게 알려 주는 사실 (하루가 '설정에서 직접 하세요'라고만 안내하지 않게 — 2026-12-15)
+const HOW_TO_LINK = '하루가 대신 연결할 수 있어요: 사용자가 연결을 바라면 hunbis_work_start로 그 메일(지메일·네이버 메일)의 앱 비밀번호를 만들어 연결하는 작업을 시작하면 되고, 사용자는 중간에 로그인·본인 확인만 하면 돼요. 사용자가 직접 하고 싶어 하면 하루 앱의 설정 › 메일에서 앱 비밀번호를 넣을 수도 있어요.';
 export const BOX_MAX = 4;            // 계정마다 연결할 수 있는 메일함
 export const SEARCH_MAX = 50;
 export const SCAN_MAX = 1000;        // 정리할 때 한 메일함에서 보는 최근 메일 수
@@ -42,7 +44,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
   const aad = box => `${box.userId}:${box.address}`;
   const passOf = box => {
     const pass = unseal(getKey(), store.secretOf(box.id, box.userId), aad(box));
-    if (!pass) throw new ApiError(409, `${box.address} 연결을 다시 해야 해요. 설정 › 메일에서 앱 비밀번호를 다시 넣어 달라고 전해 주세요.`);
+    if (!pass) throw new ApiError(409, `${box.address} 연결을 다시 해야 해요. ${HOW_TO_LINK}`);
     return pass;
   };
   // 네이버는 아이디(@ 앞)로, 지메일은 주소 전체로 로그인
@@ -78,7 +80,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
 
   const boxesOf = (account, which) => {
     const boxes = store.listOf(account.id);
-    if (!boxes.length) throw new ApiError(409, '연결한 메일이 없어요. 하루 앱의 설정 › 메일에서 지메일이나 네이버 메일을 연결해 달라고 전해 주세요.');
+    if (!boxes.length) throw new ApiError(409, `연결한 메일이 없어요. ${HOW_TO_LINK}`);
     if (!which) return boxes;
     const want = String(which).trim().toLowerCase();
     const found = boxes.filter(box => box.address === want || box.provider === want || PROVIDERS[box.provider].name === which || box.address.startsWith(`${want}@`));
