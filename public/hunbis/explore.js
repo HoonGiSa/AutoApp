@@ -42,9 +42,11 @@ export function exploreView(services, {onExample, onStart}) {
     const mark = el('span', 'explore-icon');
     mark.innerHTML = icon(service.id);
     const text = el('span', 'explore-text');
-    text.append(el('strong', '', service.name), el('span', '', service.line));
     const status = stateOf(service);
-    summary.append(mark, text, el('span', `explore-state ${status.kind}`, status.text));
+    const top = el('span', 'explore-top');
+    top.append(el('strong', '', service.name), el('span', `explore-state ${status.kind}`, status.text));
+    text.append(top, el('span', 'explore-line', service.line));
+    summary.append(mark, text);
     card.append(summary);
 
     const body = el('div', 'explore-body');

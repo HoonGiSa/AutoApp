@@ -515,7 +515,7 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 /* ── 둘러보기: 대화 자리에 뜨는 업무 카드 (explore.js) ── */
 body.exploring #composer, body.exploring #open-search, body.exploring #open-drawer { display: none; }
 .conv-row.explore-row { margin: 0 0 6px; }
-.explore { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px 24px; }
+.explore { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px calc(96px + env(safe-area-inset-bottom)); }
 .explore-head { padding: 6px 6px 4px; }
 .explore-head h2 { margin: 0 0 4px; font-size: 19px; }
 .explore-head p { margin: 0; font-size: 13px; color: var(--text-2); }
@@ -525,8 +525,9 @@ body.exploring #composer, body.exploring #open-search, body.exploring #open-draw
 .explore-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--hue-soft); color: var(--hue-ink); }
 .explore-icon svg { width: 23px; height: 23px; }
 .explore-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.explore-text strong { font-size: 15.5px; }
-.explore-text span { font-size: 13px; color: var(--text-2); }
+.explore-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.explore-top strong { font-size: 15.5px; }
+.explore-line { font-size: 13px; color: var(--text-2); }
 .explore-state { flex: none; padding: 4px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--fill); color: var(--text-2); }
 .explore-state.ready { background: var(--mint-soft); color: var(--mint-ink); }
 .explore-state.todo { background: var(--butter-soft); color: var(--butter-ink); }
