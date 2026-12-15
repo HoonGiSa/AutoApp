@@ -124,6 +124,27 @@ export function takeLoginUrl(report) {
   const found = /^[^\S\n]*(?:[-*]\s*)?\**로그인 주소\**\s*[:：]\s*<?(https?:[/][/][^\s<>)]+)>?[^\n]*$/m.exec(text);
   return found ? {text: text.replace(found[0], '').trim(), url: found[1]} : {text, url: ''};
 }
+// 메일 연결을 하루가 대신 하기 (사용자 결정 2026-12-15, 피클처럼): 일꾼이 로그인된 브라우저에서 앱 비밀번호를 만들어 보고 끝 줄에 적으면
+// 하루 서버가 그 줄을 떼어 내 직접 연결함(core/mail/service.mjs connect — 실제 로그인을 확인한 뒤 암호화해 저장). 값은 일꾼(GPT)만 보고, 하루 본체·대화 기록·알림·로그에는 안 남김.
+export const mentionsMailLink = text => /앱 ?비밀번호|애플리케이션 ?비밀번호|메일.{0,12}연결|연결.{0,12}메일/i.test(String(text || ''));
+export const mailLinkHint = () => [
+  '[메일 연결] 사용자의 지메일·네이버 메일을 하루에 연결하려면 그 메일의 앱 비밀번호가 필요해요(구글 계정의 "앱 비밀번호", 네이버의 "애플리케이션 비밀번호" — 둘 다 2단계 인증이 켜져 있어야 만들 수 있고, 네이버는 메일 환경설정(PC 화면)의 IMAP/SMTP 사용도 켜져 있어야 해요). 사용자가 맡겼으면 로그인된 브라우저에서 대신 만들 수 있어요(이름은 "하루").',
+  '- 만든 앱 비밀번호는 보고 본문에 쓰지 말고, 보고 끝에 따로 한 줄로 `메일 연결: <gmail 또는 naver> <메일 주소> <앱 비밀번호>`라고만 적어요. 하루 서버가 그 줄을 떼어 내 직접 연결하고(로그인이 되는지도 확인), 값은 대화에 남기지 않아요. 파일로 저장하지도 않아요.',
+  '- 2단계 인증이 꺼져 있으면 켜지 말고 그대로 보고해요(사용자가 직접 켜요). 비밀번호 재확인·인증 화면이 나오면 로그인 화면과 같이 그 화면을 연 채 멈추고 보고해요(맨 마지막 줄에 "로그인 주소: …").',
+].join('\n');
+const MAIL_KINDS = {gmail: 'gmail', 지메일: 'gmail', naver: 'naver', 네이버: 'naver'};
+// 일꾼 보고의 '메일 연결: <종류> <주소> <앱 비밀번호>' 줄을 모두 떼어 냄 → {text(그 줄들을 뺀 보고), keys: [{provider, address, password}]}
+export function takeMailKeys(report) {
+  const keys = [];
+  let taken = false;
+  const text = String(report || '').replace(/^[^\S\n]*(?:[-*]\s*)?[`*]*메일 연결[`*]*\s*[:：][^\n]*$/gm, line => {
+    const found = /[:：]\s*[`*<]*(gmail|naver|지메일|네이버)[`*>]*\s+[`*<]*([^\s<>`*]+@[^\s<>`*]+)[`*>]*\s+(.+)$/i.exec(line);
+    if (found) keys.push({provider: MAIL_KINDS[found[1].toLowerCase()], address: found[2].toLowerCase(), password: found[3].replace(/[`*<>\s]/g, '')});
+    taken = true;
+    return ''; // 형식이 어긋나도 그 줄은 남기지 않음
+  }).replace(/\n{3,}/g, '\n\n').trim();
+  return {text: taken ? text : String(report || ''), keys}; // 그런 줄이 없으면 보고를 그대로
+}
 export const siteHint = () => [
   '[로그인이 필요한 사이트] 브라우저 도구의 브라우저는 이 사용자 전용이고(profile·target은 지정하지 않음), 사용자가 여러 사이트에 로그인해 두었을 수 있어요. 로그인된 사이트에서는 사용자 대신 일할 수 있어요.',
   '- 일을 하다 로그인이 필요한 화면을 만나면 아이디·비밀번호를 넣거나 찾으려 하지 말고, **그 로그인 화면을 연 채로(탭을 닫거나 다른 곳으로 옮기지 말고) 멈춰서** 보고 맨 앞에 "<사이트 이름> 로그인이 필요해요"라고 쓰고, 어디까지 했고 로그인 뒤 무엇을 이어서 할지 적어요. 그리고 보고의 **맨 마지막 줄**에 "로그인 주소: <지금 브라우저 주소창의 주소 전체>"를 적어요(하루 서버가 그 화면을 사용자에게 다시 띄우는 데 씀). 사용자가 그 화면에 직접 로그인해요.',
@@ -208,7 +229,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
 const fallbackText = ({ok, text}) => (ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`);
 
 // outDir(userId, 작업 id): 일꾼이 결과 파일을 두는 폴더 (기본: 오픈클로의 일꾼 작업 폴더 아래 out/<작업 id>)
-export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, progress = null,
+export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, onMailKey = null, progress = null,
   outDir = (userId, id) => join(env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), `workspace-${workerIdFor(userId)}`, 'out', id),
   wait = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); })}) {
   const settings = gatewaySettings(env);
@@ -314,6 +335,24 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     return messenger.report({...base, prompt: ''});
   }
 
+  // 일꾼 보고에 '메일 연결: …' 줄이 있으면 떼어 내고 그 값으로 메일을 연결, 결과만 사실로 덧붙임 (값은 여기서 끝 — 하루·대화·로그로 안 감)
+  async function linkMail(account, report) {
+    const {text, keys} = takeMailKeys(report);
+    const notes = [];
+    for (const key of keys.slice(0, 4)) {
+      const name = key.provider === 'gmail' ? '지메일' : '네이버 메일';
+      try {
+        if (!onMailKey) throw new ApiError(503, '메일 연결을 쓸 수 없어요.');
+        await onMailKey(account, key);
+        notes.push(`[하루 서버] ${name} ${key.address} 을(를) 하루에 연결했어요(실제로 로그인이 되는 것까지 확인). 앱 비밀번호는 서버에만 암호화해 두었고 이 대화에는 남기지 않았어요.`);
+        log('하루 작업: 메일 연결됨'); // 주소·값은 안 남김
+      } catch (error) {
+        notes.push(`[하루 서버] ${name} ${key.address} 연결에 실패했어요: ${error instanceof ApiError || error?.kind ? error.message : '연결하지 못했어요.'}`);
+      }
+    }
+    return [text, ...notes].filter(Boolean).join('\n\n');
+  }
+
   async function run(account, job) {
     const workerId = workerIdFor(account.id);
     const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
@@ -332,15 +371,16 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       // 네이버 안내: 미니서버 프로필을 정해 둔 계정(옛 방식)은 그 프로필로, 아니면 일꾼 전용 브라우저로(네이버 이야기가 나온 작업에만, HARU_WORKER_BROWSER=0이면 안 붙임)
       const legacy = naverProfile(env, account);
       const own = !legacy && env.HARU_WORKER_BROWSER !== '0';
-      const naver = legacy ? naverHint(legacy) : own ? [siteHint(), mentionsNaver(`${job.task}\n${context}`) ? naverHint(OWN_BROWSER) : ''].filter(Boolean).join('\n\n') : '';
+      const naver = legacy ? naverHint(legacy) : own ? [siteHint(), mentionsNaver(`${job.task}\n${context}`) ? naverHint(OWN_BROWSER) : '', mentionsMailLink(`${job.task}\n${context}`) ? mailLinkHint() : ''].filter(Boolean).join('\n\n') : '';
       // 진행 단계: 일꾼이 도구를 쓰기 시작할 때마다 작업 카드의 말을 바꿈 (core/hunbis/progress.mjs — 없거나 연결이 안 되면 단계 없이)
       unwatch = progress?.watch(sessionKeyFor(workerId, session), name => { job.steps += 1; job.step = stepText(name) || job.step; }) || (() => {});
       const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl, signal: job.abort.signal,
         content: [{type: 'input_text', text: `${job.approved ? `${approvedHint(job.approved)}\n\n` : ''}${WORK_HINT}${job.redo ? `\n[앞서 멈춘 작업] 이 일을 하기 직전에 다음 작업을 하다가 <사용자>가 고쳐 말해서 멈췄어요: "${job.redo}" — 거기서 이미 해 둔 것(담아 둔 물건·써 둔 글·열어 둔 화면)이 남아 있을 수 있어요.` : ''}\n${outHint(job.id)}${naver ? `\n\n${naver}` : ''}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}${context ? `\n\n${context}` : ''}\n\n[할 일]\n${job.task}`}, ...attached]});
-      const wall = takeLoginUrl(text);
+      const linked = await linkMail(account, text);
+      const wall = takeLoginUrl(linked);
       if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
       if (ASKS_GO.test(wall.text)) asks.set(approvalKey(account.id, job.conversationId), {text: wall.text, at: now()});
-      outcome = {ok: true, text: wall.text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : wall.text};
+      outcome = {ok: true, text: wall.text.length > RESULT_MAX ? `${wall.text.slice(0, RESULT_MAX)}…(뒤는 생략됨)` : wall.text};
     } catch (error) {
       outcome = {ok: false, text: error instanceof GatewayError ? error.message : '작업 중에 문제가 생겼어요.'};
     }
@@ -374,7 +414,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     try {
       return await inTurn(account.id, async () => {
         const text = await askHunbis({settings, agentId: workerId, session, timeoutMs: limit, fetchImpl, content: [{type: 'input_text', text: prompt}]});
-        const wall = takeLoginUrl(text);
+        const wall = takeLoginUrl(takeMailKeys(text).text);
         if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
         log(`하루 모니터링: 확인 ${Math.round((now() - started) / 1000)}초`); // 내용은 안 남김
         return {ok: true, text: wall.text.slice(0, RESULT_MAX)};

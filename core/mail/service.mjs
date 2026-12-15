@@ -344,7 +344,7 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
     {
       name: 'mail_boxes',
       readOnly: true,
-      description: '사용자가 하루에 연결해 둔 메일함(지메일·네이버 메일) 목록입니다. 연결이 없으면 설정 › 메일에서 연결하라고 안내하세요.',
+      description: '사용자가 하루에 연결해 둔 메일함(지메일·네이버 메일) 목록입니다. 메일 연결은 두 가지로 됩니다: 사용자가 설정 › 메일에서 앱 비밀번호를 직접 넣거나, 사용자가 맡기면 hunbis_work_start로 대신 연결(그 메일 사이트에 로그인된 브라우저에서 앱 비밀번호를 만들어 연결 — 사용자는 로그인·본인 확인만 하면 됨, 앱 비밀번호 값은 하루 서버가 직접 받아 저장하고 대화에는 남지 않음). 연결을 끊는 것은 설정 › 메일에서.',
       input: {type: 'object', properties: {}, additionalProperties: false},
       run: ({account}) => ({boxes: store.listOf(account.id).map(box => ({box: box.address, kind: PROVIDERS[box.provider].name}))}),
     },

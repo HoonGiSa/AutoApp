@@ -93,7 +93,7 @@ export function createServerApp(db, env = process.env) {
   // 브리핑 예약: 때가 되면 예약 모듈이 하루에게 대신 물음 (core/hunbis/briefing.mjs)
   modules.find(m => m.id === 'schedule')?.setBriefer(createBriefer({messenger}));
   // 뒤 작업: 하루가 오래 걸리는 일을 시작하면 일꾼 비서에게 시키고, 끝나면 그 대화에 결과를 올림 (core/hunbis/work.mjs)
-  const work = createWork({messenger, env, forgetSession: forget.forget, onLoginWall: (userId, url) => view.loginWall(userId, url),
+  const work = createWork({messenger, env, forgetSession: forget.forget, onLoginWall: (userId, url) => view.loginWall(userId, url), onMailKey: (account, key) => mail.connect(account, key),
     progress: env.HARU_WORK_STEPS === '0' ? null : createProgress({settings: gatewaySettings(env)})}); // 작업 카드의 진행 단계 (게이트웨이 WebSocket, 읽기만) // view는 아래에서 만듦(작업이 끝날 때 불림)
   // 모니터링: 때가 되면 예약 모듈이 확인만 시키고(웹사이트는 일꾼에게, 하루 앱 안의 내 자료는 하루에게 보는 도구만 쓰는 차례로), 알릴 일이 있을 때만 걸어 둔 대화에 올림 (core/hunbis/watch.mjs)
   modules.find(m => m.id === 'schedule')?.setWatcher(createWatcher({messenger, work, prefetch}));

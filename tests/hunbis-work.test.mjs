@@ -45,6 +45,7 @@ function setup(answer) {
   t.messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, notify: async (userId, message) => { notices.push({userId, ...message}); }, log: () => {}});
   t.work = createWork({messenger: t.messenger, env: ENV, fetchImpl, log: () => {}, forgetSession: (agentId, session) => forgotten.push({agentId, session}),
     wait: () => new Promise(resolve => setImmediate(resolve)), outDir: (_userId, id) => join(dir, 'out', id),
+    onMailKey: async (account, key) => { if (t.mailFail) throw Object.assign(new Error(t.mailFail), {kind: 'auth'}); (t.linked ||= []).push({userId: account.id, ...key}); },
     pdfMaker: {fromMarkdown: async (markdown, title) => Buffer.from(`%PDF-${title}:${markdown}`)}});
   t.tool = name => t.work.toolModule.tools.find(tool => tool.name === name);
   t.texts = conversationId => t.messenger.store.listMessages(owner.id, conversationId).messages.map(m => `${m.role}:${m.status}:${m.text}`);
@@ -542,4 +543,46 @@ test('말로 하는 승인: 승인 요청 바로 다음에 "승인"이라고 한
   await say(chat.conversation, '승인');
   assert.ok(!workers()[3].text.startsWith('[승인]'), '승인 요청 바로 다음이 아니면(앞 글이 승인 요청이 아님) 안 됨');
   t.done();
+});
+
+test('mail link: the app password line is taken off the report by the server, used to connect, and never reaches Haru or the conversation', async () => {
+  const {takeMailKeys, mailLinkHint, mentionsMailLink} = await import('../core/hunbis/work.mjs');
+  assert.deepEqual(takeMailKeys('만들었어요.\n- ~메일 연결: 지메일 Me@Gmail.com abcd efgh ijkl mnop~\n끝'.replaceAll('~', String.fromCharCode(96))), {text: '만들었어요.\n\n끝', keys: [{provider: 'gmail', address: 'me@gmail.com', password: 'abcdefghijklmnop'}]});
+  assert.deepEqual(takeMailKeys('메일 연결: 형식이 어긋난 줄 SECRET'), {text: '', keys: []}); // 어긋나도 줄은 남기지 않음
+  assert.equal(mentionsMailLink('네이버 메일 연결해 줘'), true);
+  assert.equal(mentionsMailLink('오늘 날씨 알려 줘'), false);
+  assert.match(mailLinkHint(), /2단계 인증이 꺼져 있으면 켜지 말고/);
+
+  const isWorker = (call, t) => call.model === 'openclaw/' + workerIdFor(t.owner.id);
+  const t = setup(async (call, t) => {
+    if (isWorker(call, t)) return 'IMAP 사용을 켜고 애플리케이션 비밀번호를 만들었어요.\n\n메일 연결: naver me@naver.com ABCD1234EFGH';
+    if (call.text.startsWith('[작업 결과]')) return '네이버 메일을 연결했어요.';
+    t.work.start(t.owner, '네이버 메일을 하루에 연결해 줘');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '네이버 메일 연결해 줘', source: 'app'});
+  await chat.run();
+  await t.work.settled();
+  assert.deepEqual(t.linked, [{userId: t.owner.id, provider: 'naver', address: 'me@naver.com', password: 'ABCD1234EFGH'}]);
+  const worker = t.calls.find(call => isWorker(call, t));
+  assert.ok(worker.text.includes('[메일 연결]')); // 메일 연결 이야기가 나온 작업에만 붙는 안내
+  const report = t.calls.at(-1);
+  assert.match(report.text, /\[하루 서버\] 네이버 메일 me@naver\.com 을\(를\) 하루에 연결했어요/);
+  for (const call of t.calls.filter(c => c !== worker)) assert.ok(!call.text.includes('ABCD1234EFGH'), '하루에게 값이 가지 않음');
+  assert.ok(!t.texts(chat.conversation.id).join('\n').includes('ABCD1234EFGH'), '대화에 값이 남지 않음');
+  assert.ok(!JSON.stringify(t.notices).includes('ABCD1234EFGH'));
+
+  // 연결에 실패하면 까닭만 전함(값은 여전히 안 감)
+  const u = setup(async (call, u) => {
+    if (isWorker(call, u)) return '만들었어요.\n메일 연결: gmail me@gmail.com wxyzwxyzwxyzwxyz';
+    if (call.text.startsWith('[작업 결과]')) return '연결하지 못했어요.';
+    u.work.start(u.owner, '지메일 앱 비밀번호 만들어서 연결해 줘');
+    return WORK_SAY;
+  });
+  u.mailFail = '메일 서버가 로그인을 받아 주지 않았어요.';
+  await (await u.messenger.startChat({account: u.owner, conversation: null, text: '지메일 연결', source: 'app'})).run();
+  await u.work.settled();
+  assert.match(u.calls.at(-1).text, /지메일 me@gmail\.com 연결에 실패했어요: 메일 서버가 로그인을 받아 주지 않았어요\./);
+  assert.ok(!u.calls.at(-1).text.includes('wxyzwxyz'));
+  t.done(); u.done();
 });
