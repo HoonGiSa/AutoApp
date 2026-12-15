@@ -105,3 +105,9 @@
 /* 설정 › 위치: 길마다 안내받을 시간 (시작 ~ 끝) */
 .time-range { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--text-2); }
 .time-range input[type='time'] { width: 96px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
+
+/* 메일 연결하기 시트: 고르기 줄과 입력칸 사이를 띄움 */
+.mail-form { display: flex; flex-direction: column; gap: 10px; }
+.mail-form .segmented { flex: none; margin-top: 8px; }
+.mail-form .error { margin: 0; }
+.mail-form h2 { margin-top: -10px; } /* 손잡이와 제목 사이는 다른 시트와 같게 */
