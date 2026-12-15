@@ -20,7 +20,7 @@ export const APPROVE_MARK = '[승인 요청]'; // 하루가 답 끝에 적으면
 //   - 비밀번호·메일 내용은 로그에 남기지 않음.
 
 // 메일이 연결돼 있지 않을 때 하루에게 알려 주는 사실 (하루가 '설정에서 직접 하세요'라고만 안내하지 않게 — 2026-12-15)
-const HOW_TO_LINK = '하루가 대신 연결할 수 있어요: 사용자가 연결을 바라면 hunbis_work_start로 그 메일(지메일·네이버 메일)의 앱 비밀번호를 만들어 연결하는 작업을 시작하면 되고, 사용자는 중간에 로그인·본인 확인만 하면 돼요. 사용자가 직접 하고 싶어 하면 하루 앱의 설정 › 메일에서 앱 비밀번호를 넣을 수도 있어요.';
+const HOW_TO_LINK = '하루가 대신 연결할 수 있어요(2026-12-15부터 하루 서버가 앱 비밀번호를 직접 받아 암호화해 저장하고 연결을 확인하는 길이 생겼어요 — 이 대화의 앞에서 저장·연결 단계가 막혔다고 했더라도 지금은 돼요): 사용자가 연결을 바라면 hunbis_work_start로 그 메일(지메일·네이버 메일)의 앱 비밀번호를 만들어 연결하는 작업을 시작하면 되고, 사용자는 중간에 로그인·본인 확인만 하면 돼요. 사용자가 직접 하고 싶어 하면 하루 앱의 설정 › 메일에서 앱 비밀번호를 넣을 수도 있어요.';
 export const BOX_MAX = 4;            // 계정마다 연결할 수 있는 메일함
 export const SEARCH_MAX = 50;
 export const SCAN_MAX = 1000;        // 정리할 때 한 메일함에서 보는 최근 메일 수
@@ -348,7 +348,12 @@ export function createMail({db, env = process.env, now = Date.now, openImapImpl 
       readOnly: true,
       description: '사용자가 하루에 연결해 둔 메일함(지메일·네이버 메일) 목록입니다. 메일 연결은 두 가지로 됩니다: 사용자가 설정 › 메일에서 앱 비밀번호를 직접 넣거나, 사용자가 맡기면 hunbis_work_start로 대신 연결(그 메일 사이트에 로그인된 브라우저에서 앱 비밀번호를 만들어 연결 — 사용자는 로그인·본인 확인만 하면 됨, 앱 비밀번호 값은 하루 서버가 직접 받아 저장하고 대화에는 남지 않음). 연결을 끊는 것은 설정 › 메일에서.',
       input: {type: 'object', properties: {}, additionalProperties: false},
-      run: ({account}) => ({boxes: store.listOf(account.id).map(box => ({box: box.address, kind: PROVIDERS[box.provider].name}))}),
+      // 미리 챙기기: 메일 이야기가 나오면 지금 연결 상태를 먼저 붙임 (연결이 없을 때 하루가 예전 대화 내용대로 '설정에서 직접 하세요'라고 답하지 않게 — 2026-12-15)
+      prefetch: ({text}) => (/메일|mail/i.test(String(text || '')) ? {} : null),
+      run: ({account}) => {
+        const boxes = store.listOf(account.id).map(box => ({box: box.address, kind: PROVIDERS[box.provider].name}));
+        return boxes.length ? {boxes} : {boxes, note: `연결한 메일이 없어요. ${HOW_TO_LINK}`};
+      },
     },
     {
       name: 'mail_search',
