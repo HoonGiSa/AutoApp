@@ -263,7 +263,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         const {text: saved, end} = hint ? splitEndMark(answer || said) : {text: answer || said, end: false};
         store.finishMessage(reply.id, {text: saved, status: 'done'});
         if (autoTitle && !existing) retitle(account, conversation, text, saved);
-        return {ok: true, end, reply: store.getMessage(account.id, reply.id)};
+        // started: 이 답에서 뒤 작업을 시작함(sayNow로 시작 말을 먼저 보냄) → 이 답은 알림을 안 보냄(결과 글이 올라올 때 알림)
+        return {ok: true, end, started: Boolean(said), reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
         store.finishMessage(reply.id, {text: error.discardPartial ? '' : partial, status: 'error'});
         const message = error instanceof GatewayError ? error.message : '하루가 지금 답하지 못했어요. 잠시 후 다시 시도하세요.';
@@ -351,6 +352,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // quietTalks: 개발 시험으로 보낸 대화(보낼 때 quiet: true) — 그 대화의 답·작업 결과는 휴대폰 알림을 안 보냄 (서버 메모리, 다시 켜면 잊음)
   function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`, kind = '') {
     if (!notify || quietTalks.has(conversation.id)) return;
+    if (result.started) return; // '작업을 시작하고 끝나면 알려드릴게요'에는 알림 없음 (사용자 결정 2026-12-15)
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
       title: `${noticeLead(result.ok ? result.reply.text : '', kind)} · ${conversation.title}`.slice(0, 60),

@@ -64,6 +64,9 @@ test('work started mid-answer runs on the worker and the result comes back as a 
   const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '블로그 글 좀 써 줘', source: 'app'});
   const first = await chat.run();
   assert.equal(first.reply.text, WORK_SAY);
+  assert.equal(first.started, true);
+  t.messenger.notifyReply(t.owner, chat.conversation, first); // 화면을 안 보고 있어도 작업 시작 말에는 알림 없음
+  assert.equal(t.notices.length, 0);
   await t.work.settled();
 
   assert.deepEqual(t.texts(chat.conversation.id), ['user:done:블로그 글 좀 써 줘', `assistant:done:${WORK_SAY}`, 'assistant:done:여행기 초안을 다 썼어요.\n\n겨울 여행기']);
