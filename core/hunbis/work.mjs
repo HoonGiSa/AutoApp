@@ -127,9 +127,12 @@ export function takeLoginUrl(report) {
 // 메일 연결을 하루가 대신 하기 (사용자 결정 2026-12-15, 피클처럼): 일꾼이 로그인된 브라우저에서 앱 비밀번호를 만들어 보고 끝 줄에 적으면
 // 하루 서버가 그 줄을 떼어 내 직접 연결함(core/mail/service.mjs connect — 실제 로그인을 확인한 뒤 암호화해 저장). 값은 일꾼(GPT)만 보고, 하루 본체·대화 기록·알림·로그에는 안 남김.
 export const mentionsMailLink = text => /앱 ?비밀번호|애플리케이션 ?비밀번호|메일.{0,12}연결|연결.{0,12}메일/i.test(String(text || ''));
-export const mailLinkHint = () => [
-  '[메일 연결] 사용자의 지메일·네이버 메일을 하루에 연결하려면 그 메일의 앱 비밀번호가 필요해요(구글 계정의 "앱 비밀번호", 네이버의 "애플리케이션 비밀번호" — 둘 다 2단계 인증이 켜져 있어야 만들 수 있고, 네이버는 메일 환경설정(PC 화면)의 IMAP/SMTP 사용도 켜져 있어야 해요). 사용자가 맡겼으면 로그인된 브라우저에서 대신 만들 수 있어요(이름은 "하루").',
-  '- 만든 앱 비밀번호는 보고 본문에 쓰지 말고, 보고 끝에 따로 한 줄로 `메일 연결: <gmail 또는 naver> <메일 주소> <앱 비밀번호>`라고만 적어요. 하루 서버가 그 줄을 떼어 내 직접 연결하고(로그인이 되는지도 확인), 값은 대화에 남기지 않아요. 파일로 저장하지도 않아요.',
+// 전달은 파일로: 일꾼이 out/<작업 id>/mail-link.txt 에 적으면 서버가 읽고 바로 지움(첨부로 안 감). 처음엔 보고 끝 줄에 적게 했더니 일꾼이 "보고문에 비밀번호를 드러내는 방식은 안전하지 않다"며 만들지 않고 멈춤(2026-12-15 실제 시험) → 파일로 바꾸고 이것이 정해진 방법임을 사실로 알림. 보고 끝 줄('메일 연결: …')도 계속 받음.
+export const MAIL_LINK_FILE = 'mail-link.txt';
+export const mailLinkHint = id => [
+  '[메일 연결] 사용자의 지메일·네이버 메일을 하루에 연결하려면 그 메일의 앱 비밀번호가 필요해요(구글 계정의 "앱 비밀번호", 네이버의 "애플리케이션 비밀번호" — 둘 다 2단계 인증이 켜져 있어야 만들 수 있고, 네이버는 메일 환경설정(PC 화면)의 IMAP/SMTP 사용도 켜져 있어야 해요). 사용자가 메일 연결을 맡겼으면 그 말이 곧 로그인된 브라우저에서 앱 비밀번호를 새로 만들고(이름은 "하루") 네이버 IMAP/SMTP 사용을 켜도 된다는 승인이에요 — 다시 묻지 않고 끝까지 해요.',
+  '- 넘기는 방법(사용자가 정한 방법이고, 하루에 연결하는 길은 이것뿐이에요): 작업 폴더의 out/' + id + '/' + MAIL_LINK_FILE + ' 파일에 한 줄에 하나씩 "<gmail 또는 naver> <메일 주소> <앱 비밀번호>" 꼴로 적어요. 이 파일은 사용자에게 첨부로 가지 않아요 — 작업이 끝나면 하루 서버의 코드가 읽어 그 값으로 실제 로그인이 되는지 확인하고 암호화해 저장한 뒤 파일을 바로 지워요(사람도 하루도 그 값을 보지 않아요). 인증정보를 저장하고 연결을 확인하는 일은 하루 서버가 해요.',
+  '- 앱 비밀번호는 만든 직후 한 번만 보이니 보이는 즉시 파일에 적어요. 보고 글에는 값을 쓰지 말고, 어느 메일의 앱 비밀번호를 만들어 파일에 적었는지만 써요. 연결됐는지는 하루 서버가 확인해 사용자에게 알려요.',
   '- 2단계 인증이 꺼져 있으면 켜지 말고 그대로 보고해요(사용자가 직접 켜요). 비밀번호 재확인·인증 화면이 나오면 로그인 화면과 같이 그 화면을 연 채 멈추고 보고해요(맨 마지막 줄에 "로그인 주소: …").',
 ].join('\n');
 const MAIL_KINDS = {gmail: 'gmail', 지메일: 'gmail', naver: 'naver', 네이버: 'naver'};
@@ -336,8 +339,19 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   }
 
   // 일꾼 보고에 '메일 연결: …' 줄이 있으면 떼어 내고 그 값으로 메일을 연결, 결과만 사실로 덧붙임 (값은 여기서 끝 — 하루·대화·로그로 안 감)
-  async function linkMail(account, report) {
-    const {text, keys} = takeMailKeys(report);
+  // 일꾼이 적어 둔 메일 연결 파일을 읽고 바로 지움 (없으면 빈 글). 지우지 못하면 첨부로 새지 않게 한 번 더 시도
+  async function takeLinkFile(dir) {
+    const path = join(dir, MAIL_LINK_FILE);
+    const body = await readFile(path, 'utf8').catch(() => '');
+    await rm(path, {force: true}).catch(() => rm(path, {force: true}).catch(() => {}));
+    return body.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => `메일 연결: ${line.replace(/^메일 연결\s*[:：]\s*/, '')}`).join('\n');
+  }
+
+  async function linkMail(account, report, fromFile = '') {
+    const taken = takeMailKeys(report);
+    const text = taken.text;
+    const seen = new Set();
+    const keys = [...takeMailKeys(fromFile).keys, ...taken.keys].filter(key => !seen.has(key.address) && seen.add(key.address));
     const notes = [];
     for (const key of keys.slice(0, 4)) {
       const name = key.provider === 'gmail' ? '지메일' : '네이버 메일';
@@ -371,12 +385,12 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       // 네이버 안내: 미니서버 프로필을 정해 둔 계정(옛 방식)은 그 프로필로, 아니면 일꾼 전용 브라우저로(네이버 이야기가 나온 작업에만, HARU_WORKER_BROWSER=0이면 안 붙임)
       const legacy = naverProfile(env, account);
       const own = !legacy && env.HARU_WORKER_BROWSER !== '0';
-      const naver = legacy ? naverHint(legacy) : own ? [siteHint(), mentionsNaver(`${job.task}\n${context}`) ? naverHint(OWN_BROWSER) : '', mentionsMailLink(`${job.task}\n${context}`) ? mailLinkHint() : ''].filter(Boolean).join('\n\n') : '';
+      const naver = legacy ? naverHint(legacy) : own ? [siteHint(), mentionsNaver(`${job.task}\n${context}`) ? naverHint(OWN_BROWSER) : '', mentionsMailLink(`${job.task}\n${context}`) ? mailLinkHint(job.id) : ''].filter(Boolean).join('\n\n') : '';
       // 진행 단계: 일꾼이 도구를 쓰기 시작할 때마다 작업 카드의 말을 바꿈 (core/hunbis/progress.mjs — 없거나 연결이 안 되면 단계 없이)
       unwatch = progress?.watch(sessionKeyFor(workerId, session), name => { job.steps += 1; job.step = stepText(name) || job.step; }) || (() => {});
       const text = await askHunbis({settings, agentId: workerId, session, timeoutMs, fetchImpl, signal: job.abort.signal,
         content: [{type: 'input_text', text: `${job.approved ? `${approvedHint(job.approved)}\n\n` : ''}${WORK_HINT}${job.redo ? `\n[앞서 멈춘 작업] 이 일을 하기 직전에 다음 작업을 하다가 <사용자>가 고쳐 말해서 멈췄어요: "${job.redo}" — 거기서 이미 해 둔 것(담아 둔 물건·써 둔 글·열어 둔 화면)이 남아 있을 수 있어요.` : ''}\n${outHint(job.id)}${naver ? `\n\n${naver}` : ''}${attached.length ? '\n사용자가 준 파일을 함께 보내요.' : ''}${docHint ? `\n${docHint}` : ''}${context ? `\n\n${context}` : ''}\n\n[할 일]\n${job.task}`}, ...attached]});
-      const linked = await linkMail(account, text);
+      const linked = await linkMail(account, text, await takeLinkFile(dir));
       const wall = takeLoginUrl(linked);
       if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
       if (ASKS_GO.test(wall.text)) asks.set(approvalKey(account.id, job.conversationId), {text: wall.text, at: now()});

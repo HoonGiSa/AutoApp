@@ -551,7 +551,9 @@ test('mail link: the app password line is taken off the report by the server, us
   assert.deepEqual(takeMailKeys('메일 연결: 형식이 어긋난 줄 SECRET'), {text: '', keys: []}); // 어긋나도 줄은 남기지 않음
   assert.equal(mentionsMailLink('네이버 메일 연결해 줘'), true);
   assert.equal(mentionsMailLink('오늘 날씨 알려 줘'), false);
-  assert.match(mailLinkHint(), /2단계 인증이 꺼져 있으면 켜지 말고/);
+  assert.match(mailLinkHint('abc123'), /2단계 인증이 꺼져 있으면 켜지 말고/);
+  assert.match(mailLinkHint('abc123'), /out\/abc123\/mail-link\.txt/);
+  assert.match(mailLinkHint('abc123'), /다시 묻지 않고 끝까지/);
 
   const isWorker = (call, t) => call.model === 'openclaw/' + workerIdFor(t.owner.id);
   const t = setup(async (call, t) => {
@@ -585,4 +587,31 @@ test('mail link: the app password line is taken off the report by the server, us
   assert.match(u.calls.at(-1).text, /지메일 me@gmail\.com 연결에 실패했어요: 메일 서버가 로그인을 받아 주지 않았어요\./);
   assert.ok(!u.calls.at(-1).text.includes('wxyzwxyz'));
   t.done(); u.done();
+});
+
+test('mail link by file: the worker writes the app password to a file only the server reads; it is removed and never attached', async () => {
+  const isWorker = (call, t) => call.model === 'openclaw/' + workerIdFor(t.owner.id);
+  const t = setup(async (call, t) => {
+    if (isWorker(call, t)) {
+      const out = join(t.dir, 'out', call.text.match(/out[/]([0-9a-f]{12})[/]mail-link\.txt/)[1]);
+      t.out = out;
+      writeFileSync(join(out, 'mail-link.txt'), ['gmail me@gmail.com abcd efgh ijkl mnop', '', '메일 연결: naver me@naver.com ZXCV1234QWER'].join(String.fromCharCode(10)));
+      return '두 메일의 앱 비밀번호를 만들어 파일에 적었어요.';
+    }
+    if (call.text.startsWith('[작업 결과]')) return '지메일과 네이버 메일을 연결했어요.';
+    t.work.start(t.owner, '지메일과 네이버 메일을 하루에 연결해 줘');
+    return WORK_SAY;
+  });
+  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '메일 연결해 줘', source: 'app'});
+  await chat.run();
+  await t.work.settled();
+  assert.deepEqual(t.linked.map(key => [key.provider, key.address, key.password]), [['gmail', 'me@gmail.com', 'abcdefghijklmnop'], ['naver', 'me@naver.com', 'ZXCV1234QWER']]);
+  const report = t.calls.at(-1).text;
+  assert.match(report, /지메일 me@gmail\.com 을\(를\) 하루에 연결했어요/);
+  assert.match(report, /네이버 메일 me@naver\.com 을\(를\) 하루에 연결했어요/);
+  assert.ok(!report.includes('abcdefghijklmnop') && !report.includes('ZXCV1234QWER'));
+  const messages = t.messenger.store.listMessages(t.owner.id, chat.conversation.id).messages;
+  assert.ok(messages.every(message => !(message.files || []).length), '파일은 첨부로 가지 않음');
+  assert.ok(!existsSync(join(t.out, 'mail-link.txt')));
+  t.done();
 });
