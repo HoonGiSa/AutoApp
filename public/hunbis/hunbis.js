@@ -10,6 +10,7 @@ import {createVoice, voiceSupported} from '/hunbis/voice.js';
 import {readVolumeLevel, VOLUME_NAMES} from '/hunbis/voice-volume.js';
 import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
 import {createFileOpener, isApple} from '/hunbis/open-file.js';
+import {exploreView, startText} from '/hunbis/explore.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -48,6 +49,7 @@ const state = {
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
   works: [], // 그 작업들 [{id, task, startedAt, step?}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
+  exploring: false, // 대화 대신 둘러보기를 보는 중
 };
 
 const goLogin = () => location.replace(`/login/?${new URLSearchParams({next: location.pathname})}`);
@@ -179,6 +181,7 @@ function renderMessage(message, {first, last}) {
 }
 
 function render() {
+  if (state.exploring) return; // 둘러보기를 보는 중엔 대화를 그리지 않음
   bubbles.clear();
   const nodes = [];
   if (state.hasMore) {
@@ -1370,7 +1373,7 @@ let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작�
 
 const currentConversation = () => state.conversations.find(c => c.id === state.conversationId) || null;
 function showTitle() {
-  chatTitle.textContent = currentConversation()?.title || '새 대화';
+  chatTitle.textContent = state.exploring ? '둘러보기' : currentConversation()?.title || '새 대화';
   openMemory.hidden = !currentConversation()?.fixed; // 기억 버튼은 하루 비서 대화에서만
 }
 function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationId || 'new'); } catch { /* 저장 못 해도 지금 화면엔 그대로 */ } }
@@ -1402,8 +1405,55 @@ function startConversation() {
   return recent && (recent.pending || Date.now() - recent.updatedAt < RESUME_MS) ? recent.id : null;
 }
 
+// ── 둘러보기: 하루가 해 줄 수 있는 업무 목록을 대화 자리에 대신 띄움 (대화 목록의 '둘러보기') ─────────────────
+const COMPASS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
+function leaveExplore() {
+  state.exploring = false;
+  document.body.classList.remove('exploring');
+}
+async function openExplore() {
+  const mine = ++view;
+  clearTimeout(pollTimer);
+  if (!searchBar.hidden) closeSearch();
+  state.conversationId = null;
+  state.messages = [];
+  state.hasMore = false;
+  state.exploring = true;
+  document.body.classList.add('exploring');
+  remember();
+  showTitle();
+  statusLine.textContent = '불러오는 중…';
+  log.replaceChildren(statusLine);
+  try {
+    const {services} = await (await api('/api/hunbis/explore')).json();
+    if (mine !== view) return;
+    log.replaceChildren(exploreView(services, {
+      // 예시: 새 대화 입력칸에 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
+      onExample: async text => { await openConversation(null); input.value = text; autosize(); updateSend(); input.focus(); },
+      // 시작하기: 새 대화에서 하루에게 대신 말을 보냄 → 하루가 준비 상태를 보고 이어서 도움
+      onStart: async service => { await openConversation(null); const result = await sendMessage({text: startText(service.name)}); if (!result.sent) toast(result.error); },
+    }));
+    log.scrollTop = 0;
+  } catch (error) {
+    if (mine === view) statusLine.textContent = error.message;
+  }
+}
+function exploreRow() {
+  const row = el('div', `conv-row explore-row${state.exploring ? ' current' : ''}${picking ? ' unpickable' : ''}`);
+  const open = el('button', 'conv-open');
+  open.type = 'button';
+  open.disabled = picking;
+  const title = el('span', 'conv-title');
+  title.textContent = '둘러보기';
+  open.append(el('span', 'conv-pin', COMPASS_ICON), title);
+  open.addEventListener('click', () => { closePanel(); if (!state.exploring) openExplore(); });
+  row.append(open);
+  return row;
+}
+
 async function openConversation(id) {
   const mine = ++view;
+  leaveExplore();
   clearTimeout(pollTimer);
   if (!searchBar.hidden) closeSearch();
   state.conversationId = id;
@@ -1448,6 +1498,7 @@ function groupLabel(ms) {
 function renderPanel() {
   if (!state.conversations.length) {
     convList.innerHTML = '<p class="conv-empty">아직 지난 대화가 없어요.</p>';
+    convList.prepend(exploreRow());
     showPicking();
     return;
   }
@@ -1499,6 +1550,8 @@ function renderPanel() {
     row.append(open, more);
     nodes.push(row);
   }
+  // 둘러보기는 하루 비서 대화 바로 아래 (하루 비서 대화가 없으면 맨 위)
+  nodes.splice(nodes.findLastIndex(node => node.classList.contains('fixed')) + 1, 0, exploreRow());
   convList.replaceChildren(...nodes);
   showPicking();
 }
@@ -1585,7 +1638,7 @@ document.getElementById('open-panel').addEventListener('click', openPanel);
 
 function newChat() {
   closePanel();
-  if (state.conversationId || state.messages.length) openConversation(null);
+  if (state.conversationId || state.messages.length || state.exploring) openConversation(null);
   if (!touchDevice) input.focus();
 }
 document.getElementById('new-chat').addEventListener('click', newChat);

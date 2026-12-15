@@ -511,3 +511,36 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .site-frame { aspect-ratio: 1280 / 800; margin: 0 -8px 12px; border-radius: 12px; overflow: hidden; background: var(--fill); display: flex; align-items: center; justify-content: center; }
 .site-frame iframe { width: 100%; height: 100%; border: 0; }
 .site-wait { margin: 0; font-size: 14px; color: var(--text-2); }
+
+/* ── 둘러보기: 대화 자리에 뜨는 업무 카드 (explore.js) ── */
+body.exploring #composer, body.exploring #open-search, body.exploring #open-drawer { display: none; }
+.conv-row.explore-row { margin: 0 0 6px; }
+.explore { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px 24px; }
+.explore-head { padding: 6px 6px 4px; }
+.explore-head h2 { margin: 0 0 4px; font-size: 19px; }
+.explore-head p { margin: 0; font-size: 13px; color: var(--text-2); }
+.explore-card { padding: 0; overflow: hidden; }
+.explore-summary { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; list-style: none; }
+.explore-summary::-webkit-details-marker { display: none; }
+.explore-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--hue-soft); color: var(--hue-ink); }
+.explore-icon svg { width: 23px; height: 23px; }
+.explore-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.explore-text strong { font-size: 15.5px; }
+.explore-text span { font-size: 13px; color: var(--text-2); }
+.explore-state { flex: none; padding: 4px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--fill); color: var(--text-2); }
+.explore-state.ready { background: var(--mint-soft); color: var(--mint-ink); }
+.explore-state.todo { background: var(--butter-soft); color: var(--butter-ink); }
+.explore-body { display: flex; flex-direction: column; gap: 12px; padding: 0 14px 14px; }
+.explore-about { margin: 0; font-size: 14px; line-height: 1.55; }
+.explore-blocked { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 13px; color: var(--text-2); }
+.explore-checks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.explore-check { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--fill); }
+.explore-dot { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--text-3, var(--text-2)); }
+.explore-check.ok .explore-dot { border-color: var(--mint-ink); background: var(--mint-ink); color: var(--card); }
+.explore-dot svg { width: 12px; height: 12px; }
+.explore-check-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.explore-check-text span { color: var(--text-2); line-height: 1.5; }
+.explore-examples { display: flex; flex-direction: column; gap: 6px; }
+.explore-example { padding: 10px 12px; border: 0; border-radius: 12px; background: var(--hue-soft); color: var(--hue-ink); font-size: 14px; text-align: left; }
+.explore-example:active, .explore-summary:active { filter: brightness(.96); }
+.explore-start { width: 100%; }

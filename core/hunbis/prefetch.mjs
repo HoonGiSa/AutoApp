@@ -29,9 +29,13 @@ function withTimeout(promise, ms) {
 
 export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, now = () => new Date(), log = console}) {
   const settings = createSettingsStore(db);
-  const all = collectTools(modules);
-  const tools = all.filter(tool => typeof tool.prefetch === 'function');
-  const warmTools = all.filter(tool => typeof tool.warm === 'function');
+  // 도구 목록은 처음 쓸 때 모음: 메일·둘러보기처럼 이 장치보다 뒤에 만들어지는 도구 묶음은 add()로 더함 (예전엔 기능 모듈만 봐서 메일 도구의 prefetch가 돌지 않았음)
+  const sources = [...modules];
+  let all = null;
+  const allTools = () => (all ||= collectTools(sources));
+  const add = module => { sources.push(module); all = null; };
+  const tools = {get list() { return allTools().filter(tool => typeof tool.prefetch === 'function'); }, get length() { return this.list.length; }, [Symbol.iterator]() { return this.list[Symbol.iterator](); }};
+  const warmTools = {[Symbol.iterator]() { return allTools().filter(tool => typeof tool.warm === 'function')[Symbol.iterator](); }};
 
   // 깨울 때 미리 받기 → 끝나면 돌린 도구 수 (실패해도 던지지 않음, 부르는 쪽은 기다리지 않아도 됨)
   async function warm(account) {
@@ -99,5 +103,5 @@ export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, 
     ].join('\n');
   }
 
-  return {gather, warm, enabled: tools.length > 0};
+  return {gather, warm, add, get enabled() { return tools.length > 0; }};
 }

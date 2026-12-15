@@ -14,6 +14,7 @@ import {createMail} from './core/mail/service.mjs';
 import {createBrowserView} from './core/hunbis/browser-view.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
+import {createExplore} from './core/hunbis/explore.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
@@ -135,8 +136,11 @@ export function createServerApp(db, env = process.env) {
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   // 사이트 로그인 화면 중계: 일꾼 전용 브라우저의 화면을 그 계정에게만 보여 줘 직접 로그인하게 함 (core/hunbis/browser-view.mjs)
   const view = createBrowserView({env, forgetSession: forget.forget});
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, mail.toolModule], talk});
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
+  // 둘러보기: 하루가 해 줄 수 있는 업무 목록과 이 계정의 준비 상태 (core/hunbis/explore.mjs — 화면·하루 도구·미리 챙기기가 같이 씀)
+  const explore = createExplore({db, featureNames: Object.fromEntries(modules.map(m => [m.id, m.name])), mailBoxes: account => mail.listBoxes(account).accounts.length, pushDevices: userId => push.store.listFor(userId).length});
+  for (const extra of [mail.toolModule, explore.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, mail.toolModule, explore.toolModule], talk});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 
 export function startServer() {
