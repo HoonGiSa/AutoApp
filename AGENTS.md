@@ -360,6 +360,11 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
 - 답 속도(하루 동기화가 유지): 비서별 `tools.codeMode: false`(기본 Code Mode면 하루 도구를 코드로 검색해 불러 왕복 2번 더),
   전체 `tools.toolSearch: false`(도구 설명 먼저 받기 끔), 웹 검색은 `tools.web.search.provider`를 비워 모델 내장 검색
   ('codex'는 검색마다 별도 Codex 작업이라 ~30초). 생각 수준(thinkingDefault low)은 빨라지지 않아 기본값 유지. 모델 한 번 왕복이 2~9초로 들쭉날쭉한 건 ChatGPT 쪽.
+- **대체 모델 = 클로드**(2026-12-17 사용자 결정, 하루 동기화가 유지 — hunbis-sync.mjs FALLBACK): 기본은 GPT(ChatGPT 구독), GPT가 한도에 걸리면 `anthropic/claude-sonnet-5-5`가 대신 답함(하루 비서·일꾼 모두).
+  **API 열쇠가 아니라 미니서버의 Claude Code 로그인(Team 구독)으로만 돌게** `agents.defaults.models`에 `agentRuntime: claude-cli`를 고정 — 따로 요금이 안 나가고 구독 한도(클로드 앱·Claude Code와 같이 씀)에서 차감.
+  비서 설정의 model이 문자열이면 기본 대체 모델을 안 받아서 비서마다 `{primary, fallbacks}`로 적음(primary는 지금 값 그대로). 클로드로 돌 때도 오픈클로는 클로드 자체의 파일·명령 도구를 주지 않고 도구 정책을 거친 오픈클로 도구만 줌 → 미니서버 차단·격리된 방 그대로(시험으로 확인).
+  Claude Code 로그인은 한 달쯤마다 끝남(`claude auth status`, 이번은 2027-01-01~04) — 끝나면 대체 모델만 실패. 제미나이는 구글 로그인이 AI Ultra 요금제만 받아(AI Pro 거절 확인) 보류, API 열쇠는 사용자가 보류. `HUNBIS_FALLBACK=''`이면 대체 모델 없음.
+- 연결된(페어링된) 기기의 파일·명령 도구(dir_list·file_fetch·file_write·node_exec 등, NODE_TOOLS)는 묶음에 안 들어 있어 하루 비서·일꾼 모두 이름으로 막음(2026-12-17 — 하루 비서가 '미니서버 폴더 목록'에 dir_list를 실제로 불렀음, 연결된 기기가 없어 실패).
 
 ## 백그라운드 알림(웹 푸시) 규칙
 - 표준만 씀(외부 라이브러리 없음): 브라우저가 준 구독(endpoint·p256dh·auth)으로 내용을 RFC 8291(aes128gcm)로 암호화, VAPID(ES256 JWT, 12시간)로 서버 증명.

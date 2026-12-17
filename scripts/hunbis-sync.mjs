@@ -23,18 +23,33 @@ import {BROWSER_PREFIX, ownedBy} from '../core/hunbis/browser-view.mjs';
 const OPENCLAW = process.env.OPENCLAW_ENTRY || join(process.env.APPDATA || '', 'npm', 'node_modules', 'openclaw', 'openclaw.mjs');
 const STATE_DIR = join(homedir(), '.openclaw');
 const MODEL = process.env.HUNBIS_MODEL || 'openai/gpt-6-astra';
+// 대체 모델 (2026-12-17, 사용자 결정): GPT(ChatGPT 구독)가 한도에 걸리면 미니서버의 Claude Code 로그인(Team 구독)으로 클로드가 대신 답함.
+// API 열쇠가 아니라 Claude Code를 거쳐 돌게 고정(agentRuntime claude-cli) — 따로 요금이 나가지 않고 구독 한도에서 차감, API 요금으로 새지 않게.
+// 클로드로 돌 때도 오픈클로는 클로드 자체의 파일·명령 도구를 주지 않고 도구 정책을 거친 오픈클로 도구만 줌(오픈클로 문서 gateway/cli-backends)
+// → 하루 비서의 미니서버 차단·일꾼의 격리된 방은 그대로. 클로드 쪽에서 더 쓰는 것은 웹 검색(하루 정책이 웹 검색을 허용할 때만)뿐.
+// 비서 설정의 model이 문자열이면 기본 대체 모델을 받지 않으므로(오픈클로 문서 entries-and-multi-agent) 비서마다 {primary, fallbacks}로 적음.
+// Claude Code 로그인은 한 달쯤마다 끝남(claude auth status) — 끝나면 대체 모델만 실패하고 GPT는 그대로. HUNBIS_FALLBACK=''이면 대체 모델 없음.
+export const FALLBACK = process.env.HUNBIS_FALLBACK ?? 'anthropic/claude-sonnet-5-5';
+export const FALLBACK_RUNTIME = {agentRuntime: {id: 'claude-cli'}};
+// 비서 모델 설정: primary는 지금 값 그대로(로그인을 고정한 '@…' 꼬리 포함), 대체 모델만 맞춤
+export function modelSetting(current, {model = MODEL, fallback = FALLBACK} = {}) {
+  const primary = typeof current === 'string' ? current : current?.primary || model;
+  return {primary, fallbacks: fallback ? [fallback] : []};
+}
 const HARU_URL = `http://127.0.0.1:${process.env.PORT || 4317}${MCP_PATH}`;
 const TOKEN_NAME = '하루(오픈클로)';
 // 미니서버 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
 // (문서 편집 단계에서 작업 폴더 안의 파일만 따로 열 예정)
 // group:openclaw은 웹 검색·웹 읽기·PDF 등 기본 도구 전체라 막지 않음 (PC를 다루는 것은 위 묶음들이 이미 막음)
-const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui'];
+// 연결된(페어링된) 기기의 파일·명령 도구는 묶음에 안 들어 있어 이름으로 막음 (2026-12-17: 하루 비서가 '미니서버 폴더 목록 읽어 줘'에 dir_list를 실제로 부름 — 연결된 기기가 없어 실패했을 뿐)
+export const NODE_TOOLS = ['dir_list', 'dir_fetch', 'file_fetch', 'file_write', 'node_exec', 'node_inference'];
+export const HOST_TOOLS = ['group:runtime', 'group:fs', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'group:ui', ...NODE_TOOLS];
 
 // 일꾼 비서 도구: 웹 검색·웹 읽기·브라우저와 자기 작업 폴더 안의 파일만. 명령 실행·설정·자동 실행·기기·다른 비서·대화방·외부 메신저는 막음.
 // 화면 도구 묶음(group:ui)에서는 브라우저만 남김. 페어링된 다른 기기의 파일을 다루는 도구(dir_list·file_fetch 등)는 묶음에 안 들어 있어 이름으로 막음.
 // 하루 도구(haru-*)는 모두 막음(작업 시작 도구를 다시 불러 끝없이 맡기지 않게, 일정·예약도 건드리지 않게)
 const WORKER_DENY = ['group:runtime', 'group:automation', 'group:nodes', 'group:agents', 'group:sessions', 'group:messaging', 'screen', 'theme', 'dashboard', 'terminal', 'portal', 'canvas', 'show_widget',
-  'dir_list', 'dir_fetch', 'file_fetch', 'file_write', 'node_inference'];
+  ...NODE_TOOLS];
 // 격리된 방(오픈클로 격리 실행, 도커): 일꾼의 명령 실행은 이 방 안에서만 돕니다 (2026-12-14).
 // 방 = 컨테이너 하나(일꾼마다 따로). 방에 연결되는 것은 그 일꾼의 작업 폴더뿐이고, 방 안에서는 인터넷·하루 서버·오픈클로에 닿지 않음(network none),
 // 시스템 영역은 읽기 전용·권한 없음(오픈클로 기본값). 방에 든 프로그램은 scripts/worker-sandbox/Dockerfile (파이썬 분석·문서 도구, ffmpeg, 그림 처리, 한글 글꼴).
@@ -258,6 +273,22 @@ function applyBrowserPolicy(report, env = process.env) {
   report.push('브라우저 임의 스크립트 실행 끔');
 }
 
+// 대체 모델은 Claude Code 로그인으로만 돌게 (위 FALLBACK)
+function applyFallbackRuntime(report) {
+  if (!FALLBACK) return;
+  const models = configGet('agents.defaults.models') || {};
+  const wanted = {...models[FALLBACK], ...FALLBACK_RUNTIME};
+  if (sameSetting(models[FALLBACK], wanted)) return;
+  configSet('agents.defaults.models', {...models, [FALLBACK]: wanted});
+  report.push(`대체 모델 ${FALLBACK}은 Claude Code 로그인으로`);
+}
+function applyModel(report, id, entry, label) {
+  const wanted = modelSetting(entry?.model);
+  if (sameSetting(entry?.model, wanted)) return;
+  configSet(`agents.entries.${id}.model`, wanted);
+  report.push(`${label}: 대체 모델 ${wanted.fallbacks.join(', ') || '없음'}`);
+}
+
 export function main() {
   if (!existsSync(OPENCLAW)) throw new Error(`오픈클로를 찾지 못했어요: ${OPENCLAW}`);
   const db = openDb(process.env.HARU_DB_PATH || DEFAULT_DB_PATH);
@@ -274,6 +305,7 @@ export function main() {
   applyVoice(report);
   applyRetention(report);
   applyBrowserPolicy(report);
+  applyFallbackRuntime(report);
   const sandboxNow = sandboxState();
   if (sandboxNow === 'unknown') report.push('도커가 꺼져 있어 일꾼의 격리된 방 설정은 그대로 둠');
   const browserNow = browserState();
@@ -289,6 +321,7 @@ export function main() {
     mkdirSync(workspace, {recursive: true});
     writeFileSync(join(workspace, 'AGENTS.md'), agentInstructions(account));
     configSet(`agents.entries.${agentId}.identity`, {name: '하루'});
+    applyModel(report, agentId, entries[agentId], `${account.name} 하루 비서`);
     if (!servers.has(server)) {
       const {token} = store.createDeviceToken(account.id, {name: TOKEN_NAME, scopes: [HUNBIS]});
       configSet(`mcp.servers.${server}`, {url: HARU_URL, transport: 'streamable-http', connectionTimeoutMs: 10000, requestTimeoutMs: 60000, headers: {Authorization: `Bearer ${token}`}});
@@ -308,6 +341,7 @@ export function main() {
     }
     mkdirSync(workerSpace, {recursive: true});
     writeFileSync(join(workerSpace, 'AGENTS.md'), workerInstructions());
+    applyModel(report, workerId, entries[workerId], `${account.name} 일꾼`);
     for (const parts of SANDBOX_DIRS) mkdirSync(join(workerSpace, ...parts), {recursive: true});
     // 격리된 방: 켤 때는 방 설정을 먼저, 끌 때는 도구(명령 실행 차단)를 먼저 써서 '격리 없이 명령 실행이 열린' 순간이 없게 함
     const sandbox = sandboxWanted(sandboxNow, entries[workerId]);
