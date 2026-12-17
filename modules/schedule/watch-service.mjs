@@ -113,6 +113,8 @@ export function createWatchService({store, accounts, notify, now = () => Date.no
     if (!fresh) return; // 확인하는 동안 지워짐
     if (result.conversationId && result.conversationId !== fresh.conversationId) store.setConversation(item.id, result.conversationId);
     if (!result.ok) {
+      // 하루(모델)가 아예 답하지 못한 것(사용 한도·연결 끊김 등)은 이 모니터링의 잘못이 아니라 세지 않고 다음 때로 (2026-12-16: GPT 한도로 3번 실패해 멀쩡한 모니터링이 멈췄음)
+      if (result.model) { log.log?.('모니터링: 하루가 답하지 못해 다음 때로 넘김'); return; }
       store.checked(item.id, {ok: false});
       if (fresh.fails + 1 < FAILS_MAX || !fresh.enabled) return;
       store.stop(item.id, 'failed');
@@ -130,7 +132,8 @@ export function createWatchService({store, accounts, notify, now = () => Date.no
   }
 
   return {
-    // watch({account, id, name, task, look, last, lastAt, keep, conversationId}) → {ok, alert?, login?, text?, conversationId?}
+    // watch({account, id, name, task, look, last, lastAt, keep, conversationId}) → {ok, alert?, login?, text?, conversationId?, model?}
+    // model: 하루(모델)가 아예 답하지 못해 실패함 — 실패로 세지 않음
     setWatcher(fn) { watcher = fn; },
     settled: () => Promise.all([...working]),
 
@@ -158,10 +161,12 @@ export function createWatchService({store, accounts, notify, now = () => Date.no
     },
 
     // 고치기: 준 것만 바꿈 (days를 주면 기간을 지금부터 다시 셈). 고치면 켜지고 곧 한 번 확인함(time을 주면 그 시각부터)
+    // 단 목표를 이뤄(알리고) 꺼진 모니터링은 고쳐도 꺼진 채로 둠 — 다시 지켜보려면 setEnabled로 분명히 켬 (2026-12-16: 인증 완료 메일을 알려 꺼진 뒤 '2시간마다로 바꿔'에 다시 켜져 계속 돌았음)
     update(account, input = {}) {
       check(account);
       const item = own(account, input.id);
       const t = now();
+      const reached = !item.enabled && item.state === 'alerted';
       const given = key => input[key] !== undefined && input[key] !== null && input[key] !== '';
       const days = given('days') ? daysOf(input.days) : null;
       const untilAt = days === null ? item.untilAt : days ? t + days * DAY : 0;
@@ -171,8 +176,9 @@ export function createWatchService({store, accounts, notify, now = () => Date.no
         name: given('name') ? short(tidy(input.name), WATCH_NAME_MAX) || item.name : item.name,
         task: given('task') ? taskOf(input.task) : item.task,
         look: given('look') ? lookOf(input.look) : item.look,
-        intervalMin, nextAt: given('time') ? clockAt(input.time, t) : after(item.nextAt, intervalMin, t), soon: !given('time'),
+        intervalMin, nextAt: given('time') ? clockAt(input.time, t) : after(item.nextAt, intervalMin, t), soon: !given('time') && !reached,
         untilAt, keep: given('repeat') ? input.repeat === true : item.keep,
+        enabled: !reached, state: reached ? 'alerted' : '',
       });
       return view(store.get(item.id, account.id), t);
     },

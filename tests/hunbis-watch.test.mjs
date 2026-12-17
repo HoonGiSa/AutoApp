@@ -124,10 +124,11 @@ test('login needed: told with the login button, the login address is kept by the
 });
 
 test('could not check: no message, reported as a failure', async () => {
+  // 일꾼(모델)이 답하지 못함 → 모델 문제(모니터링 실패로 세지 않음) / 일꾼이 답했지만 확인 못 함 → 실패로 셈
   const t = setup(async () => null);
-  assert.equal((await t.watch(item(t))).ok, false);
+  assert.deepEqual(await t.watch(item(t)).then(r => [r.ok, r.model]), [false, true]);
   const u = setup(async () => '접속이 막혔어요.\n알림: 확인 못 함');
-  assert.equal((await u.watch(item(u))).ok, false);
+  assert.deepEqual(await u.watch(item(u)).then(r => [r.ok, Boolean(r.model)]), [false, false]);
   assert.deepEqual(u.texts(u.conversation.id), []);
   assert.equal(u.notices.length, 0);
   t.done(); u.done();
@@ -173,9 +174,9 @@ test('my own data, something to tell: posted in the conversation it was set in, 
 
 test('my own data: Haru cannot answer or says nothing → a failed check, nothing posted', async () => {
   const t = setup(async () => null);
-  assert.equal((await t.watch(mine(t))).ok, false);
+  assert.deepEqual(await t.watch(mine(t)).then(r => [r.ok, r.model]), [false, true]); // 답이 아예 안 옴 → 모델 문제
   const u = setup(async () => NO_ALERT);
-  assert.equal((await u.watch(mine(u))).ok, false); // 상태 한 줄도 없이 표시만
+  assert.deepEqual(await u.watch(mine(u)).then(r => [r.ok, Boolean(r.model)]), [false, false]); // 상태 한 줄도 없이 표시만 → 실패로 셈
   assert.deepEqual(t.texts(t.conversation.id), []);
   assert.equal(t.notices.length, 0);
   t.done(); u.done();

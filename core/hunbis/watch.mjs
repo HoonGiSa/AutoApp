@@ -92,7 +92,8 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
       account, conversationId: conversation.id, prompt: found ? `${hint}\n\n${found}` : hint, fallback: '', head: `**모니터링 · ${name}**`, kind: 'watch', quiet,
       readOnly: true, skip: text => { said = String(text || '').trim(); return !said || said.includes(NO_ALERT); },
     });
-    if (!posted?.ok) return {ok: false, error: '확인하지 못했어요.', conversationId: conversation.id};
+    // 하루에게 물었는데 답이 아예 오지 않음(asked false — 사용 한도·연결 끊김 등) → 모델 문제로 알림(세지 않음)
+    if (!posted?.ok) return {ok: false, model: Boolean(posted && !posted.asked), error: '확인하지 못했어요.', conversationId: conversation.id};
     const text = said.replaceAll(NO_ALERT, '').replaceAll('``', '').trim();
     if (posted.skipped) return text ? {ok: true, alert: false, text, conversationId: conversation.id} : {ok: false, error: '확인하지 못했어요.', conversationId: conversation.id};
     return {ok: true, alert: true, login: false, text, conversationId: conversation.id, posted: true};
@@ -101,7 +102,7 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
   return async function watch({account, id, name, task, look = 'web', last = '', lastAt = null, keep = false, conversationId = null, quiet = false}) {
     if (look === 'mine') return mine({account, name, task, last, lastAt, keep, conversationId, quiet});
     const checked = await work.check(account, watchTask({task, last, lastAt, now: now()}));
-    if (!checked.ok) return {ok: false, error: checked.text};
+    if (!checked.ok) return {ok: false, model: Boolean(checked.model), error: checked.text};
     const {verdict, text} = readVerdict(checked.text);
     const login = needsLogin(text);
     if (!login && verdict === 'unknown') return {ok: false, error: '확인하지 못했어요.'};

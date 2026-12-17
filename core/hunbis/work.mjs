@@ -430,8 +430,10 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     const workerId = workerIdFor(account.id);
     const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
     const started = now();
+    let askedAt = 0;
     try {
       return await inTurn(account.id, async () => {
+        askedAt = now();
         const text = await askHunbis({settings, agentId: workerId, session, timeoutMs: limit, fetchImpl, content: [{type: 'input_text', text: prompt}]});
         const wall = takeLoginUrl(takeMailKeys(text).text);
         if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
@@ -440,7 +442,9 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       });
     } catch (error) {
       log('하루 모니터링: 확인 실패');
-      return {ok: false, text: error instanceof GatewayError ? error.message : '확인 중에 문제가 생겼어요.'};
+      // model: 일꾼(모델)이 답하지 못함(사용 한도·연결 끊김 등) — 모니터링이 실패로 세지 않음. 확인 시간을 다 써서 끊긴 것은 그 모니터링의 일이라 셈
+      const timedOut = askedAt && now() - askedAt >= limit - 5000;
+      return {ok: false, model: error instanceof GatewayError && !timedOut, text: error instanceof GatewayError ? error.message : '확인 중에 문제가 생겼어요.'};
     } finally {
       forgetSession(workerId, session);
     }

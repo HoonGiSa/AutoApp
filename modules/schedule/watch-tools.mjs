@@ -54,7 +54,7 @@ export function watchTools({service}) {
     },
     {
       name: 'watch_update',
-      description: '모니터링을 고치거나 켜고 끕니다. id는 schedule_watch_list에서. 준 것만 바뀝니다(days를 주면 기간을 지금부터 다시 셈, time을 주면 그 시각부터). 고치거나 enabled: true로 켜면 곧바로 한 번 확인합니다 — 로그인이 필요해 멈춘 모니터링은 사용자가 로그인한 뒤 enabled: true로 다시 켤 수 있습니다.',
+      description: '모니터링을 고치거나 켜고 끕니다. id는 schedule_watch_list에서. 준 것만 바뀝니다(days를 주면 기간을 지금부터 다시 셈, time을 주면 그 시각부터). 고치거나 enabled: true로 켜면 곧바로 한 번 확인합니다 — 로그인이 필요해 멈춘 모니터링은 사용자가 로그인한 뒤 enabled: true로 다시 켤 수 있습니다. 알리고 꺼진(목표를 이룬) 모니터링은 고쳐도 꺼진 채로 있고, enabled: true를 줄 때만 다시 지켜봅니다.',
       input: {
         type: 'object',
         properties: {

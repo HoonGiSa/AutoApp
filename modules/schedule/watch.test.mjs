@@ -209,6 +209,46 @@ test('one list for both: my own data is watched the same way, at a set time, unt
   assert.equal(sent.length, 0);
 });
 
+test('when Haru itself cannot answer (usage limit, no connection) the failure is not counted', async () => {
+  const {service, module, people, watcher, state, sent, step} = setup();
+  module.setWatcher(watcher);
+  service.create(people.me, {task: '메일 오면 알림', look: 'mine', everyMinutes: 60});
+  state.answer = {ok: false, model: true};
+  for (let i = 0; i < FAILS_MAX + 2; i += 1) await step(i ? HOUR : 0);
+  let [item] = service.list(people.me).items;
+  assert.equal(item.enabled, true);
+  assert.equal(sent.length, 0);
+  // 하루가 답했지만 확인하지 못한 것은 그대로 셈
+  state.answer = {ok: false};
+  for (let i = 0; i < FAILS_MAX; i += 1) await step(HOUR);
+  [item] = service.list(people.me).items;
+  assert.equal(item.state, 'failed');
+});
+
+test('a watch that reached its goal (alerted and off) stays off when changed, until turned on on purpose', async () => {
+  const {service, module, people, watcher, state, tool, step} = setup();
+  module.setWatcher(watcher);
+  const made = service.create(people.me, {task: '인증 메일 오면 알림', look: 'mine', everyMinutes: 60});
+  state.answer = {ok: true, alert: true, text: '인증 완료 메일이 왔어요.'};
+  await step(0);
+  // '2시간마다로 바꿔' → 간격만 바뀌고 꺼진 채로, 확인도 안 함
+  let changed = await tool('watch_update', people.me, {id: made.id, everyMinutes: 120});
+  assert.equal(changed.off, true);
+  assert.equal(service.list(people.me).items[0].state, 'alerted');
+  assert.equal(service.list(people.me).items[0].everyMinutes, 120);
+  assert.equal(await step(3 * HOUR), 0);
+  // 분명히 다시 켜면 지켜봄
+  state.answer = {ok: true, alert: false, text: '새 메일 없음'};
+  changed = await tool('watch_update', people.me, {id: made.id, enabled: true, everyMinutes: 60});
+  assert.equal(changed.off, undefined);
+  assert.equal(await step(0), 1);
+  // 실패·로그인으로 멈춘 것은 예전처럼 고치면 다시 켜짐
+  state.answer = {ok: false};
+  for (let i = 0; i < FAILS_MAX; i += 1) await step(HOUR);
+  assert.equal(service.list(people.me).items[0].state, 'failed');
+  assert.equal(service.update(people.me, {id: made.id, everyMinutes: 90}).enabled, true);
+});
+
 test('turning it back on or changing it checks soon without moving the set time', async () => {
   const {service, module, people, watcher, asked, step} = setup({now: at('2026-12-15T22:00')});
   module.setWatcher(watcher);

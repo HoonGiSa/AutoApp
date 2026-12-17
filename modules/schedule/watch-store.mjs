@@ -25,10 +25,10 @@ export function createWatchStore(db) {
         id, userId, name, task, look, intervalMin, nextAt, untilAt, keep ? 1 : 0, conversationId, now);
       return id;
     },
-    // 고치면 다시 켜지고 실패 횟수·꺼진 까닭이 지워짐. soon: 곧 한 번 확인
-    update(id, userId, {name, task, look, intervalMin, nextAt, soon, untilAt, keep}) {
-      run("UPDATE watches SET name = ?, task = ?, look = ?, interval_min = ?, next_at = ?, soon = ?, until_at = ?, keep = ?, enabled = 1, state = '', fails = 0 WHERE id = ? AND user_id = ?",
-        name, task, look, intervalMin, nextAt, soon ? 1 : 0, untilAt, keep ? 1 : 0, id, userId);
+    // 고치기: 켜짐·꺼진 까닭은 부르는 쪽이 정함(보통 다시 켜고 까닭을 지움, 목표를 이뤄 꺼진 것은 꺼진 채로), 실패 횟수는 지움. soon: 곧 한 번 확인
+    update(id, userId, {name, task, look, intervalMin, nextAt, soon, untilAt, keep, enabled = true, state = ''}) {
+      run('UPDATE watches SET name = ?, task = ?, look = ?, interval_min = ?, next_at = ?, soon = ?, until_at = ?, keep = ?, enabled = ?, state = ?, fails = 0 WHERE id = ? AND user_id = ?',
+        name, task, look, intervalMin, nextAt, soon ? 1 : 0, untilAt, keep ? 1 : 0, enabled ? 1 : 0, state, id, userId);
     },
     // 켜져 있고 확인할 때가 된(또는 곧 확인하기로 한) 모니터링 (모든 계정)
     due: now => all('SELECT * FROM watches WHERE enabled = 1 AND (next_at <= ? OR soon = 1) ORDER BY next_at', now).map(toWatch),
