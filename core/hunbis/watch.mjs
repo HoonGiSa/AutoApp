@@ -1,21 +1,14 @@
-import {ApiError} from '../errors.mjs';
-
 // 모니터링 확인 (modules/schedule/watch-service.mjs가 때를 재고, 여기서 확인을 시킴). 보는 곳(look)에 따라 길이 둘:
 // web(웹사이트): ① 일꾼 비서에게 대화 없이 **확인만** 시키고(work.check) 보고 끝 줄의 '알림: 예/아니오'를 코드가 읽음
-//   ② 알릴 일이 아니면 조용히 끝(대화·알림 없음 — 하루를 부르지 않음) ③ 알릴 일이면 걸어 둔 대화에서 하루가 정리한 글을 올리고 휴대폰 알림.
-// mine(하루 앱 안의 내 자료 — 예전 '먼저 챙기기'): 걸어 둔 대화에서 하루에게 직접 묻되 그 차례에는 **보는 도구만** 쓸 수 있음 — 안내 글이 아니라 코드가 막음
+//   ② 알릴 일이 아니면 조용히 끝(대화·알림 없음 — 하루를 부르지 않음) ③ 알릴 일이면 하루 비서 대화에서 하루가 정리한 글을 올리고 휴대폰 알림.
+// mine(하루 앱 안의 내 자료 — 예전 '먼저 챙기기'): 하루에게 직접 묻되 그 차례에는 **보는 도구만** 쓸 수 있음 — 안내 글이 아니라 코드가 막음
 //   (messenger.report의 readOnly → core/hunbis/talk.mjs의 readOnly → core/hunbis/mcp.mjs가 readOnly 표시가 없는 도구를 거절: 만들기·고치기·지우기·보내기·작업 시작 모두 안 됨).
 //   알릴 것이 없으면 하루가 답 끝에 '[알릴 것 없음]'을 적고, 그 답은 대화에 올리지 않음(알림도 없음, 마지막 확인 결과로만 남김).
-// 하루에게 묻는 것은 둘 다 걸어 둔 대화의 세션이 아니라 뒤 실행 전용 비서의 한 번 쓰고 버리는 세션에서(messenger.report의 apart, 2026-12-21 — 확인할 때마다 묻는 글·도구 결과가 대화의 기억에 쌓이지 않게).
+// 하루에게 묻는 것은 둘 다 하루 비서 대화의 세션이 아니라 뒤 실행 전용 비서의 한 번 쓰고 버리는 세션에서(messenger.report의 apart, 2026-12-21 — 확인할 때마다 묻는 글·도구 결과가 대화의 기억에 쌓이지 않게).
 //   지난번 확인 결과는 서버가 넘기므로 대화의 기억이 필요 없고, 올라간 알림 글은 사용자가 그 대화에서 다음 말을 할 때 서버가 하루에게 함께 넘깁니다.
 // 사용자에게는 하루 하나만 보입니다. 확인하다 로그인이 필요해지면 평소처럼 [로그인 화면 열기]로 알리고 그 모니터링은 멈춰 둡니다.
 
-export const WATCH_SOURCE = 'watch';
 export const NO_ALERT = '[알릴 것 없음]';
-const TITLE_MAX = 40;
-const RETRY_MS = 30 * 1000; // 하루가 다른 답을 하는 중이면 기다렸다 다시
-const RETRY_MAX = 20;
-const short = text => (text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX - 1)}…` : text);
 const lastText = ({last, lastAt, now}) => (last ? `[지난번 확인${lastAt ? ` — ${Math.max(1, Math.round((now - lastAt) / 60000))}분 전` : ''}]\n${last}` : '[지난번 확인] 없음(처음 확인이에요)');
 
 // 일꾼에게 주는 글(web). 꼭 필요한 제한만: 확인만 하기, 로그인·캡차·차단은 멈추고 보고, 끝 줄 형식
@@ -62,35 +55,14 @@ export const alertPrompt = ({id, name, task, text, keep, login}) => [
 ].join('\n\n');
 
 // messenger: createMessengerRoutes의 결과, work: createWork의 결과(check), prefetch: createPrefetcher의 결과(mine에서 확인할 것에 맞는 자료를 서버가 먼저 받아 붙임 — 없으면 자료 없이)
-export function createWatcher({messenger, work, prefetch = null, now = Date.now, wait = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); })}) {
-  // 걸어 둔 대화 (지워졌으면 '모니터링 · 이름' 대화를 새로)
-  function talkOf(account, conversationId, name) {
-    const found = conversationId ? messenger.store.getConversation(account.id, conversationId) : null;
-    if (found) return found;
-    const made = messenger.store.createConversation({userId: account.id, source: WATCH_SOURCE, now: now()});
-    messenger.store.renameConversation(account.id, made.id, short(`모니터링 · ${name}`));
-    return made;
-  }
-  // 하루가 다른 답을 하는 중(409)이면 기다렸다 다시. last(마지막 시도)에 줄 인자를 따로 받음
-  async function post(base, final = base) {
-    for (let attempt = 0; attempt <= RETRY_MAX; attempt += 1) {
-      try {
-        return await messenger.report(attempt < RETRY_MAX ? base : final);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409 || attempt === RETRY_MAX) throw error;
-        await wait(RETRY_MS);
-      }
-    }
-    return null;
-  }
-
+export function createWatcher({messenger, work, prefetch = null, now = Date.now}) {
   // 하루 앱 안의 내 자료: 하루에게 보는 도구만 쓰는 차례로 물음
-  async function mine({account, name, task, last, lastAt, keep, conversationId, quiet}) {
-    const conversation = talkOf(account, conversationId, name);
+  async function mine({account, name, task, last, lastAt, keep, quiet}) {
+    const conversation = messenger.room(account);
     const found = prefetch ? await prefetch.gather(account, task).catch(() => '') : '';
     const hint = mineTask({name, task, keep, last, lastAt, now: now()});
     let said = '';
-    const posted = await post({
+    const posted = await messenger.report({
       account, conversationId: conversation.id, prompt: found ? `${hint}\n\n${found}` : hint, fallback: '', head: `**모니터링 · ${name}**`, kind: 'watch', quiet,
       apart: true, readOnly: true, skip: text => { said = String(text || '').trim(); return !said || said.includes(NO_ALERT); },
     });
@@ -101,8 +73,8 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
     return {ok: true, alert: true, login: false, text, conversationId: conversation.id, posted: true};
   }
 
-  return async function watch({account, id, name, task, look = 'web', last = '', lastAt = null, keep = false, conversationId = null, quiet = false}) {
-    if (look === 'mine') return mine({account, name, task, last, lastAt, keep, conversationId, quiet});
+  return async function watch({account, id, name, task, look = 'web', last = '', lastAt = null, keep = false, quiet = false}) {
+    if (look === 'mine') return mine({account, name, task, last, lastAt, keep, quiet});
     const checked = await work.check(account, watchTask({task, last, lastAt, now: now()}));
     if (!checked.ok) return {ok: false, model: Boolean(checked.model), error: checked.text};
     const {verdict, text} = readVerdict(checked.text);
@@ -110,11 +82,11 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
     if (!login && verdict === 'unknown') return {ok: false, error: '확인하지 못했어요.'};
     if (!login && verdict === 'no') return {ok: true, alert: false, text};
 
-    // 알릴 일: 걸어 둔 대화에 올림
-    const conversation = talkOf(account, conversationId, name);
+    // 알릴 일: 하루 비서 대화에 올림
+    const conversation = messenger.room(account);
     const head = `**모니터링 · ${name}**`;
     const base = {account, conversationId: conversation.id, head, kind: 'watch', quiet, apart: true, fallback: `${head}\n\n${text}${login ? '\n\n[로그인 화면 열기]' : ''}`};
-    const posted = await post({...base, prompt: alertPrompt({id, name, task, text, keep, login})}, {...base, prompt: ''});
+    const posted = await messenger.report({...base, prompt: alertPrompt({id, name, task, text, keep, login})});
     return {ok: true, alert: true, login, text, conversationId: conversation.id, posted: Boolean(posted)};
   };
 }

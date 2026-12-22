@@ -6,31 +6,28 @@ import {fileURLToPath} from 'node:url';
 import {createAccountStore} from '../account-store.mjs';
 import {canUse, HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
-import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
+import {createMessengerStore, TITLE_MAX} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError, wakeHunbis} from './gateway.mjs';
 import {ROOM_SOURCE, ROOM_TITLE} from './memory.mjs';
 import {agentIdFor, backIdFor, slugFor} from './names.mjs';
-import {cleanTitle, titlePrompt, TITLE_SESSION_PREFIX} from './title.mjs';
 import {plainText, splitEndMark, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
 
 export {plainText};
 
 // 하루 메신저: 화면의 '하루' 탭(public/hunbis/)과 하루(오픈클로)의 대화. 모든 경로는 하루 권한이 있어야 합니다.
-// 대화는 여러 개(GPT처럼 왼쪽 대화 목록)이고, 오픈클로도 대화마다 기억이 따로입니다(대화의 session 값).
+// 오픈클로는 대화마다 기억이 따로입니다(대화의 session 값).
 //   GET  /api/hunbis/conversations      대화 목록 (최근 것부터)
-//   POST /api/hunbis/conversation/rename {id, title}   이름 바꾸기
-//   POST /api/hunbis/conversation/delete {id}          지우기 (글·첨부, 오픈클로 쪽 대화 기억까지)
 //   GET  /api/hunbis/messages?conversation=&before=   한 대화의 기록 (최근 50개씩)
 //   POST /api/hunbis/upload?name=       첨부 파일 올리기 (본문 = 파일 그대로, Content-Type = 파일 형식) → {file}
 //   GET  /api/hunbis/file?id=           내가 올린 첨부 파일 보기
 //   GET  /api/hunbis/search?q=&conversation=   한 대화 안에서 글 찾기 → {results: [{id, createdAt}]} (최근 것부터)
 //   GET  /api/hunbis/drawer?conversation=       서랍: 그 대화에서 주고받은 사진·파일·링크 (최근 것부터)
-//   POST /api/hunbis/send {conversation, text, files, voice} 보내기 (conversation이 없으면 새 대화를 만듦, 제목은 첫 글 앞부분, voice면 짧은 음성용 답).
+//   POST /api/hunbis/send {conversation, text, files, voice} 보내기 (언제나 하루 비서 대화로, 지난 대화를 적으면 409. voice면 짧은 음성용 답).
 //        응답은 한 줄에 JSON 하나씩(NDJSON): {type:'start', conversation, user, reply} → {type:'delta', text}… → {type:'done', reply} 또는 {type:'error', error, reply}
 //   POST /api/hunbis/presence {visible}   하루 화면이 보이는지 (안 보일 때 답이 끝나면 휴대폰 알림)
 //   뒤 작업(core/hunbis/work.mjs): messages 응답과 send의 done 줄에 working(이 대화에서 하는 중인 작업 수)이 붙음 → 화면이 결과가 올라올 때까지 가끔 다시 받음
 //   POST /api/hunbis/wake                 미리 깨우기: 글을 쓰기 시작하거나 음성 대화를 열 때 (쉰 뒤 첫 답이 3초쯤 빨라짐, gateway.mjs wakeHunbis)
-// 새 대화의 제목: 처음엔 첫 글 앞부분, 첫 답이 끝나면 뒤에서 하루가 알맞게 다시 지음(title.mjs, autoTitle일 때). 화면은 목록을 다시 받을 때 바뀐 제목을 봄.
+// 대화는 계정마다 하나(하루 비서 대화, 2026-12-22 사용자 결정 — 피클처럼): 앱·음성·시리로 한 말, 브리핑·모니터링·작업 결과가 모두 여기에. 예전에 나눴던 대화는 DB에만 남고 화면에는 안 보임(하루가 찾아볼 수는 있음)
 // 답은 하루 서버가 끝까지 받아 DB에 저장합니다 (화면을 닫아도 다음에 열면 보임). 앱을 닫았거나 화면 밖이면 알림으로 알려 줍니다.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -104,7 +101,6 @@ const cleanName = name => String(name || '파일').replace(/[\\/:*?"<>|\u0000-\u
 // forgetSession(agentId, session): 지운 대화의 오픈클로 쪽 기억 지우기 (core/hunbis/forget-session.mjs, 서버가 넣어 줌)
 // notify(userId, {title, body, url, tag}): 휴대폰 알림 보내기 (core/push.mjs의 notifyUser, 서버가 넣어 줌)
 // prefetch: 미리 챙기기 (core/hunbis/prefetch.mjs의 createPrefetcher 결과, 서버가 넣어 줌). gather(account, text) → 질문 앞에 붙일 하루 앱 자료
-export const PIN_MAX = 5; // 사용자가 고정할 수 있는 대화 수 (하루 비서 대화는 따로)
 
 // 알림 제목의 앞말: 알림만 보고도 무엇을 해야 하는지 알게 — 사용자가 결정해야 하는 것(승인) · 막힌 것(로그인) · 못 끝낸 것 · 끝난 작업 · 보통 답
 export function noticeLead(text, kind = '') {
@@ -116,7 +112,7 @@ export function noticeLead(text, kind = '') {
   return '하루';
 }
 
-export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, memory = null, notify = null, prefetch = null, autoTitle = false, log = console.log}) {
+export function createMessengerRoutes({db, env = process.env, uploadsDir = env.HARU_UPLOADS_DIR || DEFAULT_UPLOADS_DIR, fetchImpl = fetch, now = Date.now, forgetSession = () => {}, memory = null, notify = null, prefetch = null, log = console.log}) {
   const store = createMessengerStore(db);
   const accounts = createAccountStore(db);
   const settings = gatewaySettings(env);
@@ -130,11 +126,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     if (!conversation) throw new ApiError(404, '대화를 찾지 못했어요. 목록에서 다시 골라 주세요.');
     return conversation;
   }
-  // 화면에 보낼 대화 정보 (오픈클로 대화 이름은 안 보냄). pinned: 목록 맨 위 고정, fixed: 하루 비서 대화(고정을 풀거나 이름을 바꾸거나 지울 수 없음)
-  const publicConversation = ({session, pinnedAt, ...rest}) => ({...rest, ...(rest.source === ROOM_SOURCE ? {pinned: true, fixed: true} : pinnedAt ? {pinned: true, pinnedAt} : {})});
-  // 목록 순서: 하루 비서 대화 → 고정한 대화(먼저 고정한 것부터) → 나머지(최근 것부터)
-  const pinOrder = list => [...list.filter(c => c.fixed), ...list.filter(c => c.pinned && !c.fixed).sort((a, b) => a.pinnedAt - b.pinnedAt), ...list.filter(c => !c.pinned)];
-
+  // 화면에 보낼 대화 정보 (오픈클로 대화 이름은 안 보냄). fixed: 하루 비서 대화
+  const publicConversation = ({session, pinnedAt, ...rest}) => ({...rest, fixed: rest.source === ROOM_SOURCE});
   // 하루 비서 대화: 계정마다 하나, 목록 맨 위에 고정되고 지워지지 않음. 사용자가 맡긴 일·지시를 한 대화에서 계속 이어 감 (기억은 memory.mjs)
   // 뒤 실행(브리핑·모니터링): 전용 비서에서 돌아 사용자와의 대화와 동시에 됨. 계정마다 한 번에 하나씩 차례로(도구 호출이 어느 뒤 실행의 것인지 하나로 정해지게)
   const backRuns = new Map(); // userId → 지금 도는 뒤 실행 {conversationId, readOnly} (core/hunbis/talk.mjs가 봄)
@@ -204,24 +197,6 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return true;
   }
 
-  // 새 대화의 첫 답이 끝난 뒤: 하루에게 제목을 물어 바꿈. 기다리지 않고 뒤에서 돌고, 실패하면 첫 글 제목 그대로.
-  // 대화와 다른 세션으로 물어 '답하는 중'(409)에 걸리지 않고, 끝나면 그 세션을 지움
-  const titling = new Set(); // 테스트가 끝나기를 기다릴 수 있게
-  function retitle(account, conversation, question, answer) {
-    const agentId = agentIdFor(account.id);
-    const session = `${TITLE_SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
-    const started = now();
-    const work = askHunbis({settings, agentId, session, content: [{type: 'input_text', text: titlePrompt(question, answer)}], fetchImpl})
-      .then(raw => {
-        const title = cleanTitle(raw);
-        const changed = Boolean(title) && store.setAutoTitle(account.id, conversation.id, title);
-        log(`대화 제목: ${changed ? '바꿈' : '그대로'} ${now() - started}ms`); // 제목·내용은 안 남김
-      })
-      .catch(() => log('대화 제목: 못 지음(첫 글 제목 그대로)'))
-      .finally(() => { titling.delete(work); forgetSession(agentId, session); });
-    titling.add(work);
-  }
-
   // 보내기 전 검사 → {text, files} (send와 시리가 같이 씀)
   // whileBusy: 하루가 다른 답을 하는 중이어도 됨 (뒤 실행)
   function checkSend(account, body, {whileBusy = false} = {}) {
@@ -237,23 +212,23 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     return {text, files};
   }
 
-  // 글을 저장하고(대화가 없으면 새로) 하루에게 물을 준비 → {conversation, user, reply, run(onDelta)}
+  // 글을 저장하고(대화를 안 주면 하루 비서 대화) 하루에게 물을 준비 → {conversation, user, reply, run(onDelta)}
   // run은 답을 끝까지 받아 저장하고 {ok, reply, error}를 돌려줍니다 (실패해도 던지지 않음).
   // 지금 답하는 중인 화면에 서버가 한 줄을 먼저 보내기 (답은 계정에서 한 번에 하나). 하루 도구가 불린 순간 정해진 말을 바로 보여 주려고 씀:
   // 뒤 작업을 시작하면 하루(모델)가 한 번 더 돌아 같은 말을 쓸 때까지 몇 초를 기다리지 않게(work.mjs). 답하는 중이 아니면 아무 일도 없음
   const speakers = new Map();
   const sayNow = (userId, line) => speakers.get(userId)?.(line);
 
-  async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
+  async function startChat({account, conversation: given = null, text, files = [], source, hint = ''}) {
+    const conversation = given || ensureRoom(account);
     // 하루 비서 대화면 그 대화의 안내와 기억해 둔 것을 앞머리에 (하루에게만 보임 — 대화가 압축돼도 잊지 않게 매번 붙임)
     // turnNote: 이번 말에 대해 서버가 확인한 사실(승인 요청 바로 다음의 "승인"이라는 말 — core/hunbis/work.mjs), 하루에게만 보임
-    const note = existing ? apartNote(account.id, existing.id) : {text: '', until: 0};
-    const lead = [hint, existing ? turnNote(account.id, existing.id, text) : '', memory && existing?.source === ROOM_SOURCE ? memory.hint(account.id) : '', note.text].filter(Boolean).join('\n\n');
+    const note = apartNote(account.id, conversation.id);
+    const lead = [hint, turnNote(account.id, conversation.id, text), memory && conversation.source === ROOM_SOURCE ? memory.hint(account.id) : '', note.text].filter(Boolean).join('\n\n');
     const content = await buildContent(account.id, text, files, lead);
     // 이어 묻기('오늘이랑 비교해줘', '부산은?')를 알아듣도록 같은 대화의 바로 앞 질문 (미리 챙기기가 씀)
-    const before = existing ? store.listMessages(account.id, existing.id, {limit: 4}).messages.filter(m => m.role === 'user').at(-1) : null;
+    const before = store.listMessages(account.id, conversation.id, {limit: 4}).messages.filter(m => m.role === 'user').at(-1);
     const previous = before && now() - before.createdAt < FOLLOW_UP_MS ? before.text : '';
-    const conversation = existing || store.createConversation({userId: account.id, title: titleFrom(text, files), source, now: now()});
     const userMessage = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'user', text, now: now()});
     store.attachFiles(userMessage.id, files.map(f => f.id));
     const reply = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', status: 'pending', now: now() + 1});
@@ -281,7 +256,6 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         const {text: saved, end} = hint ? splitEndMark(answer || said) : {text: answer || said, end: false};
         store.finishMessage(reply.id, {text: saved, status: 'done'});
         if (note.until) store.clearApart(account.id, conversation.id, note.until);
-        if (autoTitle && !existing) retitle(account, conversation, text, saved);
         // started: 이 답에서 뒤 작업을 시작함(sayNow로 시작 말을 먼저 보냄) → 이 답은 알림을 안 보냄(결과 글이 올라올 때 알림)
         return {ok: true, end, started: Boolean(said), reply: store.getMessage(account.id, reply.id)};
       } catch (error) {
@@ -428,13 +402,13 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   }
 
   // 답이 끝났다는 휴대폰 알림 (알림을 켠 기기가 없으면 아무것도 안 함)
-  // quietTalks: 개발 시험으로 보낸 대화(보낼 때 quiet: true) — 그 대화의 답·작업 결과는 휴대폰 알림을 안 보냄 (서버 메모리, 다시 켜면 잊음)
+  // quietTalks: 마지막 글을 개발 시험으로 보낸(quiet: true) 대화 — 답·작업 결과의 휴대폰 알림을 안 보냄 (서버 메모리)
   function notifyReply(account, conversation, result, tag = `hunbis-${conversation.id}`, kind = '') {
     if (!notify || quietTalks.has(conversation.id)) return;
     if (result.started) return; // '작업을 시작하고 끝나면 알려드릴게요'에는 알림 없음 (사용자 결정 2026-12-15)
     const text = result.ok ? plainText(result.reply.text) : `답하지 못했어요: ${result.error}`;
     notify(account.id, {
-      title: `${noticeLead(result.ok ? result.reply.text : '', kind)} · ${conversation.title}`.slice(0, 60),
+      title: [noticeLead(result.ok ? result.reply.text : '', kind), ...(conversation.source === ROOM_SOURCE ? [] : [conversation.title])].join(' · ').slice(0, 60), // 하루 비서 대화면 이름은 뺌(대화가 하나라)
       body: text.length > NOTICE_MAX ? `${text.slice(0, NOTICE_MAX - 1)}…` : text || '답이 왔어요.',
       url: `/hunbis/?c=${encodeURIComponent(conversation.id)}`,
       tag,
@@ -444,39 +418,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   const routes = [
     {method: 'GET', path: '/api/hunbis/conversations', access, handle: ({account}) => {
       store.failStale(now());
-      if (memory) ensureRoom(account);
-      return {conversations: pinOrder(store.listConversations(account.id).map(publicConversation))};
-    }},
-
-    {method: 'POST', path: '/api/hunbis/conversation/rename', access, handle: ({body, account}) => {
-      const conversation = conversationOf(account, body?.id);
-      if (conversation.source === ROOM_SOURCE) throw new ApiError(400, '하루 비서 대화는 이름을 바꿀 수 없어요.');
-      const title = typeof body?.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '';
-      if (!title) throw new ApiError(400, '대화 이름을 적어 주세요.');
-      if (title.length > TITLE_MAX) throw new ApiError(400, `대화 이름은 ${TITLE_MAX}자까지예요.`);
-      store.renameConversation(account.id, conversation.id, title);
-      return {conversation: publicConversation(store.getConversation(account.id, conversation.id))};
-    }},
-
-    // 대화를 목록 맨 위에 고정·풀기 {id, pinned}
-    {method: 'POST', path: '/api/hunbis/conversation/pin', access, handle: ({body, account}) => {
-      const conversation = conversationOf(account, body?.id);
-      if (conversation.source === ROOM_SOURCE) throw new ApiError(400, '하루 비서 대화는 언제나 고정돼 있어요.');
-      const pin = body?.pinned === true;
-      if (pin && !conversation.pinnedAt && store.pinnedCount(account.id) >= PIN_MAX) throw new ApiError(400, `대화는 ${PIN_MAX}개까지 고정할 수 있어요. 다른 대화의 고정을 풀고 다시 해 주세요.`);
-      if (pin !== Boolean(conversation.pinnedAt)) store.setPinned(account.id, conversation.id, pin ? now() : null);
-      return {conversation: publicConversation(store.getConversation(account.id, conversation.id))};
-    }},
-
-    {method: 'POST', path: '/api/hunbis/conversation/delete', access, handle: async ({body, account}) => {
-      const conversation = conversationOf(account, body?.id);
-      if (conversation.source === ROOM_SOURCE) throw new ApiError(400, '하루 비서 대화는 지울 수 없어요.');
-      if (store.pendingReply(account.id, now())?.conversationId === conversation.id) throw new ApiError(409, '하루가 이 대화에서 답하는 중이에요. 답이 온 뒤에 지워 주세요.');
-      const files = store.deleteConversation(account.id, conversation.id);
-      for (const id of files) await rm(filePath(account.id, id), {force: true});
-      accounts.audit({userId: account.id, via: 'messenger', action: 'chat.delete', detail: {messages: true, files: files.length}});
-      forgetSession(agentIdFor(account.id), conversation.session);
-      return {ok: true};
+      return {conversations: [publicConversation(ensureRoom(account))]}; // 대화는 하루 비서 하나. 예전에 나눴던 대화는 화면에 없고 DB에만(하루가 hunbis_talk_search로 찾음)
     }},
 
     {method: 'GET', path: '/api/hunbis/messages', access, handle: ({url, account}) => {
@@ -542,10 +484,11 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
 
     {method: 'POST', path: '/api/hunbis/send', access, ownResponse: true, handle: async ({body, res, account}) => {
       const {text, files} = checkSend(account, body);
-      const existing = body?.conversation ? conversationOf(account, body.conversation) : null;
+      // 대화는 하루 비서 대화 하나 (2026-12-22). 예전에 나눴던 대화에는 이어 쓸 수 없음 (화면을 새로 열지 않은 앱이 보낼 때)
+      if (body?.conversation && conversationOf(account, body.conversation).source !== ROOM_SOURCE) throw new ApiError(409, '예전 대화에는 이어 쓸 수 없어요. 하루를 새로 열어 하루 비서 대화에서 말씀해 주세요.');
       // voice: 하루 탭 음성 대화에서 보낸 말 → 소리로 읽을 짧은 답을 부탁 (기록엔 사용자 말만)
-      const chat = await startChat({account, conversation: existing, text, files, source: 'app', hint: body?.voice === true ? VOICE_HINT : ''});
-      if (body?.quiet === true) quietTalks.add(chat.conversation.id); // 개발 시험: 이 대화는 알림 없이
+      const chat = await startChat({account, text, files, source: 'app', hint: body?.voice === true ? VOICE_HINT : ''});
+      quietTalks[body?.quiet === true ? 'add' : 'delete'](chat.conversation.id); // 개발 시험: 이 글의 답·작업 결과는 알림 없이 (다음에 보통으로 보낸 글부터는 다시 알림)
 
       res.writeHead(200, {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
       // 화면이 닫혀도 답은 끝까지 받아 저장합니다 (끊긴 연결에는 쓰지 않음).
@@ -572,5 +515,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, room: ensureRoom, backRun: userId => backRuns.get(userId) || null, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, room: ensureRoom, backRun: userId => backRuns.get(userId) || null, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }};
 }

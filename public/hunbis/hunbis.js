@@ -1,5 +1,5 @@
-// 하루 탭: AI 비서 하루와 대화 (말풍선은 카카오톡식, 대화 목록은 GPT처럼 왼쪽 패널). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
-// - 대화는 여러 개이고 하루도 대화마다 기억이 따로입니다. 새 대화는 첫 글을 보낼 때 만들어집니다(제목은 첫 글 앞부분).
+// 하루 탭: AI 비서 하루와 대화 (말풍선은 카카오톡식). 서버는 core/hunbis/messenger.mjs (/api/hunbis/...).
+// - 대화는 '하루 비서' 하나입니다(2026-12-22). 왼쪽 패널의 둘러보기·나의 하루는 대화 자리에 대신 뜹니다.
 // - 대화 기록은 서버 DB에 있어 아이폰·노트북에서 같은 대화를 봅니다. 위로 올리면 이전 글을 더 불러옵니다.
 // - 보내면 답이 오는 대로 조금씩 그립니다. 화면을 닫아도 답은 서버가 받아 저장하고, 다시 열면 보입니다.
 // - 사진(큰 사진은 보내기 전에 줄임)·파일(PDF·텍스트)을 먼저 올려 두고, 보낼 때 함께 붙입니다.
@@ -11,6 +11,7 @@ import {readVolumeLevel, VOLUME_NAMES} from '/hunbis/voice-volume.js';
 import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
 import {createFileOpener, isApple} from '/hunbis/open-file.js';
 import {exploreView, startText} from '/hunbis/explore.js';
+import {usageView} from '/hunbis/usage.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -38,9 +39,10 @@ const FILE_TYPES = {...Object.fromEntries(TEXT_EXTS.map(ext => [ext, 'text/plain
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
 const GROUP_MS = 60 * 1000; // 같은 사람이 1분 안에 이어 보낸 글은 한 무리 (프로필·이름은 처음만, 시간은 마지막만)
 const POLL_MS = 3000;
+const IDLE_POLL_MS = 20 * 1000; // 가만히 열어 둔 화면에도 브리핑·모니터링 글이 뜨게
 
 const state = {
-  conversationId: null, // 보고 있는 대화 (null = 아직 글을 보내지 않은 새 대화)
+  conversationId: null, // 보고 있는 대화 (둘러보기·나의 하루를 보는 중이면 null)
   conversations: [], // 대화 목록 [{id, title, createdAt, updatedAt, pending}] (최근 것부터)
   messages: [], // 시간순 [{id, role, text, status, createdAt, files}]
   hasMore: false,
@@ -49,7 +51,7 @@ const state = {
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
   works: [], // 그 작업들 [{id, task, startedAt, step?}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
-  exploring: false, // 대화 대신 둘러보기를 보는 중
+  board: '', // 대화 대신 보는 화면: 'explore'(둘러보기) · 'usage'(나의 하루)
 };
 
 const goLogin = () => location.replace(`/login/?${new URLSearchParams({next: location.pathname})}`);
@@ -181,7 +183,7 @@ function renderMessage(message, {first, last}) {
 }
 
 function render() {
-  if (state.exploring) return; // 둘러보기를 보는 중엔 대화를 그리지 않음
+  if (state.board) return; // 둘러보기·나의 하루를 보는 중엔 대화를 그리지 않음
   bubbles.clear();
   const nodes = [];
   if (state.hasMore) {
@@ -280,7 +282,7 @@ function keepBottomIfNear() { if (stickToBottom) toBottom(); }
 // ── 대화 불러오기 ─────────────────────────
 async function loadLatest() {
   const id = state.conversationId;
-  if (!id) { state.working = 0; state.works = []; return; } // 새 대화: 불러올 글 없음
+  if (!id) return;
   const data = await (await api(`/api/hunbis/messages?${new URLSearchParams({conversation: id})}`)).json();
   if (id !== state.conversationId) return; // 그 사이 다른 대화로 바꿈
   // 이미 더 이전 대화를 불러왔으면 그 부분은 둡니다.
@@ -311,11 +313,12 @@ async function loadOlder() {
   }
 }
 
-// 다른 기기에서 보냈거나 화면을 닫았다 연 경우 '답하는 중'인 글이 있으면 답이 올 때까지 가끔 확인합니다.
+// 다른 기기에서 보냈거나 화면을 닫았다 연 경우 '답하는 중'인 글이 있으면 답이 올 때까지 자주, 아니면 뒤에서 올라온 글(브리핑 등)이 있는지 가끔 확인합니다.
 let pollTimer;
 function pollWhilePending() {
   clearTimeout(pollTimer);
-  if (state.streaming || !(state.working || state.messages.some(m => m.status === 'pending'))) return;
+  if (state.streaming || !state.conversationId) return;
+  const waiting = state.working || state.messages.some(m => m.status === 'pending');
   pollTimer = setTimeout(async () => {
     if (document.visibilityState === 'visible' && !state.streaming) {
       try {
@@ -331,7 +334,7 @@ function pollWhilePending() {
       } catch { /* 다음에 다시 */ }
     }
     pollWhilePending();
-  }, POLL_MS);
+  }, waiting ? POLL_MS : IDLE_POLL_MS);
 }
 
 // 서버에 이 화면이 보이는지 알려 둠: 안 보일 때(다른 앱·다른 탭·화면 꺼짐) 답이 끝나면 휴대폰 알림이 와요.
@@ -414,6 +417,7 @@ function renderTray() {
 }
 
 async function addFiles(files) {
+  if (state.board) return; // 입력칸이 없는 화면
   const room = MAX_FILES - state.attachments.length;
   if (files.length > room) toast(`첨부는 한 번에 ${MAX_FILES}개까지예요.`);
   for (const file of [...files].slice(0, Math.max(0, room))) {
@@ -591,7 +595,6 @@ async function readReply(response, mine, {quiet = false} = {}) {
   const decoder = new TextDecoder();
   let buffer = '';
   let reply = null;
-  let fresh = false; // 이번에 새로 만들어진 대화인지 (제목이 곧 바뀜)
   const replace = message => {
     const index = state.messages.findIndex(m => m.id === message.id);
     if (index >= 0) state.messages[index] = message;
@@ -610,8 +613,6 @@ async function readReply(response, mine, {quiet = false} = {}) {
         if (event.type === 'start') {
           upsertConversation(event.conversation);
           if (mine !== view) continue;
-          if (!state.conversationId) { state.conversationId = event.conversation.id; remember(); fresh = true; } // 새 대화가 만들어짐
-          showTitle();
           reply = event.reply;
           state.messages.push(event.user, reply);
           render();
@@ -632,8 +633,6 @@ async function readReply(response, mine, {quiet = false} = {}) {
           outcome = event.type === 'done' ? {ok: true, text: event.reply.text, end: event.end === true} : {ok: false, text: '', error: event.error};
           if (event.type === 'error' && !quiet) toast(event.error);
           refreshConversations();
-          // 새 대화는 첫 답 뒤에 하루가 제목을 다시 지음(서버 title.mjs, 몇 초 걸림) → 조금 뒤에 목록을 다시 받아 제목을 바꿔 보여 줌
-          if (fresh && event.type === 'done') for (const wait of [6000, 15000]) setTimeout(refreshConversations, wait);
           if (mine !== view) continue;
           replace(event.type === 'error' ? {...event.reply, note: event.error} : event.reply);
           // 뒤에서 하는 작업이 있으면 '작업하는 중' 표시를 바로 띄우고(그리기 전에 넣어야 함), 결과 글이 올라올 때까지 가끔 다시 받음
@@ -1305,12 +1304,8 @@ function showVoicePick() {
 api('/api/hunbis/speech/voices').then(response => response.json()).then(info => { speechChoice = info; showVoicePick(); }).catch(() => { /* 못 받으면 고르기 없이 기본 목소리 */ });
 settingsSheet.addEventListener('close', stopSample);
 
-// ── 대화 목록 (왼쪽 패널, GPT처럼) ─────────────────────────
-// 탭을 처음 열면 새 대화로 시작합니다. 다만 30분 안에 이어지던 대화나 하루가 답하는 중인 대화가 있으면 그 대화를 엽니다.
-// 다른 탭에 다녀오면 보던 대화로 돌아옵니다 (sessionStorage: 앱을 완전히 닫으면 지워짐).
-const CONV_KEY = 'haru-hunbis-conversation';
-const RESUME_MS = 30 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+// ── 왼쪽 패널: 하루 비서 대화 · 둘러보기 · 나의 하루 ─────────────────────────
+// 탭을 열면 언제나 하루 비서 대화입니다.
 const panel = document.getElementById('panel');
 const convList = document.getElementById('conv-list');
 const chatTitle = document.getElementById('chat-title');
@@ -1354,34 +1349,18 @@ openMemory.addEventListener('click', () => {
   loadMemory();
 });
 
-const convSheet = document.getElementById('conv-sheet');
-const convName = document.getElementById('conv-name');
-const convPin = document.getElementById('conv-pin');
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 3.5 20.5 8.5 18 9.6 14.9 12.7 15.6 17 14.2 18.4 10 14.2 5.4 18.8 4.2 19.8 5.2 18.6 9.8 14 5.6 9.8 7 8.4 11.3 9.1 14.4 6z"/></svg>';
-const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-const PIN_MAX = 5; // 서버(core/hunbis/messenger.mjs PIN_MAX)와 같게 — 넘으면 서버도 거절
-const pickButton = document.getElementById('panel-pick');
-const pickBar = document.getElementById('pick-bar');
-const pickCount = document.getElementById('pick-count');
-const pickPin = document.getElementById('pick-pin');
-const pickDelete = document.getElementById('pick-delete');
-const pickSheet = document.getElementById('pick-sheet');
-let picking = false; // 여러 대화 고르는 중
-const picked = new Set(); // 고른 대화 id
-const MORE_ICON ='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 let view = 0; // 대화를 바꿀 때마다 늘어남 (바꾸기 전에 시작한 답 그리기는 무시)
 
 const currentConversation = () => state.conversations.find(c => c.id === state.conversationId) || null;
+const roomId = () => state.conversations.find(c => c.fixed)?.id || null; // 하루 비서 대화 (서버가 목록을 줄 때 언제나 만들어 둠)
 function showTitle() {
-  chatTitle.textContent = state.exploring ? '둘러보기' : currentConversation()?.title || '새 대화';
+  chatTitle.textContent = BOARDS[state.board]?.title || '하루 비서';
   openMemory.hidden = !currentConversation()?.fixed; // 기억 버튼은 하루 비서 대화에서만
 }
-function remember() { try { sessionStorage.setItem(CONV_KEY, state.conversationId || 'new'); } catch { /* 저장 못 해도 지금 화면엔 그대로 */ } }
 
 function upsertConversation(conversation) {
-  state.conversations = [conversation, ...state.conversations.filter(c => c.id !== conversation.id)]
-    .sort((a, b) => Boolean(b.fixed) - Boolean(a.fixed) || Boolean(b.pinned) - Boolean(a.pinned) || (a.pinned ? a.pinnedAt - b.pinnedAt : b.updatedAt - a.updatedAt)); // 하루 비서 → 고정한 대화(먼저 고정한 것부터) → 최근 것부터
-  if (panel.open) renderPanel();
+  state.conversations = [conversation, ...state.conversations.filter(c => c.id !== conversation.id)];
 }
 
 async function loadConversations() {
@@ -1393,74 +1372,59 @@ function refreshConversations() {
 
 function startConversation() {
   const asked = new URLSearchParams(location.search).get('c');
-  if (asked) {
-    history.replaceState(null, '', location.pathname); // 새로 고침해도 다시 열리지 않게
-    if (state.conversations.some(c => c.id === asked)) return asked;
-  }
-  let saved = null;
-  try { saved = sessionStorage.getItem(CONV_KEY); } catch { /* 없음 */ }
-  if (saved === 'new') return null;
-  if (saved && state.conversations.some(c => c.id === saved)) return saved;
-  const recent = state.conversations.reduce((best, c) => (!best || c.updatedAt > best.updatedAt ? c : best), null); // 고정 대화가 맨 위라 순서가 아니라 시각으로
-  return recent && (recent.pending || Date.now() - recent.updatedAt < RESUME_MS) ? recent.id : null;
+  if (asked) history.replaceState(null, '', location.pathname); // 알림의 주소(?c=대화). 대화가 하나라 어디로 왔든 하루 비서 대화
+  return roomId();
 }
 
-// ── 둘러보기: 하루가 해 줄 수 있는 업무 목록을 대화 자리에 대신 띄움 (대화 목록의 '둘러보기') ─────────────────
+// ── 대화 자리에 대신 뜨는 화면: 둘러보기(하루가 해 줄 수 있는 업무) · 나의 하루(연결된 AI의 사용량 한도) ─────────────────
 const COMPASS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
-function leaveExplore() {
-  state.exploring = false;
-  document.body.classList.remove('exploring');
+const PERSON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
+const BOARDS = {
+  explore: {title: '둘러보기', icon: COMPASS_ICON, path: '/api/hunbis/explore', draw: ({services}) => exploreView(services, {
+    // 예시: 하루 비서 대화의 입력칸에 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
+    onExample: async text => { await openConversation(roomId()); input.value = text; autosize(); updateSend(); input.focus(); },
+    // 시작하기: 하루 비서 대화에서 하루에게 대신 말을 보냄 → 하루가 준비 상태를 보고 이어서 도움
+    onStart: async service => { await openConversation(roomId()); const result = await sendMessage({text: startText(service.name)}); if (!result.sent) toast(result.error); },
+  })},
+  usage: {title: '나의 하루', icon: PERSON_ICON, path: '/api/hunbis/usage', draw: usageView},
+};
+function leaveBoard() {
+  state.board = '';
+  document.body.classList.remove('on-board');
 }
-async function openExplore() {
+async function openBoard(name) {
   const mine = ++view;
   clearTimeout(pollTimer);
   if (!searchBar.hidden) closeSearch();
   state.conversationId = null;
   state.messages = [];
   state.hasMore = false;
-  state.exploring = true;
-  document.body.classList.add('exploring');
-  remember();
+  state.board = name;
+  document.body.classList.add('on-board');
   showTitle();
   statusLine.textContent = '불러오는 중…';
   log.replaceChildren(statusLine);
   try {
-    const {services} = await (await api('/api/hunbis/explore')).json();
+    const data = await (await api(BOARDS[name].path)).json();
     if (mine !== view) return;
-    log.replaceChildren(exploreView(services, {
-      // 예시: 새 대화 입력칸에 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
-      onExample: async text => { await openConversation(null); input.value = text; autosize(); updateSend(); input.focus(); },
-      // 시작하기: 새 대화에서 하루에게 대신 말을 보냄 → 하루가 준비 상태를 보고 이어서 도움
-      onStart: async service => { await openConversation(null); const result = await sendMessage({text: startText(service.name)}); if (!result.sent) toast(result.error); },
-    }));
+    log.replaceChildren(BOARDS[name].draw(data));
     log.scrollTop = 0;
   } catch (error) {
     if (mine === view) statusLine.textContent = error.message;
   }
 }
-function exploreRow() {
-  const row = el('div', `conv-row explore-row${state.exploring ? ' current' : ''}${picking ? ' unpickable' : ''}`);
-  const open = el('button', 'conv-open');
-  open.type = 'button';
-  open.disabled = picking;
-  const title = el('span', 'conv-title');
-  title.textContent = '둘러보기';
-  open.append(el('span', 'conv-pin', COMPASS_ICON), title);
-  open.addEventListener('click', () => { closePanel(); if (!state.exploring) openExplore(); });
-  row.append(open);
-  return row;
-}
 
 async function openConversation(id) {
   const mine = ++view;
-  leaveExplore();
+  leaveBoard();
   clearTimeout(pollTimer);
   if (!searchBar.hidden) closeSearch();
   state.conversationId = id;
   state.messages = [];
   state.hasMore = false;
   state.loadingOlder = false;
-  remember();
+  state.working = 0;
+  state.works = [];
   showTitle();
   if (id) {
     statusLine.textContent = '대화를 불러오는 중…';
@@ -1470,10 +1434,9 @@ async function openConversation(id) {
     } catch (error) {
       if (mine !== view) return;
       if (error.status === 404) { // 다른 기기에서 지운 대화
-        state.conversationId = null;
-        remember();
-        showTitle();
-        refreshConversations();
+        await loadConversations().catch(() => {});
+        if (mine === view && id !== roomId()) openConversation(roomId());
+        return;
       } else toast(error.message);
     }
     if (mine !== view) return;
@@ -1484,150 +1447,26 @@ async function openConversation(id) {
   pollWhilePending();
 }
 
-function groupLabel(ms) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = today.getTime();
-  if (ms >= start) return '오늘';
-  if (ms >= start - DAY_MS) return '어제';
-  if (ms >= start - 7 * DAY_MS) return '지난 7일';
-  if (ms >= start - 30 * DAY_MS) return '지난 30일';
-  return new Intl.DateTimeFormat('ko-KR', {year: 'numeric', month: 'long'}).format(ms);
+// 패널의 한 줄 (그림 + 이름)
+function panelRow({title, icon, current, className = '', onOpen}) {
+  const row = el('div', `conv-row${current ? ' current' : ''}${className}`);
+  const open = el('button', 'conv-open');
+  open.type = 'button';
+  const name = el('span', 'conv-title');
+  name.textContent = title;
+  open.append(el('span', 'conv-pin', icon), name);
+  if (current) open.setAttribute('aria-current', 'true');
+  open.addEventListener('click', () => { closePanel(); if (!current) onOpen(); });
+  row.append(open);
+  return row;
 }
-
 function renderPanel() {
-  if (!state.conversations.length) {
-    convList.innerHTML = '<p class="conv-empty">아직 지난 대화가 없어요.</p>';
-    convList.prepend(exploreRow());
-    showPicking();
-    return;
-  }
-  const nodes = [];
-  let label = '';
-  for (const conversation of state.conversations) {
-    const group = conversation.pinned ? '' : groupLabel(conversation.updatedAt); // 고정 대화(하루 비서)는 날짜 묶음 없이 맨 위
-    if (group !== label) {
-      label = group;
-      const heading = el('p', 'conv-group');
-      heading.textContent = group;
-      nodes.push(heading);
-    }
-    const row = el('div', `conv-row${conversation.id === state.conversationId ? ' current' : ''}${conversation.pinned ? ' pinned' : ''}${conversation.fixed ? ' fixed' : ''}`);
-    const open = el('button', 'conv-open');
-    open.type = 'button';
-    if (picking) { // 여러 개 고르기: 줄을 누르면 고르고 풀기 (하루 비서 대화는 못 고름)
-      const title = el('span', 'conv-title');
-      title.textContent = conversation.title || '새 대화';
-      if (conversation.fixed) { row.classList.add('unpickable'); open.disabled = true; open.append(el('span', 'conv-pin', PIN_ICON), title); row.append(open); nodes.push(row); continue; }
-      const on = picked.has(conversation.id);
-      row.classList.toggle('picked', on);
-      open.setAttribute('role', 'checkbox');
-      open.setAttribute('aria-checked', String(on));
-      open.append(el('span', 'conv-check', CHECK_ICON));
-      if (conversation.pinned) open.append(el('span', 'conv-pin', PIN_ICON));
-      open.append(title);
-      open.addEventListener('click', () => { if (!picked.delete(conversation.id)) picked.add(conversation.id); renderPanel(); });
-      row.append(open);
-      nodes.push(row);
-      continue;
-    }
-    const title = el('span', 'conv-title');
-    title.textContent = conversation.title || '새 대화';
-    if (conversation.pinned) open.append(el('span', 'conv-pin', PIN_ICON));
-    open.append(title);
-    if (conversation.pending) open.append(el('span', 'typing-dots conv-pending', '<i></i><i></i><i></i>'));
-    if (conversation.id === state.conversationId) open.setAttribute('aria-current', 'true');
-    open.addEventListener('click', () => {
-      closePanel();
-      if (conversation.id !== state.conversationId) openConversation(conversation.id);
-    });
-    if (conversation.fixed) { row.append(open); nodes.push(row); continue; } // 하루 비서 대화는 고정 풀기·이름 바꾸기·지우기가 없음
-    const more = el('button', 'conv-more', MORE_ICON);
-    more.type = 'button';
-    more.setAttribute('aria-label', `${conversation.title} 고정·이름 바꾸기·지우기`);
-    more.addEventListener('click', () => editConversation(conversation));
-    row.addEventListener('contextmenu', event => { event.preventDefault(); editConversation(conversation); });
-    row.append(open, more);
-    nodes.push(row);
-  }
-  // 둘러보기는 하루 비서 대화 바로 아래 (하루 비서 대화가 없으면 맨 위)
-  nodes.splice(nodes.findLastIndex(node => node.classList.contains('fixed')) + 1, 0, exploreRow());
-  convList.replaceChildren(...nodes);
-  showPicking();
+  convList.replaceChildren(
+    panelRow({title: '하루 비서', icon: PIN_ICON, current: !state.board, className: ' fixed', onOpen: () => openConversation(roomId())}),
+    ...Object.entries(BOARDS).map(([name, board]) => panelRow({title: board.title, icon: board.icon, current: state.board === name, onOpen: () => openBoard(name)})),
+  );
 }
-
-// ── 여러 대화 고르기: 위의 '선택' → 줄을 눌러 고르고 → 아래에서 한 번에 고정·지우기 ─────────────────────────
-function pickedList() {
-  return state.conversations.filter(c => picked.has(c.id) && !c.fixed);
-}
-function showPicking() {
-  const list = pickedList();
-  pickButton.textContent = picking ? '완료' : '선택';
-  pickButton.hidden = !picking && !state.conversations.some(c => !c.fixed);
-  pickBar.hidden = !picking;
-  document.getElementById('panel-new').hidden = picking;
-  document.getElementById('open-settings').hidden = picking;
-  pickCount.textContent = list.length ? `${list.length}개 고름` : '대화를 골라 주세요';
-  pickPin.textContent = list.length && list.every(c => c.pinned) ? '고정 풀기' : '고정';
-  pickPin.disabled = pickDelete.disabled = !list.length;
-}
-function setPicking(on) {
-  picking = on;
-  picked.clear();
-  renderPanel();
-}
-
-// 왼쪽 패널 열기·닫기 (바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통 sidePanel)
-const sidebar = sidePanel(panel);
-panel.addEventListener('close', () => { if (picking) setPicking(false); }); // 패널을 닫으면 고르기도 끝
-pickButton.addEventListener('click', () => setPicking(!picking));
-pickPin.addEventListener('click', async () => {
-  const list = pickedList();
-  const unpin = list.every(c => c.pinned);
-  const targets = unpin ? list : list.filter(c => !c.pinned);
-  const pinnedNow = state.conversations.filter(c => c.pinned && !c.fixed).length;
-  if (!unpin && pinnedNow + targets.length > PIN_MAX) { toast(`대화는 ${PIN_MAX}개까지 고정할 수 있어요.\n지금 ${pinnedNow}개가 고정돼 있어요.`); return; }
-  pickPin.disabled = pickDelete.disabled = true;
-  let done = 0;
-  let failed = '';
-  for (const target of targets) {
-    try {
-      const {conversation} = await (await postJson('/api/hunbis/conversation/pin', {id: target.id, pinned: !unpin})).json();
-      upsertConversation(conversation);
-      done += 1;
-    } catch (error) { failed = error.message; break; }
-  }
-  setPicking(false);
-  toast(failed ? failed.replace('. ', '.\n') : unpin ? `대화 ${done}개의 고정을 풀었어요.` : `대화 ${done}개를 맨 위에 고정했어요.`);
-});
-pickDelete.addEventListener('click', () => {
-  const list = pickedList();
-  if (!list.length) return;
-  document.getElementById('pick-sheet-text').textContent = `고른 대화 ${list.length}개를 지울까요? 대화 내용·첨부와 하루의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`;
-  pickSheet.showModal();
-});
-document.getElementById('pick-cancel').addEventListener('click', () => pickSheet.close());
-document.getElementById('pick-confirm').addEventListener('click', async () => {
-  pickSheet.close();
-  const list = pickedList();
-  let done = 0;
-  let kept = 0;
-  let gone = false; // 보고 있던 대화를 지움
-  for (const target of list) {
-    try {
-      await postJson('/api/hunbis/conversation/delete', {id: target.id});
-      state.conversations = state.conversations.filter(c => c.id !== target.id);
-      if (target.id === state.conversationId) gone = true;
-      done += 1;
-    } catch (error) {
-      if (error.status === 404) { state.conversations = state.conversations.filter(c => c.id !== target.id); done += 1; } // 다른 기기에서 이미 지움
-      else kept += 1; // 답하는 중인 대화 등
-    }
-  }
-  setPicking(false);
-  if (gone) openConversation(null);
-  toast(kept ? `대화 ${done}개를 지웠어요.\n${kept}개는 지우지 못했어요(하루가 답하는 중이면 답이 온 뒤에 지워 주세요).` : `대화 ${done}개를 지웠어요.`);
-});
+const sidebar = sidePanel(panel); // 바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통
 function openPanel() {
   renderPanel();
   sidebar.open();
@@ -1636,62 +1475,7 @@ function openPanel() {
 const closePanel = sidebar.close;
 document.getElementById('open-panel').addEventListener('click', openPanel);
 
-function newChat() {
-  closePanel();
-  if (state.conversationId || state.messages.length || state.exploring) openConversation(null);
-  if (!touchDevice) input.focus();
-}
-document.getElementById('new-chat').addEventListener('click', newChat);
-document.getElementById('panel-new').addEventListener('click', newChat);
-
-// 대화 하나: 이름 바꾸기·지우기
-let editing = null;
-function editConversation(conversation) {
-  editing = conversation;
-  convName.value = conversation.title;
-  convPin.textContent = conversation.pinned ? '고정 풀기' : '맨 위에 고정';
-  convSheet.showModal();
-}
 const postJson = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-document.getElementById('conv-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const title = convName.value.trim();
-  if (!title) { toast('대화 이름을 적어 주세요.'); return; }
-  try {
-    const {conversation} = await (await postJson('/api/hunbis/conversation/rename', {id: editing.id, title})).json();
-    upsertConversation(conversation);
-    showTitle();
-    convSheet.close();
-  } catch (error) {
-    toast(error.message);
-  }
-});
-convPin.addEventListener('click', async () => {
-  try {
-    const {conversation} = await (await postJson('/api/hunbis/conversation/pin', {id: editing.id, pinned: !editing.pinned})).json();
-    upsertConversation(conversation);
-    convSheet.close();
-    renderPanel();
-    toast(conversation.pinned ? '맨 위에 고정했어요.' : '고정을 풀었어요.');
-  } catch (error) {
-    convSheet.close(); // 5개 넘게 고정하려 할 때 등
-    toast(error.message.replace('. ', '.\n')); // 두 문장은 한 줄씩 ('…고정할 수 있어요.' / '…다시 해 주세요.')
-  }
-});
-document.getElementById('conv-delete').addEventListener('click', async () => {
-  const target = editing;
-  if (!confirm(`'${target.title}' 대화를 지울까요?\n대화 내용·첨부와 하루의 이 대화 기억까지 지워지고, 되돌릴 수 없어요.`)) return;
-  try {
-    await postJson('/api/hunbis/conversation/delete', {id: target.id});
-    state.conversations = state.conversations.filter(c => c.id !== target.id);
-    convSheet.close();
-    renderPanel();
-    if (target.id === state.conversationId) openConversation(null);
-    toast('대화를 지웠어요.');
-  } catch (error) {
-    toast(error.message);
-  }
-});
 
 // ── 시작 ─────────────────────────
 try {

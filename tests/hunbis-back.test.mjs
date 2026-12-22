@@ -41,7 +41,7 @@ function setup() {
   const tokens = {front: accounts.createDeviceToken(owner.id, {name: '하루', scopes: ['hunbis']}).token, back: accounts.createDeviceToken(owner.id, {name: '뒤', scopes: [BACK_SCOPE]}).token};
   const call = async (side, name, args = {}) => (await route.handle({req: {headers: {authorization: `Bearer ${tokens[side]}`}}, body: {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}}})).result;
   const room = messenger.routes.find(r => r.path === '/api/hunbis/conversations').handle({account: owner}).conversations[0];
-  const until = async test => { for (let i = 0; i < 200 && !test(); i += 1) await new Promise(resolve => setImmediate(resolve)); assert.ok(test(), '기다리던 일이 안 일어남'); };
+  const until = async test => { for (const end = Date.now() + 5000; Date.now() < end && !test();) await new Promise(resolve => setTimeout(resolve, 2)); assert.ok(test(), '기다리던 일이 안 일어남'); };
   const texts = id => messenger.store.listMessages(owner.id, id).messages.map(m => `${m.role}:${m.status}:${m.text}`);
   return {owner, held, messenger, work, seen, call, room, until, texts, done: () => rmSync(dir, {recursive: true, force: true})};
 }

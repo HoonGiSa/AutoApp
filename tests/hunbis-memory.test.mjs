@@ -39,19 +39,13 @@ function setup() {
   return {owner, other, calls, memory, messenger, route, list, done: () => rmSync(dir, {recursive: true, force: true})};
 }
 
-test('every account gets one pinned assistant room on top, and it cannot be deleted or renamed', async () => {
+test('every account has one room, and only that is listed', async () => {
   const t = setup();
-  const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: '날씨 어때', files: [], source: 'app'});
-  await chat.run();
+  t.messenger.store.createConversation({userId: t.owner.id, title: '예전 대화'});
   const first = t.list(t.owner);
-  assert.equal(first.length, 2);
-  assert.deepEqual([first[0].title, first[0].pinned, first[0].source], [ROOM_TITLE, true, ROOM_SOURCE]);
-  assert.equal(first[1].pinned, undefined);
+  assert.deepEqual(first.map(c => [c.title, c.fixed, c.source]), [[ROOM_TITLE, true, ROOM_SOURCE]], '예전 대화는 목록에 없음');
   assert.equal(t.list(t.owner)[0].id, first[0].id, '다시 불러도 하나뿐');
-  assert.equal(t.list(t.owner).length, 2);
   assert.notEqual(t.list(t.other)[0].id, first[0].id, '계정마다 따로');
-  await assert.rejects(async () => t.route('POST', '/api/hunbis/conversation/delete').handle({account: t.owner, body: {id: first[0].id}}), {status: 400});
-  assert.throws(() => t.route('POST', '/api/hunbis/conversation/rename').handle({account: t.owner, body: {id: first[0].id, title: '다른 이름'}}), {status: 400});
   t.done();
 });
 
@@ -74,7 +68,7 @@ test('what Haru saved goes along with every message in the room, and only there'
   assert.ok(sent.text.includes('[기억해 둔 것]\n1. 보고서는 항상 워드 파일로\n2. 메일 초안은 짧게\n[기억 끝]\n\n이번 주 보고서 써 줘'));
   assert.equal(t.messenger.store.listMessages(t.owner.id, room.id).messages[0].text, '이번 주 보고서 써 줘', '대화 기록에는 안내가 안 남음');
 
-  const elsewhere = await t.messenger.startChat({account: t.owner, conversation: null, text: '날씨 어때', files: [], source: 'app'});
+  const elsewhere = await t.messenger.startChat({account: t.owner, conversation: t.messenger.store.createConversation({userId: t.owner.id, title: '지난 대화'}), text: '날씨 어때', files: [], source: 'app'});
   await elsewhere.run();
   assert.equal(t.calls.at(-1).text, '날씨 어때', '다른 대화에는 안 붙음');
 
@@ -104,37 +98,6 @@ test('a briefing made in the room posts only the result there: no user message, 
   await brief({account: t.owner, text: '내일 날씨', title: '내일 날씨', conversationId: room.id, shared: true});
   assert.equal(t.messenger.store.listMessages(t.owner.id, room.id).messages.length, 2);
   assert.equal(t.list(t.owner).length, 1, '브리핑 대화를 따로 만들지 않음');
-  // 묶이지 않은 브리핑은 예전대로 전용 대화에 (묻는 글 + 답)
-  const plain = await brief({account: t.owner, text: '오늘 일정', title: '저녁 브리핑'});
-  assert.notEqual(plain.conversationId, room.id);
-  assert.equal(t.messenger.store.listMessages(t.owner.id, plain.conversationId).messages.length, 2);
-  t.done();
-});
-
-test('other conversations can be pinned under the room (up to PIN_MAX) and unpinned', async () => {
-  const {PIN_MAX} = await import('../core/hunbis/messenger.mjs');
-  const t = setup();
-  const ids = [];
-  for (let i = 0; i < PIN_MAX + 2; i += 1) {
-    const chat = await t.messenger.startChat({account: t.owner, conversation: null, text: `대화 ${i}`, files: [], source: 'app'});
-    await chat.run();
-    ids.push(chat.conversation.id);
-    await new Promise(resolve => setTimeout(resolve, 3));
-  }
-  const pin = (id, pinned, account = t.owner) => t.route('POST', '/api/hunbis/conversation/pin').handle({account, body: {id, pinned}});
-  assert.equal(pin(ids[0], true).conversation.pinned, true);
-  await new Promise(resolve => setTimeout(resolve, 3));
-  pin(ids[2], true);
-  let list = t.list(t.owner);
-  assert.deepEqual(list.slice(0, 3).map(c => [c.title, Boolean(c.fixed), c.pinned]), [[ROOM_TITLE, true, true], ['대화 0', false, true], ['대화 2', false, true]], '하루 비서 → 먼저 고정한 것부터');
-  assert.equal(list[3].title, `대화 ${PIN_MAX + 1}`, '나머지는 최근 것부터');
-  assert.equal(pin(ids[0], false).conversation.pinned, undefined);
-  assert.equal(t.list(t.owner)[1].title, '대화 2');
-  for (const id of ids.slice(0, PIN_MAX)) pin(id, true);
-  assert.throws(() => pin(ids[PIN_MAX], true), {status: 400});
-  pin(ids[1], true); // 이미 고정한 것은 그대로
-  assert.throws(() => pin(t.list(t.owner)[0].id, false), {status: 400}, '하루 비서 대화는 못 풂');
-  assert.throws(() => pin(ids[0], true, t.other), {status: 404}, '남의 대화');
   t.done();
 });
 

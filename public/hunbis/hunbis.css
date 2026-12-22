@@ -399,9 +399,7 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .panel-head { display: flex; align-items: center; gap: 10px; padding: 0 6px 12px; }
 .panel-head .chat-avatar { width: 34px; height: 34px; border-radius: 12px; font-size: 15px; }
 .panel-head strong { font-size: 18px; font-weight: 800; letter-spacing: -.3px; }
-.panel-pick { margin-left: auto; padding: 6px 10px; border: 0; border-radius: 10px; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; }
-.panel-pick:active { background: var(--fill); }
-.panel-new, .panel-foot {
+.panel-foot {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -416,13 +414,11 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
   font-weight: 700;
   text-align: left;
 }
-.panel-new svg, .panel-foot svg { flex: none; width: 20px; height: 20px; }
+.panel-foot svg { flex: none; width: 20px; height: 20px; }
 .panel-foot { margin-top: 8px; background: none; font-weight: 600; color: var(--text-2); }
-.panel-new:active, .panel-foot:active { filter: brightness(.95); }
+.panel-foot:active { filter: brightness(.95); }
 
 .conv-list { flex: 1; min-height: 0; margin: 10px -4px 0; padding: 0 4px; overflow-y: auto; overscroll-behavior: contain; }
-.conv-group { margin: 14px 8px 4px; font-size: 12px; font-weight: 700; color: var(--text-2); }
-.conv-empty { margin: 40px 8px; text-align: center; font-size: 14px; color: var(--text-2); }
 .conv-row { display: flex; align-items: center; border-radius: 10px; }
 .conv-row.current { background: var(--fill); }
 .conv-open {
@@ -445,41 +441,12 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .conv-row.fixed { margin: 4px 0 6px; background: var(--accent-soft); }
 .conv-row.fixed .conv-title { font-weight: 700; }
 /* 대화 시트의 고정 버튼 (이름 칸 아래 한 줄) */
-.conv-pin-button { width: 100%; margin-top: 10px; padding: 13px 18px; border: 0; border-radius: 12px; background: var(--fill); font-weight: 600; }
 .conv-pin { flex: none; display: grid; place-items: center; margin-right: 6px; color: var(--accent); }
 .conv-pin svg { width: 16px; height: 16px; }
-.conv-pending { flex: none; padding: 0; }
-.conv-pending i { width: 5px; height: 5px; }
-.conv-more {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-3);
-}
-.conv-more svg { width: 18px; height: 18px; }
-.conv-more:active { background: var(--fill); }
 
 /* 여러 대화 고르기: 줄 앞 동그라미(고르면 채워짐), 아래 고정·지우기 줄. 하루 비서 대화는 못 고름 */
-.conv-check { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; border: 2px solid var(--text-3); border-radius: 50%; color: transparent; }
-.conv-check svg { width: 12px; height: 12px; }
-.conv-row.picked .conv-check { border-color: var(--accent); background: var(--accent); color: var(--card); }
-.conv-row.unpickable { opacity: .45; }
-.pick-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 0 0 8px; }
-.pick-bar[hidden] { display: none; }
-.pick-count { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
-.pick-action { padding: 11px 16px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font: inherit; font-size: 15px; font-weight: 700; }
-.pick-action.conv-delete { color: var(--danger); }
-.pick-action:disabled { opacity: .4; }
-.pick-action:active { filter: brightness(.95); }
 
 /* 대화 고치기 시트 */
-.conv-delete { color: var(--danger); }
 
 /* 하루 비서 대화의 '기억해 둔 것' 시트 */
 .memory-note { margin: 0 0 12px; font-size: 13px; color: var(--text-2); line-height: 1.5; }
@@ -513,8 +480,7 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .site-wait { margin: 0; font-size: 14px; color: var(--text-2); }
 
 /* ── 둘러보기: 대화 자리에 뜨는 업무 카드 (explore.js) ── */
-body.exploring #composer, body.exploring #open-search, body.exploring #open-drawer { display: none; }
-.conv-row.explore-row { margin: 0 0 6px; }
+body.on-board #composer, body.on-board #open-search, body.on-board #open-drawer { display: none; }
 .explore { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px calc(96px + env(safe-area-inset-bottom)); }
 .explore-head { padding: 6px 6px 4px; }
 .explore-head h2 { margin: 0 0 4px; font-size: 19px; }
@@ -545,3 +511,17 @@ body.exploring #composer, body.exploring #open-search, body.exploring #open-draw
 .explore-example { padding: 10px 12px; border: 0; border-radius: 12px; background: var(--hue-soft); color: var(--hue-ink); font-size: 14px; text-align: left; }
 .explore-example:active, .explore-summary:active { filter: brightness(.96); }
 .explore-start { width: 100%; }
+
+/* ── 나의 하루: 연결된 AI의 사용량 한도 (usage.js, 틀은 둘러보기와 같이 씀) ── */
+.usage-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.usage-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.usage-top strong { font-size: 17px; }
+.usage-role { margin: -10px 0 0; font-size: 13px; color: var(--text-2); }
+.usage-label { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 7px; font-size: 14px; }
+.usage-label strong { font-size: 15px; }
+.usage-bar { height: 10px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.usage-fill { display: block; height: 100%; border-radius: 999px; background: var(--mint-ink); }
+.usage-bar.mid .usage-fill { background: var(--butter-ink); }
+.usage-bar.high .usage-fill { background: var(--danger); }
+.usage-note { margin: 6px 0 0; font-size: 12.5px; color: var(--text-2); }
+.usage-updated { margin: 2px 6px 0; font-size: 12px; color: var(--text-2); }

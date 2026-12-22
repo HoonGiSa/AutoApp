@@ -12,13 +12,6 @@ const toFile = row => ({id: row.id, name: row.name, mime: row.mime, size: row.si
 const toMessage = (row, files = []) => ({id: row.id, role: row.role, text: row.text, status: row.status, createdAt: row.created_at, files});
 const toConversation = row => ({id: row.id, title: row.title, session: row.session, source: row.source || 'app', createdAt: row.created_at, updatedAt: row.updated_at, pending: Boolean(row.pending), pinnedAt: row.pinned_at || null});
 
-// 대화 제목: 첫 줄 앞부분 (글이 없으면 첨부 이름)
-export function titleFrom(text, files = []) {
-  const line = String(text || '').split('\n').map(l => l.trim()).find(Boolean)?.replace(/\s+/g, ' ') || '';
-  const base = line || (files.length ? (files.some(f => f.mime?.startsWith('image/')) ? '사진' : files[0].name) : '새 대화');
-  return base.length > TITLE_MAX ? `${base.slice(0, TITLE_MAX - 1)}…` : base;
-}
-
 export function createMessengerStore(db) {
   const run = (sql, ...params) => db.prepare(sql).run(...params);
   const one = (sql, ...params) => db.prepare(sql).get(...params);
@@ -38,7 +31,6 @@ export function createMessengerStore(db) {
     createConversation({userId, title = '새 대화', source = 'app', now = Date.now()}) {
       const id = newId();
       const session = `haru-c-${randomBytes(8).toString('hex')}`; // 오픈클로 대화 이름 (소문자만)
-      // title_by 'first': 첫 글 앞부분으로 지은 제목 → 첫 답 뒤에 하루가 알맞게 다시 지음 (core/hunbis/title.mjs)
       run("INSERT INTO chat_conversations (id, user_id, title, session, source, created_at, updated_at, title_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'first')", id, userId, title, session, source, now, now);
       return toConversation({id, title, session, source, created_at: now, updated_at: now});
     },
@@ -62,19 +54,6 @@ export function createMessengerStore(db) {
 
     renameConversation(userId, id, title) {
       return run("UPDATE chat_conversations SET title = ?, title_by = 'user' WHERE id = ? AND user_id = ?", title, id, userId).changes > 0;
-    },
-
-    // 목록 맨 위에 고정·풀기 (at: 고정한 시각, null이면 풀기)
-    setPinned(userId, id, at) {
-      return run('UPDATE chat_conversations SET pinned_at = ? WHERE id = ? AND user_id = ?', at, id, userId).changes > 0;
-    },
-    pinnedCount(userId) {
-      return one('SELECT COUNT(*) AS n FROM chat_conversations WHERE user_id = ? AND pinned_at IS NOT NULL', userId).n;
-    },
-
-    // 하루가 지은 제목 넣기: 아직 첫 글 제목 그대로인 대화만 (사람이 이름을 바꿨거나 예전 대화면 안 바꿈)
-    setAutoTitle(userId, id, title) {
-      return run("UPDATE chat_conversations SET title = ?, title_by = 'ai' WHERE id = ? AND user_id = ? AND title_by = 'first'", title, id, userId).changes > 0;
     },
 
     // 대화와 그 글·첨부 정보를 지우고, 디스크에서 지울 첨부 id 목록을 돌려줍니다.

@@ -17,6 +17,7 @@ import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createExplore} from './core/hunbis/explore.mjs';
 import {createRecall} from './core/hunbis/recall.mjs';
 import {createTalk} from './core/hunbis/talk.mjs';
+import {createUsage} from './core/hunbis/usage.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
@@ -77,7 +78,7 @@ export function createServerApp(db, env = process.env) {
   const memory = createMemory({db});
   // 메일(지메일·네이버 메일, IMAP): 설정 › 메일에서 연결, 하루 도구로 찾기·읽기·정리·보내기 (core/mail/service.mjs)
   const mail = createMail({db, env});
-  const messenger = createMessengerRoutes({db, env, memory, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
+  const messenger = createMessengerRoutes({db, env, memory, forgetSession: forget.forget, notify: push.notifyUser, prefetch});
   // 시리 단축어로 하루에게 묻기 (/api/hunbis/ask, 시리 전용 토큰)
   const siri = createSiriRoutes({db, messenger});
   // 브리핑 예약: 때가 되면 예약 모듈이 하루에게 대신 물음 (core/hunbis/briefing.mjs)
@@ -128,9 +129,11 @@ export function createServerApp(db, env = process.env) {
   // 둘러보기: 하루가 해 줄 수 있는 업무 목록과 이 계정의 준비 상태 (core/hunbis/explore.mjs — 화면·하루 도구·미리 챙기기가 같이 씀)
   const explore = createExplore({db, featureNames: Object.fromEntries(modules.map(m => [m.id, m.name])), mailBoxes: account => mail.listBoxes(account).accounts.length, pushDevices: userId => push.store.listFor(userId).length});
   for (const extra of [mail.toolModule, explore.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
+  // 나의 하루: 하루에 연결된 AI(GPT·클로드)의 사용량 한도 (/api/hunbis/usage)
+  const usage = createUsage({settings: gatewaySettings(env), env});
   const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule],
     talk: createTalk({messenger, pressedAt: work.pressedAt})}); // 도구 호출이 어느 대화의 어떤 차례에서 왔는지
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...usage.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 
 export function startServer() {

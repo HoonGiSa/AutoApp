@@ -38,7 +38,7 @@ export function watchTools({service}) {
         required: ['task'],
         additionalProperties: false,
       },
-      // talk.conversationId: 부탁받은 대화 — 알릴 일이 생기면 그 대화에 올림
+      // talk.conversationId: 부탁받은 대화(기록용 — 알림 글은 언제나 하루 비서 대화에)
       run: async ({args, account, talk}) => ({ok: true, ...brief(service.create(account, args, {conversationId: talk?.conversationId || null}))}),
     },
     {

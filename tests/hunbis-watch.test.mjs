@@ -7,7 +7,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {createMessengerRoutes, noticeLead} from '../core/hunbis/messenger.mjs';
 import {backIdFor, workerIdFor} from '../core/hunbis/names.mjs';
-import {alertPrompt, createWatcher, mineTask, NO_ALERT, readVerdict, WATCH_SOURCE, watchTask} from '../core/hunbis/watch.mjs';
+import {alertPrompt, createWatcher, mineTask, NO_ALERT, readVerdict, watchTask} from '../core/hunbis/watch.mjs';
 import {createWork} from '../core/hunbis/work.mjs';
 
 // 모니터링 확인(웹사이트): 일꾼에게 확인만 시키고, 알릴 일일 때만 걸어 둔 대화에 하루 글과 알림을 올림
@@ -41,7 +41,7 @@ function setup(answer) {
   const work = createWork({messenger, env: ENV, fetchImpl, log: () => {}, forgetSession: (agentId, session) => forgotten.push({agentId, session}),
     onLoginWall: (userId, url) => walls.push(url), wait: () => new Promise(resolve => setImmediate(resolve)), outDir: (_userId, id) => join(dir, 'out', id)});
   const watch = createWatcher({messenger, work, prefetch: {gather: async (_account, text) => `[하루 앱 자료] ${text}`}, wait: () => new Promise(resolve => setImmediate(resolve))});
-  const conversation = messenger.store.createConversation({userId: owner.id, title: '선풍기 사기'});
+  const conversation = messenger.room(owner);
   const texts = id => messenger.store.listMessages(owner.id, id).messages.map(m => `${m.role}:${m.status}:${m.text}`);
   return {owner, calls, notices, forgotten, walls, messenger, work, watch, conversation, texts, done: () => rmSync(dir, {recursive: true, force: true})};
 }
@@ -95,18 +95,15 @@ test('something to tell: Haru posts it in the conversation the watch was set in,
   assert.match(haru.text, /알렸으니 꺼졌어요/);
   assert.deepEqual(t.texts(t.conversation.id), ['assistant:done:**모니터링 · 선풍기 가격**\n\n손선풍기가 29,000원으로 내려갔어요.']);
   assert.equal(t.notices.length, 1);
-  assert.equal(t.notices[0].title, '모니터링 알림 · 선풍기 사기');
+  assert.equal(t.notices[0].title, '모니터링 알림');
   assert.equal(noticeLead('아무 글', 'watch'), '모니터링 알림');
   t.done();
 });
 
-test('the conversation is gone: a new "모니터링 · 이름" conversation is made', async () => {
+test('kept watches say so, and always post in the one room', async () => {
   const t = setup(async call => (call.worker ? '표가 나왔어요.\n알림: 예' : '표가 나왔어요!'));
   const result = await t.watch(item(t, {conversationId: 'gone', keep: true}));
-  assert.notEqual(result.conversationId, t.conversation.id);
-  const made = t.messenger.store.getConversation(t.owner.id, result.conversationId);
-  assert.equal(made.title, '모니터링 · 선풍기 가격');
-  assert.equal(made.source, WATCH_SOURCE);
+  assert.equal(result.conversationId, t.conversation.id);
   assert.match(t.calls.find(call => !call.worker).text, /계속 켜져 있어요/);
   t.done();
 });
@@ -119,7 +116,7 @@ test('login needed: told with the login button, the login address is kept by the
   const haru = t.calls.find(call => !call.worker);
   assert.doesNotMatch(haru.text, /nid\.naver/);
   assert.match(haru.text, /enabled: true/);
-  assert.equal(t.notices[0].title, '로그인이 필요해요 · 선풍기 사기');
+  assert.equal(t.notices[0].title, '로그인이 필요해요');
   t.done();
 });
 
@@ -168,7 +165,7 @@ test('my own data, something to tell: posted in the conversation it was set in, 
   assert.equal(result.alert, true);
   assert.equal(result.text, '김 선생님이 보낸 “상담 일정” 메일에 답장이 필요해 보여요. 초안을 써 둘까요?');
   assert.deepEqual(t.texts(t.conversation.id), ['assistant:done:**모니터링 · 메일 챙기기**\n\n김 선생님이 보낸 “상담 일정” 메일에 답장이 필요해 보여요. 초안을 써 둘까요?']);
-  assert.equal(t.notices[0].title, '모니터링 알림 · 선풍기 사기');
+  assert.equal(t.notices[0].title, '모니터링 알림');
   t.done();
 });
 

@@ -76,7 +76,7 @@ test('only accounts with hunbis permission can use the messenger', async () => {
   t.store.updateAccount(t.kid.id, {features: ['transit', 'hunbis']}, {by: t.owner.id});
   const ok = await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.kid)});
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.body, {conversations: []});
+  assert.deepEqual(ok.body.conversations.map(c => [c.title, c.fixed]), [['하루 비서', true]], '대화는 하루 비서 하나');
   assert.equal((await request(t.app, {path: '/api/hunbis/conversations', cookie: t.cookie(t.owner)})).status, 200, '관리자는 항상');
   t.done();
 });
@@ -104,7 +104,7 @@ test('a message streams the reply, saves both sides and attaches uploaded files'
   assert.equal(sent.lines[0].user.files.length, 2);
   assert.equal(sent.lines.at(-1).reply.text, '안녕하세요, 하루예요.');
   const conversation = sent.lines[0].conversation;
-  assert.equal(conversation.title, '이 사진 봐줘', '새 대화 제목은 첫 글');
+  assert.deepEqual([conversation.title, conversation.fixed], ['하루 비서', true]);
   assert.equal(conversation.session, undefined, '오픈클로 대화 이름은 화면에 안 보냄');
 
   // 오픈클로에 보낸 요청: 그 계정의 비서, 이 대화만의 이름, 사진·파일
@@ -233,47 +233,23 @@ test('search finds my messages only and the drawer lists sent photos, files and 
   t.done();
 });
 
-test('conversations: continue, start new, rename and delete with files and the assistant memory', async () => {
+test('one room for everything; an old conversation takes no more messages but stays for Haru to search', async () => {
   const t = setup(() => sse([{type: 'response.output_text.delta', delta: '네'}, '[DONE]']));
   const cookie = t.cookie(t.owner);
   const send = body => request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body});
-  const first = (await send({text: '  여행 계획\n세워줘  '})).lines[0].conversation;
-  assert.equal(first.title, '여행 계획');
-  await send({conversation: first.id, text: '이어서'});
-  const second = (await send({text: '날씨'})).lines[0].conversation;
-  assert.notEqual(second.id, first.id);
-  const users = t.calls.map(c => c.body.user);
-  assert.equal(users[0], users[1], '같은 대화는 오픈클로에서도 이어짐');
-  assert.notEqual(users[2], users[0], '새 대화는 기억이 따로');
+  const s = t.messenger.store;
+  const past = s.createConversation({userId: t.owner.id, title: '여행 계획', now: 1000});
+  s.addMessage({userId: t.owner.id, conversationId: past.id, role: 'user', text: '제주 숙소 어때', now: 1000});
 
-  let list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
-  assert.deepEqual(list.map(c => c.id), [second.id, first.id], '최근 대화부터');
-  assert.equal((await request(t.app, {path: '/api/hunbis/messages?conversation=' + first.id, cookie})).body.messages.length, 4);
+  const first = (await send({text: '날씨'})).lines[0].conversation;
+  const second = (await send({text: '이어서', conversation: first.id})).lines[0].conversation;
+  assert.equal(second.id, first.id);
+  assert.equal(t.calls[0].body.user, t.calls[1].body.user, '오픈클로에서도 한 대화로 이어짐');
+  assert.deepEqual((await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations.map(c => c.id), [first.id]);
+
+  assert.deepEqual([(await send({conversation: past.id, text: '이어서'})).status, t.calls.length], [409, 2]);
   assert.equal((await send({conversation: 'nope', text: 'a'})).status, 404);
-
-  const renamed = await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie, body: {id: first.id, title: ' 제주   여행 '}});
-  assert.equal(renamed.body.conversation.title, '제주 여행');
-  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie, body: {id: first.id, title: ' '}})).status, 400);
-  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/rename', cookie: t.cookie(t.kid), body: {id: first.id, title: 'x'}})).status, 403);
-
-  // 첨부가 있는 대화 지우기: 파일·글·대화, 오픈클로 기억까지
-  const up = await request(t.app, {method: 'POST', path: '/api/hunbis/upload?name=a.png', cookie, body: Buffer.from('png'), type: 'image/png'});
-  await send({conversation: first.id, files: [up.body.file.id]});
-  const file = join(t.dir, (await import('../core/hunbis/names.mjs')).slugFor(t.owner.id), up.body.file.id);
-  assert.ok(existsSync(file));
-  t.store.updateAccount(t.kid.id, {features: ['hunbis']}, {by: t.owner.id});
-  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie: t.cookie(t.kid), body: {id: first.id}})).status, 404, '남의 대화');
-  const deleted = await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie, body: {id: first.id}});
-  assert.deepEqual(deleted.body, {ok: true});
-  assert.ok(!existsSync(file), '첨부 파일도 지움');
-  assert.deepEqual(t.forgotten, [{agentId: agentIdFor(t.owner.id), session: users[0]}]);
-  list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
-  assert.deepEqual(list.map(c => c.id), [second.id]);
-  assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ?').get(first.id).n, 0);
-
-  // 답하는 중인 대화는 못 지움
-  t.messenger.store.addMessage({userId: t.owner.id, conversationId: second.id, role: 'assistant', status: 'pending'});
-  assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/conversation/delete', cookie, body: {id: second.id}})).status, 409);
+  assert.equal(s.findMessages(t.owner.id, {words: ['숙소']}).total, 1);
   t.done();
 });
 
@@ -315,7 +291,7 @@ test('a finished reply notifies the phone only when the hunbis screen is not in 
   assert.equal(t.notices.length, 1);
   const notice = t.notices[0];
   assert.equal(notice.userId, t.owner.id);
-  assert.equal(notice.title, '하루 · 내일 날씨');
+  assert.equal(notice.title, '하루', '대화가 하나라 대화 이름은 안 붙임');
   // 알림 제목 앞말: 결정이 필요한 것·막힌 것·못 끝낸 것·끝난 작업을 구분
   assert.equal(noticeLead('볼펜 1개 1,000원이에요.\n\n[승인 요청]', 'done'), '승인이 필요해요');
   assert.equal(noticeLead('네이버 로그인이 필요해요.\n[로그인 화면 열기]', 'done'), '로그인이 필요해요');
@@ -326,10 +302,10 @@ test('a finished reply notifies the phone only when the hunbis screen is not in 
   assert.equal(notice.url, '/hunbis/?c=' + first.lines[0].conversation.id);
   assert.equal(notice.tag, 'hunbis-' + first.lines[0].conversation.id);
 
-  // 개발 시험으로 보낸 대화(quiet: true)는 알림 없음 — 그 대화에 이어 보내도 같음
-  const quiet = await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '[시험] 알림 없이', quiet: true}});
-  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '이어서', conversation: quiet.lines[0].conversation.id}});
-  assert.equal(t.notices.length, 1, '조용한 대화는 알림을 안 보냄');
+  // 개발 시험으로 보낸 글(quiet: true)은 알림 없음 — 다음에 보통으로 보낸 글부터는 다시 알림
+  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '[시험] 알림 없이', quiet: true}});
+  await request(t.app, {method: 'POST', path: '/api/hunbis/send', cookie, body: {text: '보통 글'}});
+  assert.equal(t.notices.length, 2, '시험 글만 조용함');
   t.done();
 });
 
@@ -337,7 +313,7 @@ const answerOnce = (text, gate = Promise.resolve()) => async () => { await gate;
   {type: 'response.completed', response: {output: [{type: 'message', content: [{type: 'output_text', text}]}]}}, '[DONE]',
 ]); };
 
-test('siri asks with its own token and continues the recent siri conversation', async () => {
+test('siri asks with its own token and talks in the same room as the app', async () => {
   const t = setup(answerOnce('## 내일\n**맑아요**'));
   const cookie = t.cookie(t.owner);
   const made = await request(t.app, {method: 'POST', path: '/api/hunbis/siri/token', cookie, body: {name: '내 아이폰'}});
@@ -365,13 +341,13 @@ test('siri asks with its own token and continues the recent siri conversation', 
   assert.deepEqual(bye.body, {answer: BYE_ANSWER, next: 'stop'});
   assert.equal(t.calls.length, calls, '끝내는 말은 하루에게 안 물음');
   const again = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
-  assert.equal(again.body.conversation, first.body.conversation, '방금 대화에 이어서');
+  assert.equal(again.body.conversation, first.body.conversation, '언제나 하루 비서 대화');
   const before = t.calls.length;
   const repeat = await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: '모레는?'}});
   assert.deepEqual([repeat.body.answer, repeat.body.next], [REPEAT_ANSWER, 'stop'], '받아쓰기가 같은 말을 다시 주면 멈춤');
   assert.equal(t.calls.length, before, '같은 말은 하루에게 다시 안 물음');
   const list = (await request(t.app, {path: '/api/hunbis/conversations', cookie})).body.conversations;
-  assert.deepEqual(list.map(c => [c.title, c.source]), [['내일 날씨 어때?', 'siri']]);
+  assert.deepEqual(list.map(c => [c.id, c.title]), [[first.body.conversation, '하루 비서']]);
   assert.equal(t.notices.length, 0, '시리가 답을 읽었으면 알림 없음');
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', bearer: made.body.token, body: {text: ' '}})).body.answer, '보낼 내용을 적어 주세요.');
   assert.equal((await request(t.app, {method: 'POST', path: '/api/hunbis/ask', body: {text: 'x'}})).body.next, 'stop', '오류면 멈춤');
@@ -505,78 +481,15 @@ test('siri wake reaches a resting assistant and warms app data', async () => {
   t.done();
 });
 
-test('a new conversation is retitled by the assistant after the first answer, in its own session', async () => {
-  const {cleanTitle, titlePrompt} = await import('../core/hunbis/title.mjs');
-  assert.equal(cleanTitle('"주말 부산 여행 계획".\n설명'), '주말 부산 여행 계획');
-  assert.equal(cleanTitle('제목: **장보기 목록**'), '장보기 목록');
-  assert.equal(cleanTitle(''), '');
-  assert.equal(cleanTitle('가'.repeat(60)).length, 40);
-  assert.match(titlePrompt('부산 가는 법', '기차가 좋아요'), /질문: 부산 가는 법\n답: 기차가 좋아요$/);
-
-  // autoTitle을 켠 메신저: 첫 요청은 답, 두 번째(제목 세션)는 제목
-  const db = openDb(':memory:');
-  const dir = mkdtempSync(join(tmpdir(), 'haru-uploads-'));
-  const calls = [];
-  const forgotten = [];
-  const answers = ['기차로 2시간 반이에요.', '"부산 가는 길"', '다음 답', '또 다른 답'];
-  const fetchImpl = async (url, options) => {
-    calls.push(JSON.parse(options.body));
-    const text = answers[calls.length - 1];
-    return sse([{type: 'response.output_text.delta', delta: text}, {type: 'response.completed', response: {output: []}}, '[DONE]']);
-  };
-  const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, fetchImpl, forgetSession: (agentId, session) => forgotten.push(session), autoTitle: true, log() {}});
-  const me = createAccountStore(db).createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
-  const first = await messenger.startChat({account: me, text: '부산은 어떻게 가는 게 좋아?', source: 'app'});
-  assert.equal(first.conversation.title, '부산은 어떻게 가는 게 좋아?', '처음엔 첫 글 앞부분');
-  assert.equal((await first.run()).ok, true);
-  await messenger.titlesDone();
-  assert.equal(messenger.store.getConversation(me.id, first.conversation.id).title, '부산 가는 길');
-  assert.equal(calls.length, 2);
-  assert.match(calls[1].user, /^haru-title-[0-9a-f]{12}$/, '대화와 다른 세션으로 물음');
-  assert.notEqual(calls[1].user, calls[0].user);
-  assert.match(calls[1].input[0].content[0].text, /질문: 부산은 어떻게 가는 게 좋아\?\n답: 기차로 2시간 반이에요\.$/);
-  assert.deepEqual(forgotten, [calls[1].user], '제목 세션은 바로 지움');
-  assert.equal(messenger.store.pendingReply(me.id, Date.now()), null, '제목을 짓는 동안에도 다음 글을 보낼 수 있음');
-
-  // 이어진 글에서는 다시 안 지음
-  const again = await messenger.startChat({account: me, conversation: messenger.store.getConversation(me.id, first.conversation.id), text: '버스는?', source: 'app'});
-  await again.run();
-  await messenger.titlesDone();
-  assert.equal(calls.length, 3);
-
-  // 사람이 먼저 이름을 바꿨으면 하루가 덮지 않음
-  const second = await messenger.startChat({account: me, text: '저녁 뭐 먹지', source: 'app'});
-  messenger.store.renameConversation(me.id, second.conversation.id, '내가 지은 이름');
-  answers[3] = '저녁 메뉴'; answers[4] = '하루가 지은 이름';
-  await second.run();
-  await messenger.titlesDone();
-  assert.equal(messenger.store.getConversation(me.id, second.conversation.id).title, '내가 지은 이름');
-  assert.equal(messenger.store.setAutoTitle(me.id, second.conversation.id, '또'), false);
-  rmSync(dir, {recursive: true, force: true});
-});
-
-test('a briefing slot keeps its own conversation, one-off briefings share one', async () => {
+test('every briefing, slot or one-off, posts in the one room', async () => {
   const t = setup(answerOnce('오늘은 **맑아요**.'));
   const brief = createBriefer({messenger: t.messenger});
-  const first = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '아침 브리핑', conversationId: null});
+  const first = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '아침 브리핑', conversationId: 'gone'});
   assert.deepEqual([first.ok, first.text], [true, '오늘은 맑아요.'], '알림용으로 마크다운을 걷어 냄');
   assert.match(t.calls[0].body.input[0].content[0].text, /^\[예약 브리핑\]/);
-  const titleOf = id => t.messenger.store.getConversation(t.owner.id, id).title;
-  assert.equal(titleOf(first.conversationId), '브리핑 · 아침 브리핑');
-
-  // 다음 브리핑은 같은 대화에 쌓이고 이름을 바꾸면 제목도 따라감, 대화를 지웠으면 새로 만듦
-  const second = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '출근 전', conversationId: first.conversationId});
-  assert.equal(second.conversationId, first.conversationId);
-  assert.equal(titleOf(first.conversationId), '브리핑 · 출근 전');
-  assert.equal(t.messenger.store.listMessages(t.owner.id, first.conversationId, {limit: 10}).messages.length, 4);
-  const third = await brief({account: t.owner, text: '오늘 날씨와 일정 알려 줘', title: '출근 전', conversationId: 'gone'});
-  assert.notEqual(third.conversationId, first.conversationId);
-
-  // 한 번짜리는 모두 한 대화에
-  const once = await brief({account: t.owner, text: '퇴근길 교통 알려 줘', title: '퇴근길 교통 알려 줘', shared: true});
-  const again = await brief({account: t.owner, text: '내일 비 오는지 알려 줘', title: '내일 비', shared: true});
-  assert.equal(again.conversationId, once.conversationId);
-  assert.equal(titleOf(once.conversationId), '한 번짜리 브리핑');
-  assert.notEqual(once.conversationId, first.conversationId);
+  await brief({account: t.owner, text: '퇴근길 교통 알려 줘', title: '퇴근길', shared: true});
+  const [room, ...rest] = t.messenger.store.listConversations(t.owner.id);
+  assert.deepEqual([room.id, room.title, rest.length], [first.conversationId, '하루 비서', 0]);
+  assert.deepEqual(t.messenger.store.listMessages(t.owner.id, room.id).messages.map(m => m.text), ['**아침 브리핑**\n\n오늘은 **맑아요**.', '**퇴근길**\n\n오늘은 **맑아요**.']);
   t.done();
 });
