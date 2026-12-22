@@ -35,6 +35,8 @@ const BASE_HEADERS = {
 
 // img-src blob: 메신저에서 보내기 전 사진 미리보기, media-src blob: 음성 대화의 하루 목소리(받은 소리 파일)
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'";
+// 화면 하나에만 더 허락하는 것. 미니앱 시제품: 하루 화면이 유튜브 재생기를 대신 얹음 (규칙은 core/hunbis/mini.mjs)
+export const PAGE_EXTRA = {'/admin/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"};
 
 // routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
 //   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)
@@ -214,7 +216,7 @@ async function sendStatic(res, pathname) {
     ...BASE_HEADERS,
     // 글자 파일에만 문자 인코딩을 붙입니다 (글꼴·그림 같은 이진 파일에는 붙이지 않음).
     'Content-Type': /^(text\/|application\/(json|manifest\+json)|image\/svg)/.test(type) ? `${type}; charset=utf-8` : type,
-    'Content-Security-Policy': PAGE_POLICY,
+    'Content-Security-Policy': PAGE_POLICY + (PAGE_EXTRA[relative] || ''),
     // 로고 글꼴은 바뀌지 않는 파일이라 기기에 30일 둠: 매번 새로 받으면 느린 폰에서 로고가 다른 글꼴로 먼저 보였다가 바뀜
     ...(type === 'font/woff2' ? {'Cache-Control': 'public, max-age=2592000'} : {}),
   });

@@ -1,0 +1,54 @@
+<style>
+  :root { color-scheme: light; --bg: #fbf7f2; --card: #fff; --text: #2d2926; --sub: #7a716a; --main: #2b7a57; }
+  [data-theme=dark] { color-scheme: dark; --bg: #171412; --card: #24201d; --text: #f5efe9; --sub: #b8aea6; --main: #9fe0c1; }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; padding: 16px; color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 12px; font-size: 20px; }
+  form { display: flex; gap: 8px; margin-bottom: 8px; }
+  input { flex: 1; min-width: 0; padding: 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--text); font: inherit; }
+  button { padding: 0 16px; border: 0; border-radius: 12px; background: var(--main); color: var(--bg); font: inherit; font-weight: 700; }
+  article { padding: 12px; margin-bottom: 14px; border-radius: 18px; background: var(--card); }
+  .box { aspect-ratio: 16 / 9; border-radius: 14px; background: #0003; }
+  .foot { display: flex; align-items: center; gap: 12px; padding-top: 10px; }
+  .foot input { padding: 8px 4px; background: none; font-weight: 700; }
+  .foot button { padding: 6px 10px; background: none; color: var(--sub); font-weight: 400; }
+  .note { margin: 0 0 14px; color: var(--sub); font-size: 13px; }
+</style>
+<body>
+  <h1>영상 모음</h1>
+  <form id="add"><input id="link" type="text" placeholder="유튜브 주소 붙여 넣기" autocomplete="off" enterkeyhint="done"><button>추가</button></form>
+  <p class="note" id="note">불러오는 중…</p>
+  <div id="list"></div>
+<script>
+  const MAX = 6;
+  const $ = id => document.getElementById(id);
+  let items = [];
+  const say = text => { $('note').textContent = text; };
+  const save = () => haru.save(items).then(() => say('저장했어요.'), e => say('저장하지 못했어요: ' + e.message));
+  function card(item) {
+    const card = document.createElement('article');
+    const box = document.createElement('div'); box.className = 'box';
+    const foot = document.createElement('div'); foot.className = 'foot';
+    const memo = document.createElement('input'); memo.value = item.memo; memo.placeholder = '메모'; memo.onchange = () => { item.memo = memo.value.trim(); save(); };
+    const del = document.createElement('button'); del.textContent = '지우기'; del.onclick = () => { items = items.filter(other => other !== item); card.remove(); save(); };
+    foot.append(memo, del); card.append(box, foot);
+    haru.video(box, item.id);
+    return card;
+  }
+  $('add').onsubmit = event => {
+    event.preventDefault();
+    const id = haru.videoId($('link').value);
+    if (!id) return say('유튜브 영상 주소가 아니에요.');
+    if (items.some(item => item.id === id)) return say('이미 있는 영상이에요.');
+    if (items.length >= MAX) return say('시제품에는 ' + MAX + '개까지 넣을 수 있어요.');
+    const item = {id, memo: ''};
+    items.unshift(item); $('link').value = ''; $('list').prepend(card(item)); save();
+  };
+  haru.load().then(value => {
+    items = Array.isArray(value) ? value : [{id: 'M7lc1UVf-VE', memo: '시험용 영상'}];
+    $('list').replaceChildren(...items.map(card));
+    say('재생이 되는지, 스크롤할 때 영상이 같이 움직이는지 봐 주세요.');
+  }).catch(e => say(e.message));
+</script>
+</body>

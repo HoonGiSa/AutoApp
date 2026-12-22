@@ -4,6 +4,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {createMiniLab, DATA_MAX, FRAME_POLICY, LAB_APPS} from '../core/hunbis/mini.mjs';
 import {readFile} from 'node:fs/promises';
+import {PAGE_EXTRA} from '../core/app.mjs';
 
 // 미니앱 시제품: 가두는 틀의 정책과 앱별 데이터. (실제로 막히는지는 브라우저로 확인 — 관리자 › 미니앱 시제품의 점검)
 
@@ -51,4 +52,17 @@ test('each app keeps its own data, per account, up to a limit', () => {
   assert.equal(t.data(t.other, 'shop'), null);
   assert.throws(() => t.save(t.me, 'shop', 'a'.repeat(DATA_MAX)), {status: 413});
   assert.deepEqual(t.data(t.me, 'shop'), [{name: '우유', done: false}]);
+});
+
+test('outside views: only the mini page may show YouTube, and the app hands over just an id', async () => {
+  assert.deepEqual(PAGE_EXTRA, {'/admin/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"});
+  const t = setup();
+  const got = {};
+  await t.route('GET', 'frame').handle({url: new URL('http://x/?app=video'), res: {writeHead() {}, end: html => { got.html = html; }}});
+  const videoId = new Function(`return ${/const videoId = (text => \{.*\});/.exec(got.html)[1]}`)();
+  for (const link of ['M7lc1UVf-VE', 'https://youtu.be/M7lc1UVf-VE?si=abc', 'https://www.youtube.com/watch?app=desktop&v=M7lc1UVf-VE&t=3', 'https://youtube.com/shorts/M7lc1UVf-VE']) assert.equal(videoId(link), 'M7lc1UVf-VE');
+  for (const link of ['', null, 'https://example.com/a', 'M7lc1UVf-VE"onload=x']) assert.equal(videoId(link), null);
+  // 하루 화면도 번호 모양을 다시 확인
+  const host = await readFile(new URL('../public/admin/mini/host.js', import.meta.url), 'utf8');
+  assert.ok(host.includes('ok: id => /^[\\w-]{11}$/.test(id)'));
 });
