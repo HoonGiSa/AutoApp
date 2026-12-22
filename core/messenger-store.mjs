@@ -145,6 +145,14 @@ export function createMessengerStore(db) {
       return row ? {...toMessage(row), conversationId: row.conversation_id} : null;
     },
 
+    // 지금 답하는 글까지의 글 count개(시간순, 마지막이 답하는 글). 답하는 사이에 뒤에서 올라온 글(브리핑·모니터링)은 뺌. 답하는 중이 아니면 빈 배열
+    turnMessages(userId, conversationId, count) {
+      const reply = one("SELECT rowid AS seq, created_at FROM chat_messages WHERE user_id = ? AND conversation_id = ? AND status = 'pending' ORDER BY created_at DESC, rowid DESC LIMIT 1", userId, conversationId);
+      if (!reply) return [];
+      return all(`SELECT * FROM chat_messages WHERE user_id = ? AND conversation_id = ? AND (created_at, rowid) <= (?, ?)
+        ORDER BY created_at DESC, rowid DESC LIMIT ?`, userId, conversationId, reply.created_at, reply.seq, count).reverse().map(row => toMessage(row));
+    },
+
     failStale(now = Date.now()) {
       return run("UPDATE chat_messages SET status = 'error' WHERE status = 'pending' AND created_at < ?", now - STALE_MS).changes;
     },

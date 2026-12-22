@@ -23,8 +23,8 @@ const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 
 // 'models auth list' 출력에서 첫 openai 로그인 이름 (예: openai:default)
 export const openaiProfile = text => text.match(/^- (openai:\S+)/m)?.[1] || null;
-// 설정의 비서 목록에서 하루 비서 에이전트 (hunbis-<16진수 10자리>)
-export const hunbisAgents = ids => ids.filter(id => /^hunbis-[0-9a-f]{10}$/.test(id));
+// 설정의 비서 목록에서 하루 비서와 뒤 실행 비서 (hunbis-·haru-bg-<16진수 10자리>)
+export const hunbisAgents = ids => ids.filter(id => /^(hunbis|haru-bg)-[0-9a-f]{10}$/.test(id));
 
 // models auth 명령은 게이트웨이가 완전히 손을 놓은 뒤에만 됩니다("exclusive offline state ownership") → 될 때까지 다시 시도
 const OFFLINE_BUSY = /exclusive offline state ownership|stop the Gateway/i;

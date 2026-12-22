@@ -87,7 +87,7 @@ export function createRecall({db}) {
     {
       name: 'talk_search',
       readOnly: true,
-      description: `사용자와 하루가 지금까지 나눈 대화 기록 전체(다른 대화, 요약되어 기억나지 않는 예전 글, 브리핑·모니터링이 올린 글 포함)에서 글을 찾습니다. 지금 대화에서 보이지 않는 예전 이야기를 사용자가 가리킬 때 쓸 수 있어요. 글자가 그대로 든 글만 찾으므로 조사를 뺀 짧은 낱말이 잘 맞습니다. 최근 것부터 ${FOUND_MAX}개까지, 앞뒤를 자른 글과 message 값을 돌려줍니다. 사용자가 지운 대화는 없습니다.`,
+      description: `사용자와 하루가 지금까지 나눈 대화 기록 전체(다른 대화, 요약되어 기억나지 않는 예전 글, 브리핑·모니터링이 올린 글 포함)에서 글을 찾습니다. 지금 대화에서 보이지 않는 예전 이야기를 사용자가 가리킬 때("전에 말한 그거") 쓸 수 있어요. 대화 기록은 memory_search가 아니라 여기에 있습니다. 글자가 그대로 든 글만 찾으므로 조사를 뺀 짧은 낱말이 잘 맞습니다. 최근 것부터 ${FOUND_MAX}개까지, 앞뒤를 자른 글과 message 값을 돌려줍니다. 사용자가 지운 대화는 없습니다.`,
       input: {type: 'object', properties: {
         words: {type: 'string', description: '찾을 낱말 (띄어 쓰면 모두 든 글 먼저, 날짜만으로 찾을 때는 비워 둠)'},
         from: {type: 'string', description: '이 날짜부터 (한국 날짜 YYYY-MM-DD)'},

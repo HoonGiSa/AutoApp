@@ -9,13 +9,14 @@ import {gatewaySettings} from './core/hunbis/gateway.mjs';
 import {createProgress} from './core/hunbis/progress.mjs';
 import {createWatcher} from './core/hunbis/watch.mjs';
 import {createWork} from './core/hunbis/work.mjs';
-import {createMemory, ROOM_SOURCE} from './core/hunbis/memory.mjs';
+import {createMemory} from './core/hunbis/memory.mjs';
 import {createMail} from './core/mail/service.mjs';
 import {createBrowserView} from './core/hunbis/browser-view.mjs';
 import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createExplore} from './core/hunbis/explore.mjs';
 import {createRecall} from './core/hunbis/recall.mjs';
+import {createTalk} from './core/hunbis/talk.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
@@ -74,19 +75,6 @@ export function createServerApp(db, env = process.env) {
   const prefetch = createPrefetcher({db, modules});
   // 하루 비서 대화(계정마다 하나, 고정)의 기억: 사용자가 계속 지키라고 한 것을 적어 두고 그 대화에 매번 붙여 보냄 (core/hunbis/memory.mjs)
   const memory = createMemory({db});
-  // 도구에 넘기는 대화 정보: 하루가 지금 답하고 있는 대화, 그것이 하루 비서 대화면 room (거기서 건 브리핑은 결과를 그 대화에 올림)
-  const talk = account => {
-    const pending = messenger.store.pendingReply(account.id);
-    const conversation = pending ? messenger.store.getConversation(account.id, pending.conversationId) : null;
-    if (!conversation) return null;
-    // askedAt: 이 답이 사용자가 방금 직접 한 말에 대한 것일 때 그 말의 시각 (뒤에서 도는 일의 결과 글에는 없음) — 승인이 필요한 도구(메일 정리·보내기)가 봄
-    const [last, before] = messenger.store.listMessages(account.id, conversation.id, {limit: 2}).messages.slice().reverse();
-    const asked = last?.id === pending.id && before?.role === 'user' && pending.createdAt - before.createdAt <= 5 ? before.createdAt : null;
-    // pressedAt(): 이 대화에서 승인 단추를 누른 시각(한 번만 쓰임) — 말로 한 승인이 아니라 단추를 눌렀는지 확인
-    // readOnly: 하루가 먼저 살펴보는 차례(먼저 챙기기) — MCP가 보는 도구만 허락
-    return {readOnly: messenger.lookOnly(account.id), conversationId: conversation.id, room: conversation.source === ROOM_SOURCE ? conversation.id : null, askedAt: asked,
-      pressedAt: () => work.pressedAt(account.id, conversation.id)};
-  };
   // 메일(지메일·네이버 메일, IMAP): 설정 › 메일에서 연결, 하루 도구로 찾기·읽기·정리·보내기 (core/mail/service.mjs)
   const mail = createMail({db, env});
   const messenger = createMessengerRoutes({db, env, memory, forgetSession: forget.forget, notify: push.notifyUser, prefetch, autoTitle: env.HARU_AUTO_TITLE !== '0'});
@@ -140,7 +128,8 @@ export function createServerApp(db, env = process.env) {
   // 둘러보기: 하루가 해 줄 수 있는 업무 목록과 이 계정의 준비 상태 (core/hunbis/explore.mjs — 화면·하루 도구·미리 챙기기가 같이 씀)
   const explore = createExplore({db, featureNames: Object.fromEntries(modules.map(m => [m.id, m.name])), mailBoxes: account => mail.listBoxes(account).accounts.length, pushDevices: userId => push.store.listFor(userId).length});
   for (const extra of [mail.toolModule, explore.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule], talk});
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule],
+    talk: createTalk({messenger, pressedAt: work.pressedAt})}); // 도구 호출이 어느 대화의 어떤 차례에서 왔는지
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 

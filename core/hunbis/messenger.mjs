@@ -9,7 +9,7 @@ import {ApiError} from '../errors.mjs';
 import {createMessengerStore, TITLE_MAX, titleFrom} from '../messenger-store.mjs';
 import {askHunbis, gatewaySettings, GatewayError, wakeHunbis} from './gateway.mjs';
 import {ROOM_SOURCE, ROOM_TITLE} from './memory.mjs';
-import {agentIdFor, slugFor} from './names.mjs';
+import {agentIdFor, backIdFor, slugFor} from './names.mjs';
 import {cleanTitle, titlePrompt, TITLE_SESSION_PREFIX} from './title.mjs';
 import {plainText, splitEndMark, VOICE_HINT} from '../../public/hunbis/voice-rules.js';
 
@@ -136,7 +136,16 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   const pinOrder = list => [...list.filter(c => c.fixed), ...list.filter(c => c.pinned && !c.fixed).sort((a, b) => a.pinnedAt - b.pinnedAt), ...list.filter(c => !c.pinned)];
 
   // 하루 비서 대화: 계정마다 하나, 목록 맨 위에 고정되고 지워지지 않음. 사용자가 맡긴 일·지시를 한 대화에서 계속 이어 감 (기억은 memory.mjs)
-  const lookOnlyIds = new Set(); // 보는 도구만 쓸 수 있는 차례의 답 글 id (report의 readOnly)
+  // 뒤 실행(브리핑·모니터링): 전용 비서에서 돌아 사용자와의 대화와 동시에 됨. 계정마다 한 번에 하나씩 차례로(도구 호출이 어느 뒤 실행의 것인지 하나로 정해지게)
+  const backRuns = new Map(); // userId → 지금 도는 뒤 실행 {conversationId, readOnly} (core/hunbis/talk.mjs가 봄)
+  const backLines = new Map(); // userId → 마지막 차례
+  function inBackLine(userId, fn) {
+    const mine = (backLines.get(userId) || Promise.resolve()).then(fn);
+    const tail = mine.catch(() => {});
+    backLines.set(userId, tail);
+    tail.then(() => { if (backLines.get(userId) === tail) backLines.delete(userId); });
+    return mine;
+  }
   function ensureRoom(account) {
     const found = store.latestConversation(account.id, ROOM_SOURCE);
     if (found) return found;
@@ -214,13 +223,14 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   }
 
   // 보내기 전 검사 → {text, files} (send와 시리가 같이 씀)
-  function checkSend(account, body) {
+  // whileBusy: 하루가 다른 답을 하는 중이어도 됨 (뒤 실행)
+  function checkSend(account, body, {whileBusy = false} = {}) {
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     const ids = Array.isArray(body?.files) ? [...new Set(body.files.filter(id => typeof id === 'string'))] : [];
     if (!text && !ids.length) throw new ApiError(400, '보낼 내용을 적어 주세요.');
     if (text.length > TEXT_MAX) throw new ApiError(400, `글은 ${TEXT_MAX}자까지 보낼 수 있어요.`);
     if (ids.length > FILES_PER_MESSAGE) throw new ApiError(400, `첨부는 한 번에 ${FILES_PER_MESSAGE}개까지예요.`);
-    if (store.pendingReply(account.id, now())) throw new ApiError(409, '하루가 아직 답하는 중이에요. 답이 오면 보내 주세요.');
+    if (!whileBusy && store.pendingReply(account.id, now())) throw new ApiError(409, '하루가 아직 답하는 중이에요. 답이 오면 보내 주세요.');
     const files = store.pendingFiles(account.id, ids);
     if (files.length !== ids.length) throw new ApiError(400, '첨부 파일을 찾지 못했어요. 다시 골라 주세요.');
     if (files.reduce((sum, f) => sum + f.size, 0) > SEND_TOTAL_MAX) throw new ApiError(413, '첨부가 너무 커요. 나눠서 보내 주세요.');
@@ -328,11 +338,53 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // append: 하루의 답 바로 아래에 그대로 붙일 글(긴 작업 결과 — 하루가 통째로 다시 쓰느라 몇 분 걸리지 않게, work.mjs)
   // head: 답 맨 위에 그대로 붙일 줄(무슨 결과인지). quiet: 알림을 보내지 않음(부르는 쪽이 따로 보냄). 돌려주는 asked = 하루가 실제로 답했는지
   // kind: 알림 제목에 쓰는 결과 종류 — 'done'(작업이 끝남) · 'failed'(끝내지 못함). 승인·로그인이 필요한 결과는 글의 표시를 보고 알림이 스스로 구분(noticeLead)
-  // apart: 이 대화의 세션이 아니라 한 번 쓰고 버리는 세션에서 물음(브리핑·모니터링 — 대화의 기억에 묻는 글·도구 결과가 쌓이지 않게). 올린 글은 표시해 두었다가 사용자의 다음 말과 함께 하루에게 넘김(apartNote)
-  // readOnly: 이 차례에는 하루가 보는 도구만 쓸 수 있음(MCP가 막음 — 먼저 챙기기). skip(답): true면 글을 올리지 않고 지움(알릴 것이 없다는 답) → {skipped: true}
-  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = '', readOnly = false, skip = null, apart = false}) {
-    const account = accounts.getAccount(given.id);
+  // apart: 뒤 실행(브리핑·모니터링) — 아래 reportApart. 하루가 다른 답을 하는 중이어도 됨
+  // readOnly(apart에서만): 이 차례에는 하루가 보는 도구만 쓸 수 있음(MCP가 막음 — 먼저 챙기기). skip(답): true면 글을 올리지 않고 지움(알릴 것이 없다는 답) → {skipped: true}
+  async function report({apart = false, ...options}) {
+    return apart ? inBackLine(options.account.id, () => reportApart(options)) : reportInTalk(options);
+  }
+
+  const talkFor = (userId, conversationId) => {
+    const account = accounts.getAccount(userId);
     const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
+    return {account, conversation};
+  };
+
+  // 뒤 실행: 뒤 실행 전용 비서(backIdFor)에게 한 번 쓰고 버리는 세션으로 묻고 결과 글만 그 대화에 올림.
+  // - 대화의 기억(세션)에 묻는 글·도구 결과가 쌓이지 않음. 올린 글은 표시해 두었다가 사용자의 다음 말과 함께 하루에게 넘김(apartNote).
+  // - 답하는 글을 미리 만들지 않으므로(끝난 뒤에 올림) 그동안에도 사용자는 하루와 대화할 수 있음.
+  async function reportApart({account: given, conversationId, prompt, fallback, head = '', quiet = false, kind = '', readOnly = false, skip = null}) {
+    if (!talkFor(given.id, conversationId).conversation) return null;
+    let text = fallback;
+    let asked = false;
+    if (prompt) {
+      const agentId = backIdFor(given.id);
+      const session = `${APART_SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
+      const lead = memory && store.getConversation(given.id, conversationId).source === ROOM_SOURCE ? `${memory.hint(given.id)}\n\n` : '';
+      backRuns.set(given.id, {conversationId, readOnly});
+      try {
+        const answer = (await askHunbis({settings, agentId, session, content: [{type: 'input_text', text: lead + prompt}], fetchImpl})).trim();
+        asked = true;
+        if (skip?.(answer)) return {ok: true, asked, skipped: true};
+        text = head ? `${head}\n\n${answer}` : answer;
+      } catch { /* 하루가 답하지 못하면 대신 올릴 글을 그대로 */ } finally {
+        backRuns.delete(given.id);
+        forgetSession(agentId, session); // 버리는 세션 (오픈클로 쪽에 대화로 남기지 않음)
+      }
+    }
+    if (!String(text || '').trim()) return {ok: false, asked, skipped: true};
+    const {account, conversation} = talkFor(given.id, conversationId); // 묻는 동안 대화가 지워졌거나 권한이 꺼졌을 수 있음
+    if (!conversation) return null;
+    const post = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', text, now: now()});
+    store.markApart(post.id);
+    const result = {ok: true, asked, reply: store.getMessage(account.id, post.id)};
+    // 화면을 보고 있어도 알림: 가만히 열어 둔 대화 화면은 새 글을 스스로 받아 오지 않음
+    if (!quiet) notifyReply(account, conversation, result, `hunbis-work-${post.id}`, kind);
+    return result;
+  }
+
+  async function reportInTalk({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = '', skip = null}) {
+    const {account, conversation} = talkFor(given.id, conversationId);
     if (!conversation) return null;
     if (store.pendingReply(account.id, now())) throw new ApiError(409, '하루가 아직 답하는 중이에요.');
     const reply = store.addMessage({userId: account.id, conversationId: conversation.id, role: 'assistant', status: 'pending', now: now()});
@@ -340,16 +392,13 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     let text = fallback;
     let asked = false;
     let skipped = false;
-    if (readOnly) lookOnlyIds.add(reply.id);
     // 하루 비서 대화면 기억해 둔 것을 함께 (되풀이 작업·작업 결과도 사용자가 정한 방식대로)
     const lead = memory && conversation.source === ROOM_SOURCE ? `${memory.hint(account.id)}\n\n` : '';
-    // 따로 세션에서 묻지 않는 글(작업 결과 등)은 대화의 세션으로 가므로, 그동안 뒤에서 올린 글도 함께 넘김
-    const note = apart ? {text: '', until: 0} : apartNote(account.id, conversation.id);
-    const session = apart ? `${APART_SESSION_PREFIX}${randomBytes(6).toString('hex')}` : conversation.session;
+    const note = apartNote(account.id, conversation.id); // 대화의 세션으로 가는 글이므로 그동안 뒤에서 올린 글도 함께 넘김
     if (prompt) {
       lastUsed.set(agentId, Infinity);
       try {
-        text = await askHunbis({settings, agentId, session, content: [{type: 'input_text', text: lead + (note.text ? `${note.text}\n\n` : '') + prompt}], fetchImpl});
+        text = await askHunbis({settings, agentId, session: conversation.session, content: [{type: 'input_text', text: lead + (note.text ? `${note.text}\n\n` : '') + prompt}], fetchImpl});
         asked = true;
         if (note.until) store.clearApart(account.id, conversation.id, note.until);
         skipped = Boolean(skip?.(text));
@@ -357,10 +406,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         if (append) text = `${text.trim()}\n\n${append}`;
       } catch { /* 하루가 정리하지 못하면 결과 글을 그대로 */ } finally {
         lastUsed.set(agentId, now());
-        if (apart) forgetSession(agentId, session); // 버리는 세션 (오픈클로 쪽에 대화로 남기지 않음)
       }
     }
-    lookOnlyIds.delete(reply.id);
     // 올리지 않는 답(알릴 것이 없음) 또는 올릴 글이 없음(하루가 답하지 못했고 대신 올릴 글도 없음): 답하던 글을 지움
     if (skipped || (!String(text || '').trim() && !files.length)) {
       store.removeMessage(account.id, reply.id);
@@ -373,7 +420,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       store.attachFiles(reply.id, [saved.id]);
     }
     store.finishMessage(reply.id, {text, status: 'done'});
-    if (apart || !asked) store.markApart(reply.id); // 대화의 세션은 이 글을 모름(따로 세션에서 만들었거나 하루가 답하지 못해 서버가 그대로 올림) → 사용자의 다음 말과 함께 넘김
+    if (!asked) store.markApart(reply.id); // 하루가 답하지 못해 서버가 그대로 올린 글은 대화의 세션이 모름 → 사용자의 다음 말과 함께 넘김
     const result = {ok: true, asked, reply: store.getMessage(account.id, reply.id)};
     // 매번 울리도록 꼬리표에 시각을 넣음 (같은 꼬리표면 폰에 남은 지난 알림이 소리 없이 내용만 바뀜)
     if (!quiet && !isWatching(account.id)) notifyReply(account, conversation, result, `hunbis-work-${reply.id}`, kind);
@@ -525,5 +572,5 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // 계정을 지운 뒤: 그 계정의 첨부 파일 폴더째 삭제 (DB 쪽은 store.removeUser가 계정 삭제와 같이 지움)
   const removeUploads = userId => rm(fileDir(userId), {recursive: true, force: true});
 
-  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, room: ensureRoom, lookOnly: userId => { const pending = store.pendingReply(userId, now()); return Boolean(pending && lookOnlyIds.has(pending.id)); }, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
+  return {routes: routes.map(route => ({...route, core: true})), cleanup, store, removeUploads, startChat, checkSend, notifyReply, wake, report, room: ensureRoom, backRun: userId => backRuns.get(userId) || null, sayNow, attachedContent, attachedDocs, setWorkCount: (fn, listFn) => { if (listFn) workList = listFn; workCount = fn; }, setTurnNote: fn => { turnNote = fn; }, titlesDone: () => Promise.all([...titling])};
 }

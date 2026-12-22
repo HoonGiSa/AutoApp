@@ -7,3 +7,8 @@ export const agentIdFor = userId => `hunbis-${slugFor(userId)}`;
 export const serverFor = userId => `haru-${slugFor(userId)}`;
 // 뒤 작업을 하는 일꾼 비서 (core/hunbis/work.mjs, 사용자에게는 보이지 않음)
 export const workerIdFor = userId => `haru-work-${slugFor(userId)}`;
+// 뒤 실행 전용 비서와 그 하루 도구 연결 (브리핑·모니터링을 사용자와의 대화와 동시에 돌리는 곳, messenger.report의 apart. 사용자에게는 보이지 않음)
+export const backIdFor = userId => `haru-bg-${slugFor(userId)}`;
+export const backServerFor = backIdFor;
+// 그 연결의 토큰 권한: 평소 하루 토큰(scopes 'hunbis')과 달라서, 도구 호출이 뒤 실행에서 온 것인지 하루 서버가 알 수 있음
+export const BACK_SCOPE = 'hunbis-back';

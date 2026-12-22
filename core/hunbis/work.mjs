@@ -291,7 +291,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   // 말로 한 승인: 지금 답하는 글 바로 앞이 사용자의 그러라는 답이고, 그 바로 앞이 승인을 요청한 하루 글일 때 (한 번만 쓰임)
   const saidUsed = new Set(); // 이미 쓴 사용자 글 id
   function said(userId, conversationId) {
-    const {messages} = messenger.store.listMessages(userId, String(conversationId || ''), {limit: 3});
+    const messages = messenger.store.turnMessages(userId, String(conversationId || ''), 3); // 답하는 사이에 올라온 브리핑·모니터링 글은 빼고 봄
     if (messages.length < 3) return null;
     const [request, word, reply] = messages;
     if (reply.role !== 'assistant' || reply.status !== 'pending' || word.role !== 'user' || !saidApproval(word.text)) return null;
@@ -450,19 +450,21 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     }
   }
 
-  // 하루가 지금 답하고 있는 대화에서 작업을 시작 (도구는 답하는 중에만 불리므로 그 대화가 곧 부탁받은 대화)
-  function start(account, taskInput, {replace = false} = {}) {
+  // 도구가 불린 대화: MCP가 넘긴 대화 정보(talk), 없으면 하루가 지금 답하고 있는 대화
+  const talkId = (account, talk) => (talk ? talk.conversationId : messenger.store.pendingReply(account.id, now())?.conversationId) || null;
+
+  // 부탁받은 대화에서 작업을 시작. 뒤 실행(브리핑·모니터링, talk.back)에서 시작한 작업은 사용자의 승인을 쓰지 않고, 사용자가 시킨 작업을 멈추지도 않음
+  function start(account, taskInput, {replace = false, talk = null} = {}) {
     const task = typeof taskInput === 'string' ? taskInput.trim() : '';
     if (!task) throw new ApiError(400, '무슨 작업인지 task에 적어 주세요.');
     if (task.length > TASK_MAX) throw new ApiError(400, `작업 설명은 ${TASK_MAX}자까지예요. 줄여서 다시 시작해 주세요.`);
-    const pendingNow = messenger.store.pendingReply(account.id, now());
-    const stopped = replace && pendingNow ? stop(account, {conversationId: pendingNow.conversationId}) : [];
+    const conversationId = talkId(account, talk);
+    const stopped = replace && conversationId && !talk?.back ? stop(account, {conversationId}) : [];
     if (jobsOf(account.id).length >= WORK_MAX) throw new ApiError(409, `지금 하는 작업이 ${WORK_MAX}개라 더 시작할 수 없어요. 하나가 끝나면 다시 말씀해 달라고 전해 주세요.`);
-    const pending = messenger.store.pendingReply(account.id, now());
-    if (!pending) throw new ApiError(409, '지금은 작업을 시작할 수 없어요. 사용자에게 다시 말씀해 달라고 전해 주세요.');
-    const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId: pending.conversationId, task, startedAt: now(), step: '', steps: 0,
+    if (!conversationId) throw new ApiError(409, '지금은 작업을 시작할 수 없어요. 사용자에게 다시 말씀해 달라고 전해 주세요.');
+    const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId, task, startedAt: now(), step: '', steps: 0,
       abort: new AbortController(), stopped: false, redo: stopped.map(old => old.task.slice(0, 600)).join(' / '),
-      approved: takeApproval(account.id, pending.conversationId)};
+      approved: talk?.back ? '' : takeApproval(account.id, conversationId)};
     jobs.set(job.id, job);
     const work = run(account, job).finally(() => running.delete(work));
     running.add(work);
@@ -488,12 +490,12 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
         },
         required: ['task'],
       },
-      run: ({args, account}) => {
+      run: ({args, account, talk}) => {
         // 연결된 메일함의 메일을 지우는 일은 뒤 작업으로 받지 않음: 브라우저로는 몇 분씩 걸리다 끊기고(2026-12-15 두 번), 서버가 승인을 확인하는 메일 도구를 비켜 감
         if (mailBoxes && isMailCleanup(args.task) && !mentionsMailLink(args.task) && mailBoxes(account) > 0) throw new ApiError(409, MAIL_CLEANUP_SAY);
-        const job = start(account, args.task, {replace: args.replace === true});
+        const job = start(account, args.task, {replace: args.replace === true, talk});
         const say = job.replaced ? REDO_SAY : WORK_SAY;
-        messenger.sayNow?.(account.id, say); // 화면에는 지금 바로 (하루가 같은 말을 쓸 때까지 기다리지 않음)
+        if (!talk?.back) messenger.sayNow?.(account.id, say); // 화면에는 지금 바로 (하루가 같은 말을 쓸 때까지 기다리지 않음)
         return {started: true, ...(job.replaced ? {stopped: job.replaced} : {}), say};
       },
     },
@@ -501,9 +503,9 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
       name: 'work_stop',
       description: '이 대화에서 뒤에서 하고 있는 작업을 멈춥니다(사용자가 그만하라고 했을 때). 멈춘 작업의 결과는 올라오지 않고, 이미 해 둔 일(담아 둔 물건·보낸 글 등)은 되돌려지지 않으니 그렇게 알려 주세요. 사용자는 화면의 작업 카드에 있는 중지 단추로도 멈출 수 있습니다. 고쳐서 다시 시키는 것이면 이 도구 대신 work_start의 replace를 씁니다.',
       input: {type: 'object', properties: {}},
-      run: ({account}) => {
-        const pending = messenger.store.pendingReply(account.id, now());
-        const stopped = pending ? stop(account, {conversationId: pending.conversationId}) : [];
+      run: ({account, talk}) => {
+        const conversationId = talk?.back ? null : talkId(account, talk); // 뒤 실행은 사용자가 시킨 작업을 멈추지 않음
+        const stopped = conversationId ? stop(account, {conversationId}) : [];
         return {stopped: stopped.map(job => job.task.slice(0, 120))};
       },
     },

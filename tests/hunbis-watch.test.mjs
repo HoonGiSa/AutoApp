@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {createMessengerRoutes, noticeLead} from '../core/hunbis/messenger.mjs';
-import {agentIdFor, workerIdFor} from '../core/hunbis/names.mjs';
+import {backIdFor, workerIdFor} from '../core/hunbis/names.mjs';
 import {alertPrompt, createWatcher, mineTask, NO_ALERT, readVerdict, WATCH_SOURCE, watchTask} from '../core/hunbis/watch.mjs';
 import {createWork} from '../core/hunbis/work.mjs';
 
@@ -90,7 +90,7 @@ test('something to tell: Haru posts it in the conversation the watch was set in,
   assert.equal(result.alert, true);
   assert.equal(result.conversationId, t.conversation.id);
   const haru = t.calls.find(call => !call.worker);
-  assert.equal(haru.model, `openclaw/${agentIdFor(t.owner.id)}`);
+  assert.equal(haru.model, `openclaw/${backIdFor(t.owner.id)}`);
   assert.match(haru.text, /^\[모니터링 결과\]/);
   assert.match(haru.text, /알렸으니 꺼졌어요/);
   assert.deepEqual(t.texts(t.conversation.id), ['assistant:done:**모니터링 · 선풍기 가격**\n\n손선풍기가 29,000원으로 내려갔어요.']);
@@ -184,11 +184,11 @@ test('my own data: Haru cannot answer or says nothing → a failed check, nothin
 
 test('my own data: during that turn the server marks the talk read-only, and only then', async () => {
   let during = null;
-  const t = setup(async () => { during = t.messenger.lookOnly(t.owner.id); return `없어요. ${NO_ALERT}`; });
-  assert.equal(t.messenger.lookOnly(t.owner.id), false);
+  const t = setup(async () => { during = t.messenger.backRun(t.owner.id)?.readOnly; return `없어요. ${NO_ALERT}`; });
+  assert.equal(t.messenger.backRun(t.owner.id), null);
   await t.watch(mine(t));
   assert.equal(during, true);
-  assert.equal(t.messenger.lookOnly(t.owner.id), false);
+  assert.equal(t.messenger.backRun(t.owner.id), null);
   // 웹사이트 확인 결과를 전하는 차례는 읽기 전용이 아님(평소 답과 같음)
   const hint = mineTask({name: '가', task: '나'});
   assert.match(hint, /보는 도구만/);

@@ -1,9 +1,11 @@
 import {canUse, HUNBIS} from '../auth/access.mjs';
 import {Reply} from '../reply.mjs';
+import {BACK_SCOPE} from './names.mjs';
 import {createSettingsStore} from '../settings-store.mjs';
 
 // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버입니다. 주소: POST /api/mcp (Streamable HTTP, JSON 응답)
 // - 인증: 계정별 기기 토큰 (Authorization: Bearer haru_..., scopes에 'hunbis'). 오픈클로에는 사람마다 다른 토큰으로 등록합니다.
+//   뒤 실행 전용 비서(브리핑·모니터링)는 scopes가 'hunbis-back'인 다른 토큰을 써서, 사용자와의 대화와 동시에 돌아도 어느 쪽 호출인지 압니다(talk의 back).
 // - 도구는 각 기능 모듈의 tools에서 모읍니다 (modules/<id>/tools.mjs). 이름은 '<모듈 id>_<도구 이름>'.
 //   그 계정이 쓸 수 있는 기능의 도구만 보여주고, 부를 때도 다시 검사합니다. 새 모듈에 tools를 적으면 자동으로 늘어납니다.
 // - 오픈클로는 먼저 server/discover(2026-07-28 방식)를 보내고, 모른다고 답하면 initialize 방식으로 다시 연결합니다.
@@ -36,7 +38,7 @@ export function collectTools(modules) {
   return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
 }
 
-// talk(account): 하루가 지금 답하고 있는 대화 정보(없으면 null) — 도구가 '어느 대화에서 부탁받았는지' 알아야 할 때 (server.mjs가 넣음)
+// talk(account, {back}): 이 호출이 온 대화 정보(없으면 null) — 도구가 '어느 대화에서 부탁받았는지' 알아야 할 때 (core/hunbis/talk.mjs)
 export function createMcpRoutes({db, store, modules, talk = () => null}) {
   const settings = createSettingsStore(db);
   const tools = collectTools(modules);
@@ -44,8 +46,9 @@ export function createMcpRoutes({db, store, modules, talk = () => null}) {
   function who(req) {
     const header = req?.headers?.authorization || '';
     const found = header.startsWith('Bearer ') ? store.findDeviceToken(header.slice(7).trim()) : null;
-    if (!found || !found.scopes.includes(HUNBIS) || !canUse(found.account, HUNBIS)) return null;
-    return found;
+    const back = Boolean(found?.scopes.includes(BACK_SCOPE));
+    if (!found || !(back || found.scopes.includes(HUNBIS)) || !canUse(found.account, HUNBIS)) return null;
+    return {...found, back};
   }
 
   const visible = account => tools.filter(tool => canUse(account, tool.module));
@@ -57,7 +60,7 @@ export function createMcpRoutes({db, store, modules, talk = () => null}) {
     if (!tool) return {content: [{type: 'text', text: '쓸 수 없는 도구예요.'}], isError: true};
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     // 보기만 하는 차례(먼저 챙기기 — 사용자가 시키지 않았는데 하루가 살펴보는 때): 도구 정의에 readOnly: true가 있는 것만. 새 도구는 적지 않으면 막힘
-    const info = talk(found.account);
+    const info = talk(found.account, {back: found.back});
     if (info?.readOnly && !tool.readOnly) return {content: [{type: 'text', text: LOOK_ONLY}], isError: true};
     store.audit({userId: found.account.id, via: 'hunbis', action: 'tool', detail: {tool: tool.fullName}});
     try {

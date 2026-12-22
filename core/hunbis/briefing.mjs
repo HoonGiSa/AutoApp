@@ -4,7 +4,7 @@ import {ROOM_SOURCE} from './memory.mjs';
 // 브리핑 예약이 하루에게 대신 묻기 (modules/schedule이 때를 재고, 여기서 하루 메신저로 물음 — 시리 단축어와 같은 길).
 // 반복 브리핑(시간대)은 시간대마다 전용 대화 하나에, 한 번짜리 브리핑은 모두 '한 번짜리 브리핑' 대화 하나에 쌓입니다.
 // 하루 비서 대화에서 건 브리핑은 그 대화에 **결과만** 올립니다(묻는 글은 대화에 남기지 않음 — 그 대화에는 사용자가 직접 한 말만 남김, 사용자 결정 2026-12-14).
-// 그때 하루에게는 그 대화의 세션이 아니라 한 번 쓰고 버리는 세션에서 묻습니다(messenger.report의 apart, 2026-12-21 — 날마다 도는 브리핑의 묻는 글·도구 결과가
+// 그때는 그 대화의 세션이 아니라 뒤 실행 전용 비서에게 한 번 쓰고 버리는 세션으로 묻습니다(messenger.report의 apart, 2026-12-21~22 — 도는 동안에도 대화할 수 있고 — 날마다 도는 브리핑의 묻는 글·도구 결과가
 // 대화의 기억에 쌓이지 않게). 올라간 결과 글은 사용자가 그 대화에서 다음 말을 할 때 서버가 하루에게 함께 넘깁니다.
 // 하루가 할 수 있는 일은 평소 대화와 같습니다(막아 둔 도구를 열지 않음).
 
@@ -19,8 +19,8 @@ const short = text => (text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX - 1)
 // prefetch: createPrefetcher의 결과(부탁에 맞는 하루 앱 자료를 서버가 먼저 받아 붙임 — 없으면 자료 없이)
 export function createBriefer({messenger, prefetch = null}) {
   return async function brief({account, text, title = '', conversationId = null, shared = false}) {
-    const checked = messenger.checkSend(account, {text});
     const bound = conversationId ? messenger.store.getConversation(account.id, conversationId) : null;
+    const checked = messenger.checkSend(account, {text}, {whileBusy: bound?.source === ROOM_SOURCE}); // 뒤 실행은 사용자가 대화하는 중이어도 됨
     // 하루 비서 대화에 묶인 브리핑: 사용자 글 없이 하루의 결과 글만 올림 (맨 위에 무슨 결과인지 한 줄). 알림은 부르는 쪽(예약 모듈)이 보냄
     if (bound?.source === ROOM_SOURCE) {
       const found = prefetch ? await prefetch.gather(account, checked.text).catch(() => '') : '';
