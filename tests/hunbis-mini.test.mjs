@@ -66,3 +66,11 @@ test('outside views: only the mini page may show YouTube, and the app hands over
   const host = await readFile(new URL('../public/admin/mini/host.js', import.meta.url), 'utf8');
   assert.ok(host.includes('ok: id => /^[\\w-]{11}$/.test(id)'));
 });
+
+test('phone features go through the host, and only the app allowed to ask may use them', async () => {
+  const host = await readFile(new URL('../public/admin/mini/host.js', import.meta.url), 'utf8');
+  assert.match(host, /const MAY_ASK = \{device: Object\.keys\(ASKS\)\};/);
+  assert.match(host, /if \(!\(MAY_ASK\[app\] \|\| \[\]\)\.includes\(what\)\) throw/);
+  assert.match(host, /frame\.setAttribute\('allow', ''\)/, '틀에는 폰 기능을 직접 열어 주지 않음');
+  assert.ok(!/coords\.(latitude|longitude)/.test(host), '시제품은 좌표를 넘기지 않음');
+});

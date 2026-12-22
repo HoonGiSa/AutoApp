@@ -1,0 +1,90 @@
+<style>
+  :root { color-scheme: light; --bg: #fbf7f2; --card: #fff; --text: #2d2926; --sub: #7a716a; --main: #2b7a57; --soft: #d9f2e6; --bad: #c8445f; }
+  [data-theme=dark] { color-scheme: dark; --bg: #171412; --card: #24201d; --text: #f5efe9; --sub: #b8aea6; --main: #9fe0c1; --soft: #1d3a2e; --bad: #ff9cb0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  h1 { margin: 0; font-size: 20px; } h2 { margin: 20px 0 8px; font-size: 15px; color: var(--sub); }
+  p { margin: 4px 0 0; color: var(--sub); font-size: 13px; }
+  section { padding: 14px; margin-bottom: 10px; border-radius: 16px; background: var(--card); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .top b { min-width: 0; }
+  button, .pick { flex: none; padding: 10px 16px; border: 0; border-radius: 12px; background: var(--main); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
+  .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .ok { color: var(--main); font-weight: 700; } .no { color: var(--bad); font-weight: 700; }
+  .ask { display: flex; gap: 8px; margin-top: 10px; } .ask button { flex: 1; } .ask .off { background: var(--soft); color: var(--text); }
+  img { display: block; max-width: 100%; max-height: 200px; margin-top: 10px; border-radius: 12px; }
+  canvas { display: block; width: 100%; height: 220px; margin-top: 10px; border-radius: 12px; background: var(--soft); touch-action: none; }
+</style>
+<body>
+  <h1>폰 시험</h1>
+  <p id="sum">불러오는 중…</p>
+  <h2>앱 안에서 바로</h2><div id="inside"></div>
+  <h2>하루가 대신</h2><div id="host"></div>
+<script>
+  const phone = /iPhone|iPad/.test(navigator.userAgent) ? '아이폰' : /Android/.test(navigator.userAgent) ? '갤럭시' : '컴퓨터';
+  const $ = id => document.getElementById(id);
+  const result = {};
+  let total = 0, saving = Promise.resolve();
+  const make = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
+  function count() { $('sum').textContent = phone + '에서 ' + total + '가지 중 ' + Object.keys(result).length + '가지를 해 봤어요. 위에서부터 하나씩 눌러 주세요. 결과는 저장돼요.'; }
+  // 폰마다 따로 남김 (같은 계정의 두 폰이 서로 덮어쓰지 않게 저장 전에 다시 읽음)
+  const save = () => { saving = saving.then(async () => { const all = (await haru.load()) || {}; await haru.save({...all, [phone]: {...all[phone], ...result, agent: navigator.userAgent.slice(0, 200)}}); }).catch(() => {}); };
+  function item(place, name, hint, control) {
+    total++;
+    const line = make('p', {textContent: hint});
+    const box = make('section', {}, make('div', {className: 'top'}, make('b', {textContent: name}), control), line);
+    $(place).append(box);
+    const done = (ok, text) => { line.className = ok ? 'ok' : 'no'; line.textContent = (ok ? '됨' : '안 됨') + (text ? ' · ' + text : ''); result[name] = {ok, text: String(text || '').slice(0, 120)}; count(); save(); };
+    const confirmIt = question => { box.querySelector('.ask')?.remove(); line.className = ''; line.textContent = question; const pick = (ok, label, cls) => make('button', {type: 'button', textContent: label, className: cls, onclick: () => { row.remove(); done(ok); }}); const row = make('div', {className: 'ask'}, pick(true, '네', ''), pick(false, '아니요', 'off')); box.append(row); };
+    return {box, line, done, confirmIt};
+  }
+  const press = (place, name, hint, label, run) => { const button = make('button', {type: 'button', textContent: label}); const it = item(place, name, hint, button); button.onclick = async () => { try { await run(it); } catch (error) { it.done(false, error.message); } }; return it; };
+  function pick(name, hint, label, props, use) {
+    const input = make('input', {type: 'file', ...props}); if (props.capture) input.setAttribute('capture', props.capture);
+    const it = item('inside', name, hint, make('label', {className: 'pick'}, label, input));
+    input.onchange = async () => { const file = input.files[0]; if (!file) return; try { await use(file, it); } catch (error) { it.done(false, error.message || '읽지 못했어요.'); } input.value = ''; };
+  }
+  // 사진: 고른 사진을 줄여서 보여 줌 (정식판에서 저장·AI로 읽기에 쓸 방식 그대로)
+  async function photo(file, it) {
+    const url = URL.createObjectURL(file);
+    const image = make('img'); image.src = url; await image.decode();
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = make('canvas', {width: Math.round(image.naturalWidth * scale), height: Math.round(image.naturalHeight * scale)});
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const small = canvas.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
+    it.box.querySelector('img')?.remove(); it.box.append(make('img', {src: small, alt: '고른 사진'}));
+    it.done(true, canvas.width + '×' + canvas.height + ', ' + Math.round(small.length * 0.75 / 1024) + 'KB로 줄임');
+  }
+  pick('사진 고르기', '앨범에서 한 장 골라 보세요. 사진은 저장하지 않아요.', '고르기', {accept: 'image/*'}, photo);
+  pick('사진 찍기', '카메라가 바로 열리면 한 장 찍어 보세요.', '찍기', {accept: 'image/*', capture: 'environment'}, photo);
+  pick('파일 고르기', '아무 파일이나 골라 보세요. 이름과 크기만 봐요.', '고르기', {}, async (file, it) => { await file.slice(0, 100).arrayBuffer(); it.done(true, Math.round(file.size / 1024) + 'KB 파일을 읽음'); });
+  press('inside', '복사', '누르면 시험 글을 복사해요.', '복사', async it => { await navigator.clipboard.writeText('하루 폰 시험'); it.done(true, "다른 곳에 붙여 넣으면 '하루 폰 시험'이 나와요"); });
+  let audio;
+  press('inside', '효과음', '무음 모드를 끄고 눌러 보세요.', '소리', async it => {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)(); await audio.resume();
+    [523, 659, 784].forEach((tone, i) => { const at = audio.currentTime + i * 0.15, wave = audio.createOscillator(), volume = audio.createGain(); wave.frequency.value = tone; volume.gain.setValueAtTime(0.3, at); volume.gain.exponentialRampToValueAtTime(0.001, at + 0.3); wave.connect(volume).connect(audio.destination); wave.start(at); wave.stop(at + 0.3); });
+    it.confirmIt('도-미-솔 소리가 들렸나요?');
+  });
+  press('inside', '소리 파일', '짧은 소리 파일을 틀어요.', '재생', async it => {
+    const rate = 8000, n = rate / 2, view = new DataView(new ArrayBuffer(44 + n * 2)), text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) view.setInt16(44 + i * 2, Math.sin(i * 2 * Math.PI * 440 / rate) * 9000 * (1 - i / n), true);
+    await new Audio(URL.createObjectURL(new Blob([view], {type: 'audio/wav'}))).play(); it.confirmIt('삐 소리가 들렸나요?');
+  });
+  press('inside', '게임 화면', '시작을 누르고 움직이는 공을 다섯 번 눌러 보세요.', '시작', async it => {
+    it.box.querySelector('canvas')?.remove(); const canvas = make('canvas'); it.box.append(canvas);
+    const w = canvas.width = canvas.clientWidth * 2, h = canvas.height = canvas.clientHeight * 2, pen = canvas.getContext('2d'), color = getComputedStyle(document.body).getPropertyValue('--bad');
+    let x = w / 2, y = h / 2, vx = 5, vy = 4, hits = 0, frames = 0; const start = performance.now();
+    canvas.onpointerdown = event => { const r = canvas.getBoundingClientRect(); if (Math.hypot((event.clientX - r.left) * 2 - x, (event.clientY - r.top) * 2 - y) < 90) { hits++; vx *= -1.15; vy *= 1.1; } };
+    const draw = now => { if (!canvas.isConnected) return; frames++; x += vx; y += vy; if (x < 50 || x > w - 50) { vx *= -1; x = Math.min(Math.max(x, 50), w - 50); } if (y < 50 || y > h - 50) { vy *= -1; y = Math.min(Math.max(y, 50), h - 50); } pen.clearRect(0, 0, w, h); pen.fillStyle = color; pen.beginPath(); pen.arc(x, y, 50, 0, 7); pen.fill(); it.line.textContent = hits + '번 맞힘'; if (hits < 5) return requestAnimationFrame(draw); canvas.remove(); it.done(true, '1초에 ' + Math.round(frames / ((now - start) / 1000)) + '번 그림'); };
+    requestAnimationFrame(draw);
+  });
+  press('host', '진동', '아이폰은 안 되는 것이 정상이에요.', '진동', async it => { await haru.ask('vibrate'); it.confirmIt('폰이 떨렸나요?'); });
+  press('host', '복사(하루가 대신)', '위의 복사가 안 될 때 쓸 방법이에요.', '복사', async it => { await haru.ask('copy', '하루가 복사한 글'); it.done(true); });
+  press('host', '공유 창', '열리면 닫아도 돼요.', '공유', async it => { try { await haru.ask('share', '하루 폰 시험'); it.done(true); } catch { it.confirmIt('공유 창이 열렸나요?'); } });
+  press('host', '파일로 저장', '시험용 글 파일을 저장해요.', '저장', async it => { try { it.done(true, await haru.ask('saveFile', {name: '하루 시험.txt', text: '하루 폰 시험'})); } catch { it.confirmIt('저장하는 창이 열렸나요?'); } });
+  press('host', '화면 켜 두기', '3초 동안 켜 뒀다가 풀어요.', '켜기', async it => { await haru.ask('awake'); it.done(true); });
+  press('host', '위치', '허락하겠냐고 물으면 허용해 주세요. 좌표는 저장하지 않아요.', '위치', async it => { it.done(true, '오차 ' + (await haru.ask('where')).accuracy + 'm'); });
+  count();
+</script>
+</body>

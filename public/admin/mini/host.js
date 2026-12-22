@@ -14,6 +14,41 @@ const LOOKS = {
   },
 };
 
+// 가둔 틀에서는 못 해서 하루가 대신 해 주는 폰 기능. 정식판에서는 앱이 쓸 기능을 적고 사용자가 허락한 것만 — 시제품은 '폰 시험' 앱만
+const ASKS = {
+  async vibrate() {
+    if (!navigator.vibrate) throw new Error('이 폰의 웹앱은 진동을 지원하지 않아요.');
+    if (!navigator.vibrate(200)) throw new Error('폰이 진동을 거절했어요.');
+    return true;
+  },
+  async copy(text) { await navigator.clipboard.writeText(String(text).slice(0, 5000)); return true; },
+  async share(text) {
+    if (!navigator.share) throw new Error('이 폰에는 공유 창이 없어요.');
+    await navigator.share({text: String(text).slice(0, 5000)});
+    return true;
+  },
+  async saveFile({name, text} = {}) {
+    const safe = String(name || '파일.txt').replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
+    const file = new File([String(text ?? '').slice(0, 200000)], safe, {type: 'text/plain'});
+    if (navigator.canShare?.({files: [file]}) && /iPhone|iPad/.test(navigator.userAgent)) { await navigator.share({files: [file]}); return '공유 창'; }
+    const url = URL.createObjectURL(file);
+    Object.assign(document.createElement('a'), {href: url, download: safe}).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return '내려받기';
+  },
+  async awake() {
+    if (!navigator.wakeLock) throw new Error('이 폰은 화면 켜 두기를 지원하지 않아요.');
+    const lock = await navigator.wakeLock.request('screen');
+    setTimeout(() => lock.release().catch(() => {}), 3000);
+    return true;
+  },
+  where: () => new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('이 폰은 위치를 지원하지 않아요.'));
+    navigator.geolocation.getCurrentPosition(({coords}) => resolve({accuracy: Math.round(coords.accuracy)}), error => reject(new Error(error.code === 1 ? '위치를 허락하지 않았어요.' : '위치를 잡지 못했어요.')), {timeout: 15000, maximumAge: 60000}); // 시험이라 좌표는 넘기지 않음
+  }),
+};
+const MAY_ASK = {device: Object.keys(ASKS)};
+
 // 하루가 미니앱 자리에 대신 띄워 주는 바깥 화면. 미니앱은 번호와 자리만 넘기고, 주소는 여기서 만듦
 const VIEWS = {
   youtube: {
@@ -41,6 +76,10 @@ export function openMini(place, app, {onLeave = () => {}} = {}) {
     look: async what => {
       if (!Object.hasOwn(LOOKS, String(what))) throw new Error('이 미니앱에 허락하지 않은 자료예요.');
       return LOOKS[what]();
+    },
+    ask: async ({what, arg} = {}) => {
+      if (!(MAY_ASK[app] || []).includes(what)) throw new Error('이 미니앱에 허락하지 않은 기능이에요.');
+      return ASKS[what](arg);
     },
   };
   // 바깥 화면을 얹는 미니앱은 틀을 내용 길이만큼 늘이고 스크롤은 하루 화면(place)이 함 → 재생기가 글과 어긋나지 않고 같이 움직임

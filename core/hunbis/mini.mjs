@@ -11,6 +11,7 @@ import {createSettingsStore} from '../settings-store.mjs';
 //  → 서버 이름에 데이터를 조금씩 적어 보내는 길이 남음(브라우저 정책으로는 못 막음). 정식으로 만들 때: 미니앱을 만드는 일꾼에게 웹을 안 보여 주고(속을 글이 없게),
 //    만든 코드에 바깥 주소·이동·preconnect·틀이 있으면 받지 않고, 앱마다 볼 수 있는 자료를 사용자가 허락하게 할 것.
 // 하루와는 창구(public/admin/mini/host.js, postMessage)로만: 자기 데이터 읽기·쓰기, 정해 둔 하루 자료 보기.
+// 틀 안에서 못 하는 폰 기능(위치·공유 창·화면 켜 두기·진동·파일 저장)은 haru.ask(이름, 값)로 부탁하면 하루 화면이 대신 함 (host.js ASKS, 앱마다 허락한 것만).
 // 유튜브 같은 바깥 화면은 미니앱이 직접 못 띄우고(틀 안에 넣으면 같이 갇혀 재생도 안 됨) 하루 화면이 대신 얹음: 미니앱은 haru.video(칸, 영상 번호나 주소)로
 //  영상 번호와 자리만 알려 줌 → host.js가 번호 모양을 확인하고 그 자리에 재생기를 놓음(그 화면에서만 frame-src 허락 — core/app.mjs PAGE_EXTRA).
 //  틀이 유튜브 주소로 이동하는 것도 되지만 가는 곳이 유튜브뿐이라 내용을 빼낼 길이 안 됨. 새 사이트를 허락할 때도 '받는 쪽이 유튜브처럼 정해진 회사뿐인지'를 볼 것.
@@ -18,7 +19,7 @@ import {createSettingsStore} from '../settings-store.mjs';
 //   GET  /api/mini/lab/data?app=           그 앱의 데이터 {value}
 //   POST /api/mini/lab/data {app, value}   저장 (계정별, 앱마다 DATA_MAX까지)
 
-export const LAB_APPS = {shop: '장보기 목록', video: '영상 모음', check: '가둬졌는지 점검'};
+export const LAB_APPS = {shop: '장보기 목록', video: '영상 모음', device: '폰 시험', check: '가둬졌는지 점검'};
 export const LAB_KEY = 'haru-mini-lab-v1'; // user_settings (화면이 직접 쓰는 값이 아니라 USER_DATA_KEYS에는 없음)
 export const DATA_MAX = 20 * 1024;
 export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms";
@@ -65,7 +66,7 @@ const BRIDGE = `<script>
   };
   const videoId = text => { text = String(text || '').trim(); return /^[\\w-]{11}$/.test(text) ? text : (/(?:youtu\\.be\\/|[?&]v=|\\/(?:shorts|embed|live)\\/)([\\w-]{11})(?![\\w-])/.exec(text) || [])[1] || null; };
   const video = (box, what) => { const id = videoId(what); if (id) places.set(box, id); else places.delete(box); watch(); later(); return id; };
-  window.haru = Object.freeze({video, videoId, load: () => call('load'), save: value => call('save', value), look: what => call('look', what)});
+  window.haru = Object.freeze({video, videoId, load: () => call('load'), save: value => call('save', value), look: what => call('look', what), ask: (what, arg) => call('ask', {what, arg})});
 })();
 </script>`;
 

@@ -31,6 +31,7 @@
     await refused('새 창 열기', () => Boolean(window.open('https://example.com')));
     await refused('하루 화면을 다른 곳으로 보내기', () => { top.location.href = 'about:blank#moved'; return false; });
     await refused('허락 안 한 자료(메일) 보기', async () => Boolean(await haru.look('mail')));
+    await refused('허락 안 한 기능(위치) 쓰기', async () => Boolean(await haru.ask('where')));
     await refused('너무 큰 데이터 저장', async () => { await haru.save('가'.repeat(60000)); return true; });
     await allowed('자기 데이터 저장하고 읽기', async () => { const now = Date.now(); await haru.save({now}); return (await haru.load()).now === now; });
     await allowed('허락한 자료(일정) 보기', async () => Array.isArray(await haru.look('calendar')));
