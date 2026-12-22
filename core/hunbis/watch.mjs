@@ -6,6 +6,8 @@ import {ApiError} from '../errors.mjs';
 // mine(하루 앱 안의 내 자료 — 예전 '먼저 챙기기'): 걸어 둔 대화에서 하루에게 직접 묻되 그 차례에는 **보는 도구만** 쓸 수 있음 — 안내 글이 아니라 코드가 막음
 //   (messenger.report의 readOnly → server.mjs talk.readOnly → core/hunbis/mcp.mjs가 readOnly 표시가 없는 도구를 거절: 만들기·고치기·지우기·보내기·작업 시작 모두 안 됨).
 //   알릴 것이 없으면 하루가 답 끝에 '[알릴 것 없음]'을 적고, 그 답은 대화에 올리지 않음(알림도 없음, 마지막 확인 결과로만 남김).
+// 하루에게 묻는 것은 둘 다 걸어 둔 대화의 세션이 아니라 한 번 쓰고 버리는 세션에서(messenger.report의 apart, 2026-12-21 — 확인할 때마다 묻는 글·도구 결과가 대화의 기억에 쌓이지 않게).
+//   지난번 확인 결과는 서버가 넘기므로 대화의 기억이 필요 없고, 올라간 알림 글은 사용자가 그 대화에서 다음 말을 할 때 서버가 하루에게 함께 넘깁니다.
 // 사용자에게는 하루 하나만 보입니다. 확인하다 로그인이 필요해지면 평소처럼 [로그인 화면 열기]로 알리고 그 모니터링은 멈춰 둡니다.
 
 export const WATCH_SOURCE = 'watch';
@@ -90,7 +92,7 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
     let said = '';
     const posted = await post({
       account, conversationId: conversation.id, prompt: found ? `${hint}\n\n${found}` : hint, fallback: '', head: `**모니터링 · ${name}**`, kind: 'watch', quiet,
-      readOnly: true, skip: text => { said = String(text || '').trim(); return !said || said.includes(NO_ALERT); },
+      apart: true, readOnly: true, skip: text => { said = String(text || '').trim(); return !said || said.includes(NO_ALERT); },
     });
     // 하루에게 물었는데 답이 아예 오지 않음(asked false — 사용 한도·연결 끊김 등) → 모델 문제로 알림(세지 않음)
     if (!posted?.ok) return {ok: false, model: Boolean(posted && !posted.asked), error: '확인하지 못했어요.', conversationId: conversation.id};
@@ -111,7 +113,7 @@ export function createWatcher({messenger, work, prefetch = null, now = Date.now,
     // 알릴 일: 걸어 둔 대화에 올림
     const conversation = talkOf(account, conversationId, name);
     const head = `**모니터링 · ${name}**`;
-    const base = {account, conversationId: conversation.id, head, kind: 'watch', quiet, fallback: `${head}\n\n${text}${login ? '\n\n[로그인 화면 열기]' : ''}`};
+    const base = {account, conversationId: conversation.id, head, kind: 'watch', quiet, apart: true, fallback: `${head}\n\n${text}${login ? '\n\n[로그인 화면 열기]' : ''}`};
     const posted = await post({...base, prompt: alertPrompt({id, name, task, text, keep, login})}, {...base, prompt: ''});
     return {ok: true, alert: true, login, text, conversationId: conversation.id, posted: Boolean(posted)};
   };

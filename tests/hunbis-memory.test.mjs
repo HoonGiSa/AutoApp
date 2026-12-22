@@ -150,3 +150,46 @@ test('the memory sheet can list and delete what Haru remembers (own notes only, 
   assert.ok(t.memory.routes.every(r => r.access === 'feature:hunbis' && r.core));
   t.done();
 });
+
+test('background runs ask in a throwaway session, and their posts reach Haru with the user\'s next words', async () => {
+  const {createBriefer} = await import('../core/hunbis/briefing.mjs');
+  const {APART_LEAD, APART_SESSION_PREFIX} = await import('../core/hunbis/messenger.mjs');
+  const db = openDb(':memory:');
+  const dir = mkdtempSync(join(tmpdir(), 'haru-apart-'));
+  const owner = createAccountStore(db).createAccount({email: 'owner@example.com', name: '주인', role: 'admin', features: [], provider: 'google', subject: 'g0'});
+  const calls = [];
+  const forgotten = [];
+  const fetchImpl = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({session: body.user, text: body.input[0].content[0].text});
+    return sse(calls.length === 1 ? '김 부장님 메일이 와 있어요.' : '네, 알겠습니다.');
+  };
+  const messenger = createMessengerRoutes({db, env: {OPENCLAW_GATEWAY_TOKEN: 'gw-test'}, uploadsDir: dir, fetchImpl, memory: createMemory({db}), forgetSession: (agent, session) => forgotten.push(session), log: () => {}});
+  const room = messenger.routes.find(r => r.path === '/api/hunbis/conversations').handle({account: owner}).conversations[0];
+  const session = messenger.store.getConversation(owner.id, room.id).session;
+
+  // 브리핑: 대화의 세션이 아니라 버리는 세션에서 묻고, 끝나면 그 세션을 지움
+  await createBriefer({messenger})({account: owner, text: '메일 알려 줘', title: '아침 브리핑', conversationId: room.id});
+  assert.ok(calls[0].session.startsWith(APART_SESSION_PREFIX) && calls[0].session !== session);
+  assert.deepEqual(forgotten, [calls[0].session]);
+  assert.ok(!calls[0].text.includes(APART_LEAD));
+
+  // 사용자의 다음 말: 대화의 세션으로 가고, 뒤에서 올린 글이 함께 감 (화면에 남는 사용자 글은 그대로)
+  const chat = await messenger.startChat({account: owner, conversation: messenger.store.getConversation(owner.id, room.id), text: '그 메일 뭐야?', files: [], source: 'app'});
+  await chat.run();
+  assert.equal(calls[1].session, session);
+  assert.ok(calls[1].text.includes(APART_LEAD) && calls[1].text.includes('**아침 브리핑**\n\n김 부장님 메일이 와 있어요.') && calls[1].text.endsWith('그 메일 뭐야?'));
+  assert.equal(chat.user.text, '그 메일 뭐야?');
+
+  // 한 번 넘긴 글은 다시 넘기지 않음
+  const again = await messenger.startChat({account: owner, conversation: messenger.store.getConversation(owner.id, room.id), text: '고마워', files: [], source: 'app'});
+  await again.run();
+  assert.ok(!calls[2].text.includes(APART_LEAD));
+
+  // 하루가 답하지 못해 서버가 그대로 올린 글도 대화의 기억에 없으니 다음에 넘김. 대화의 세션으로 묻는 결과 글(작업 결과)에도 함께 감
+  await messenger.report({account: owner, conversationId: room.id, prompt: '', fallback: '모니터링 결과: 가격이 내렸어요.'});
+  await messenger.report({account: owner, conversationId: room.id, prompt: '[작업 결과] 끝', fallback: '끝'});
+  assert.equal(calls[3].session, session);
+  assert.ok(calls[3].text.includes('가격이 내렸어요.') && calls[3].text.endsWith('[작업 결과] 끝'));
+  rmSync(dir, {recursive: true, force: true});
+});

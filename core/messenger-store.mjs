@@ -110,6 +110,18 @@ export function createMessengerStore(db) {
       run('UPDATE chat_messages SET text = ?, status = ? WHERE id = ?', text, status, id);
     },
 
+    // 뒤에서 올린 글(브리핑·모니터링 결과 — 대화의 오픈클로 세션이 모르는 글) 표시, 아직 하루에게 넘기지 않은 것 목록(오래된 것부터), 넘긴 뒤 지우기
+    markApart(id) {
+      run('UPDATE chat_messages SET apart = 1 WHERE id = ?', id);
+    },
+    apartMessages(userId, conversationId, limit = 5) {
+      return all("SELECT * FROM chat_messages WHERE user_id = ? AND conversation_id = ? AND apart = 1 AND status = 'done' ORDER BY created_at DESC, rowid DESC LIMIT ?", userId, conversationId, limit)
+        .reverse().map(row => toMessage(row));
+    },
+    clearApart(userId, conversationId, until) {
+      run('UPDATE chat_messages SET apart = 0 WHERE user_id = ? AND conversation_id = ? AND apart = 1 AND created_at <= ?', userId, conversationId, until);
+    },
+
     getMessage(userId, id) {
       const row = one('SELECT * FROM chat_messages WHERE id = ? AND user_id = ?', id, userId);
       return row ? toMessage(row, filesOf([row.id]).get(row.id) || []) : null;

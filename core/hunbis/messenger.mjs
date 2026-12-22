@@ -71,6 +71,13 @@ export const WAKE_SKIP_MS = 3 * 60 * 1000; // 이 안에 쓴 비서는 아직 �
 // 알림용 글: 마크다운 기호를 걷어 낸 한 줄
 const isImage = mime => IMAGE_TYPES.includes(mime);
 const SEARCH_MAX = 100;
+// 뒤에서 올린 글(브리핑·모니터링 결과)을 하루에게 넘길 때: 최근 몇 개, 하나에 몇 자, 모두 합쳐 몇 자까지
+export const APART_SESSION_PREFIX = 'haru-bg-';
+const APART_POSTS = 5;
+const APART_EACH = 3000;
+const APART_TOTAL = 8000;
+export const APART_LEAD = '[하루가 뒤에서 올린 글] 아래는 예약된 일(브리핑·모니터링)의 결과로 하루가 이 대화에 올린 글이에요. 사용자는 화면에서 이 글을 봤지만 이 대화의 기억에는 없어서 하루 서버가 알려 드려요. 사용자가 이 글에 대해 물으면 하루 자신이 올린 글로 알고 답하세요.';
+const stamp = at => new Date(at + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' '); // 한국 시간 MM-DD HH:MM
 const LINKS_MAX = 200;
 
 // 글에서 링크 찾기: 마크다운 링크 [이름](주소)와 그냥 적힌 주소. 같은 주소는 최근 것 하나만.
@@ -230,7 +237,8 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   async function startChat({account, conversation: existing, text, files = [], source, hint = ''}) {
     // 하루 비서 대화면 그 대화의 안내와 기억해 둔 것을 앞머리에 (하루에게만 보임 — 대화가 압축돼도 잊지 않게 매번 붙임)
     // turnNote: 이번 말에 대해 서버가 확인한 사실(승인 요청 바로 다음의 "승인"이라는 말 — core/hunbis/work.mjs), 하루에게만 보임
-    const lead = [hint, existing ? turnNote(account.id, existing.id, text) : '', memory && existing?.source === ROOM_SOURCE ? memory.hint(account.id) : ''].filter(Boolean).join('\n\n');
+    const note = existing ? apartNote(account.id, existing.id) : {text: '', until: 0};
+    const lead = [hint, existing ? turnNote(account.id, existing.id, text) : '', memory && existing?.source === ROOM_SOURCE ? memory.hint(account.id) : '', note.text].filter(Boolean).join('\n\n');
     const content = await buildContent(account.id, text, files, lead);
     // 이어 묻기('오늘이랑 비교해줘', '부산은?')를 알아듣도록 같은 대화의 바로 앞 질문 (미리 챙기기가 씀)
     const before = existing ? store.listMessages(account.id, existing.id, {limit: 4}).messages.filter(m => m.role === 'user').at(-1) : null;
@@ -262,6 +270,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
         // 음성 대화: 하루가 '대화를 마치려는 말'이라고 판단해 [대화 끝]을 붙였으면 떼고 end로 알림
         const {text: saved, end} = hint ? splitEndMark(answer || said) : {text: answer || said, end: false};
         store.finishMessage(reply.id, {text: saved, status: 'done'});
+        if (note.until) store.clearApart(account.id, conversation.id, note.until);
         if (autoTitle && !existing) retitle(account, conversation, text, saved);
         // started: 이 답에서 뒤 작업을 시작함(sayNow로 시작 말을 먼저 보냄) → 이 답은 알림을 안 보냄(결과 글이 올라올 때 알림)
         return {ok: true, end, started: Boolean(said), reply: store.getMessage(account.id, reply.id)};
@@ -296,6 +305,22 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   let workCount = () => 0;
   let workList = () => []; // 그 대화에서 하는 중인 작업들 [{id, task, startedAt}] (화면의 작업 카드)
 
+  // 뒤에서 올린 글(브리핑·모니터링 결과)을 그 대화의 하루에게 넘길 앞머리. 그 글들은 따로 세션에서 만들어 대화의 세션(하루의 대화 기억)에는 없음
+  // → 사용자가 그 대화에서 다음 말을 할 때 함께 넘겨 '아까 브리핑에서 말한 그 메일'을 알아듣게 함. 넘긴 뒤(답이 오면) 표시를 지움
+  function apartNote(userId, conversationId) {
+    const posts = store.apartMessages(userId, conversationId, APART_POSTS);
+    if (!posts.length) return {text: '', until: 0};
+    let room = APART_TOTAL;
+    const parts = [];
+    for (const post of posts.slice().reverse()) { // 최근 것부터 자리를 줌
+      const body = post.text.length > APART_EACH ? `${post.text.slice(0, APART_EACH)}…(뒤는 줄임)` : post.text;
+      if (body.length > room) break;
+      room -= body.length;
+      parts.unshift(`(${stamp(post.createdAt)}에 올린 글)\n${body}`);
+    }
+    return {text: parts.length ? `${APART_LEAD}\n\n${parts.join('\n\n')}` : '', until: posts.at(-1).createdAt};
+  }
+
   // 하루 서버가 시켜서 하루가 먼저 말하기 (뒤 작업 결과 알리기, work.mjs). 사용자 글 없이 하루 글만 대화에 올림.
   // prompt를 하루에게 보내 받은 답을 올리고, prompt가 비었거나 하루가 답하지 못하면 fallback을 그대로 올림.
   // files [{name, mime, data}]: 그 글에 붙일 첨부(작업이 만든 파일). 형식·크기 검사는 부르는 쪽이 함.
@@ -303,8 +328,9 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
   // append: 하루의 답 바로 아래에 그대로 붙일 글(긴 작업 결과 — 하루가 통째로 다시 쓰느라 몇 분 걸리지 않게, work.mjs)
   // head: 답 맨 위에 그대로 붙일 줄(무슨 결과인지). quiet: 알림을 보내지 않음(부르는 쪽이 따로 보냄). 돌려주는 asked = 하루가 실제로 답했는지
   // kind: 알림 제목에 쓰는 결과 종류 — 'done'(작업이 끝남) · 'failed'(끝내지 못함). 승인·로그인이 필요한 결과는 글의 표시를 보고 알림이 스스로 구분(noticeLead)
+  // apart: 이 대화의 세션이 아니라 한 번 쓰고 버리는 세션에서 물음(브리핑·모니터링 — 대화의 기억에 묻는 글·도구 결과가 쌓이지 않게). 올린 글은 표시해 두었다가 사용자의 다음 말과 함께 하루에게 넘김(apartNote)
   // readOnly: 이 차례에는 하루가 보는 도구만 쓸 수 있음(MCP가 막음 — 먼저 챙기기). skip(답): true면 글을 올리지 않고 지움(알릴 것이 없다는 답) → {skipped: true}
-  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = '', readOnly = false, skip = null}) {
+  async function report({account: given, conversationId, prompt, fallback, files = [], append = '', head = '', quiet = false, kind = '', readOnly = false, skip = null, apart = false}) {
     const account = accounts.getAccount(given.id);
     const conversation = account && account.status === 'active' && canUse(account, HUNBIS) ? store.getConversation(account.id, conversationId) : null;
     if (!conversation) return null;
@@ -317,16 +343,21 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
     if (readOnly) lookOnlyIds.add(reply.id);
     // 하루 비서 대화면 기억해 둔 것을 함께 (되풀이 작업·작업 결과도 사용자가 정한 방식대로)
     const lead = memory && conversation.source === ROOM_SOURCE ? `${memory.hint(account.id)}\n\n` : '';
+    // 따로 세션에서 묻지 않는 글(작업 결과 등)은 대화의 세션으로 가므로, 그동안 뒤에서 올린 글도 함께 넘김
+    const note = apart ? {text: '', until: 0} : apartNote(account.id, conversation.id);
+    const session = apart ? `${APART_SESSION_PREFIX}${randomBytes(6).toString('hex')}` : conversation.session;
     if (prompt) {
       lastUsed.set(agentId, Infinity);
       try {
-        text = await askHunbis({settings, agentId, session: conversation.session, content: [{type: 'input_text', text: lead + prompt}], fetchImpl});
+        text = await askHunbis({settings, agentId, session, content: [{type: 'input_text', text: lead + (note.text ? `${note.text}\n\n` : '') + prompt}], fetchImpl});
         asked = true;
+        if (note.until) store.clearApart(account.id, conversation.id, note.until);
         skipped = Boolean(skip?.(text));
         if (head) text = `${head}\n\n${text.trim()}`;
         if (append) text = `${text.trim()}\n\n${append}`;
       } catch { /* 하루가 정리하지 못하면 결과 글을 그대로 */ } finally {
         lastUsed.set(agentId, now());
+        if (apart) forgetSession(agentId, session); // 버리는 세션 (오픈클로 쪽에 대화로 남기지 않음)
       }
     }
     lookOnlyIds.delete(reply.id);
@@ -342,6 +373,7 @@ export function createMessengerRoutes({db, env = process.env, uploadsDir = env.H
       store.attachFiles(reply.id, [saved.id]);
     }
     store.finishMessage(reply.id, {text, status: 'done'});
+    if (apart || !asked) store.markApart(reply.id); // 대화의 세션은 이 글을 모름(따로 세션에서 만들었거나 하루가 답하지 못해 서버가 그대로 올림) → 사용자의 다음 말과 함께 넘김
     const result = {ok: true, asked, reply: store.getMessage(account.id, reply.id)};
     // 매번 울리도록 꼬리표에 시각을 넣음 (같은 꼬리표면 폰에 남은 지난 알림이 소리 없이 내용만 바뀜)
     if (!quiet && !isWatching(account.id)) notifyReply(account, conversation, result, `hunbis-work-${reply.id}`, kind);
