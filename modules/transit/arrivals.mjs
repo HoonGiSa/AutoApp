@@ -1,7 +1,10 @@
 // 승차 지점의 실시간 도착정보: 서울 지하철, 서울 버스, 경기 버스, 인천 버스.
 // 1) arrivalTargets: ODsay 경로 구간에서 조회 대상을 만듭니다.
 // 2) parse*: 각 기관 응답에서 같은 노선·같은 방향의 도착정보만 골라냅니다.
+//    지하철은 이미 떠난 열차가 자리를 차지해 두 대가 안 되면 열차 위치로 다음 열차를 채웁니다 (train-positions.mjs).
 // 3) createArrivalService: 키 확인, 30초 캐시, 오류 정리를 맡습니다.
+
+import {comingTrains, secondsAway, stationIds, trainNumber} from './train-positions.mjs';
 
 const array = v => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const number = v => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null);
@@ -57,6 +60,9 @@ export function arrivalTargets(segment) {
   });
 }
 
+const atStation = (row, target) => String(row.subwayId) === target.lineId && stationName(row.statnNm) === stationName(target.station);
+const sameWay = (row, target) => Boolean(target.nextStation) && nextStationName(row.trainLineNm) === stationName(target.nextStation);
+
 export function parseSubway(data, target) {
   const code = data.errorMessage?.code || data.RESULT?.CODE;
   if (code === 'INFO-200') return [];
@@ -67,11 +73,7 @@ export function parseSubway(data, target) {
   // 지선 종착역과 급행 정차 여부는 탑승 전에 따로 확인해야 합니다.
   // arvlCd 2는 이미 출발한 열차입니다.
   return data.realtimeArrivalList
-    .filter(r => String(r.subwayId) === target.lineId
-      && stationName(r.statnNm) === stationName(target.station)
-      && target.nextStation
-      && nextStationName(r.trainLineNm) === stationName(target.nextStation)
-      && String(r.arvlCd) !== '2')
+    .filter(r => atStation(r, target) && sameWay(r, target) && String(r.arvlCd) !== '2')
     .map(r => {
       const arrival = {
         message: r.arvlMsg2 || '도착시간 정보 없음',
@@ -80,6 +82,7 @@ export function parseSubway(data, target) {
         kind: r.btrainSttus || '열차',
         sourceTime: r.recptnDt || null,
         away: stationsAway(r),
+        train: trainNumber(r.btrainNo),
         note: '같은 진행 방향의 열차입니다. 종착역·급행 정차 여부는 탑승 전 확인하세요.',
       };
       // 'N분 후'·'[N]번째 전역'처럼 시간이 흐르면 틀려지는 문구는 settle()이 지금 시각에 맞춰 다시 씀
@@ -98,6 +101,31 @@ export function parseSubway(data, target) {
     .map((arrival, index) => ({arrival, index}))
     .sort((a, b) => (a.arrival.away ?? 999) - (b.arrival.away ?? 999) || a.index - b.index)
     .map(item => item.arrival);
+}
+
+// 보여 줄 두 대가 안 되면 열차 위치에서 그 뒤에 오는 열차를 찾아 채움. 못 찾으면 있는 것만 그대로
+const SHOWN = 2;
+async function fillSubway(arrivals, data, target, positionsOf, now) {
+  if (arrivals.length >= SHOWN || arrivals.some(arrival => arrival.away === null)) return;
+  const ids = stationIds((data.realtimeArrivalList || []).filter(row => atStation(row, target)), row => sameWay(row, target));
+  if (!ids) return;
+  const known = new Set(arrivals.map(arrival => arrival.train));
+  const last = arrivals.at(-1)?.away ?? 0;
+  const trains = comingTrains(await positionsOf(target.lineId), ids, now).filter(train => train.away > last && !known.has(train.number));
+  for (const train of trains.slice(0, SHOWN - arrivals.length)) {
+    const age = Math.max(0, (now - sourceMs(train.sourceTime)) / 1000);
+    arrivals.push({
+      message: '',
+      seconds: Math.round(Math.max(secondsAway(train, target.lineId), train.away * 60 + age)), // 자료가 오래돼도 한 정거장에 1분보다 빠르게는 안 봄
+      destination: train.destination,
+      kind: '일반',
+      sourceTime: train.sourceTime,
+      away: train.away,
+      train: train.number,
+      remake: {place: train.name},
+      note: '열차 위치로 어림한 시간이에요. 종착역은 탑승 전 확인하세요.',
+    });
+  }
 }
 
 // 이 역까지 몇 정거장 남았는지: ordkey = 방향 1자리 + 순서 1자리 + 남은 정거장 3자리 + 행선지 + 급행 여부. 못 읽으면 null
@@ -256,6 +284,7 @@ function settle(arrivals, now) {
   for (const arrival of arrivals) {
     const {remake} = arrival;
     delete arrival.remake;
+    delete arrival.train;
     const made = sourceMs(arrival.sourceTime);
     // 정거장 수 어림은 받은 시각 기준으로 잰 값이라 그대로 둠
     if (arrival.seconds > 0 && !remake?.away && Number.isFinite(made) && now > made) arrival.seconds = Math.max(0, Math.round(arrival.seconds - (now - made) / 1000));
@@ -275,17 +304,36 @@ async function fetchXml(url) {
 
 export function createArrivalService({env = process.env, fetchJson, fetchText = fetchXml, now = () => Date.now()}) {
   const cache = new Map();
+  const positions = new Map(); // 호선마다 열차 위치 (같은 때 여러 역이 물어도 한 번)
+
+  function positionsOf(lineId) {
+    const previous = positions.get(lineId);
+    if (previous && now() - previous.time < CACHE_MS) return previous.promise;
+    const line = encodeURIComponent(`${Number(lineId) - 1000}호선`);
+    const promise = Promise.resolve(fetchJson(new URL(`http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(keyOf('subway'))}/json/realtimePosition/0/300/${line}`)))
+      .then(data => array(data?.realtimePositionList));
+    positions.set(lineId, {time: now(), promise});
+    return promise;
+  }
+
+  function keyOf(provider) {
+    const secret = env[KEY_NAMES[provider]];
+    try {
+      return decodeURIComponent(secret); // 공공데이터포털의 인코딩된 키도 받습니다.
+    } catch {
+      return secret;
+    }
+  }
 
   async function query(target) {
     const base = {...target, arrivals: [], queriedAt: null};
     try {
-      let secret = env[KEY_NAMES[target.provider]];
-      try {
-        secret = decodeURIComponent(secret); // 공공데이터포털의 인코딩된 키도 받습니다.
-      } catch {}
-      const {url, parse, text} = requestFor(target, secret);
-      const arrivals = parse(await (text ? fetchText(url) : fetchJson(url)), target);
+      const {url, parse, text} = requestFor(target, keyOf(target.provider));
+      const data = await (text ? fetchText(url) : fetchJson(url));
+      const arrivals = parse(data, target);
       markStale(arrivals, now());
+      // 채우지 못해도(위치 API 오류 등) 받은 도착정보는 그대로 보여 줌
+      if (target.provider === 'subway') await fillSubway(arrivals, data, target, positionsOf, now()).catch(() => {});
       settle(arrivals, now());
       return {
         ...base,
