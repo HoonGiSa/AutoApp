@@ -156,6 +156,37 @@ export function createMessengerStore(db) {
         .map(row => ({id: row.id, createdAt: row.created_at}));
     },
 
+    // 지난 대화 찾아보기 (그 계정의 모든 대화, core/hunbis/recall.mjs): 낱말이 모두(all) 또는 하나라도 든 글을 최근 것부터.
+    // since ≤ 시각 < until. except {conversationId, since}: 그 대화의 그 시각부터의 글은 뺌(방금 한 질문)
+    findMessages(userId, {words = [], all: every = true, since = null, until = null, except = null, limit = 10}) {
+      const where = ["m.user_id = ?", "m.status != 'pending'", "m.text != ''"];
+      const params = [userId];
+      if (since !== null) { where.push('m.created_at >= ?'); params.push(since); }
+      if (until !== null) { where.push('m.created_at < ?'); params.push(until); }
+      if (except) { where.push('NOT (m.conversation_id = ? AND m.created_at >= ?)'); params.push(except.conversationId, except.since); }
+      if (words.length) {
+        where.push(`(${words.map(() => "m.text LIKE ? ESCAPE '\\'").join(every ? ' AND ' : ' OR ')})`);
+        params.push(...words.map(word => `%${word.replace(/[\\%_]/g, ch => '\\' + ch)}%`));
+      }
+      const from = `FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id WHERE ${where.join(' AND ')}`;
+      return {
+        total: one(`SELECT COUNT(*) AS n ${from}`, ...params).n,
+        messages: all(`SELECT m.*, c.title ${from} ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`, ...params, limit).map(row => ({...toMessage(row), title: row.title})),
+      };
+    },
+    // 글 하나의 같은 대화 앞뒤 글 count개씩 (시간순)
+    messagesAround(userId, id, count) {
+      const row = one('SELECT m.rowid AS seq, m.*, c.title FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id WHERE m.id = ? AND m.user_id = ?', id, userId);
+      if (!row) return {title: '', before: [], after: []};
+      const side = (sign, order) => all(`SELECT * FROM chat_messages WHERE user_id = ? AND conversation_id = ? AND status != 'pending'
+        AND (created_at, rowid) ${sign} (?, ?) ORDER BY created_at ${order}, rowid ${order} LIMIT ?`, userId, row.conversation_id, row.created_at, row.seq, count);
+      const before = side('<', 'DESC').reverse();
+      const after = side('>', 'ASC');
+      const files = filesOf([...before, ...after].map(r => r.id));
+      const shape = r => toMessage(r, files.get(r.id) || []);
+      return {title: row.title, before: before.map(shape), after: after.map(shape)};
+    },
+
     // 서랍용 (한 대화 안): 글에 붙은 첨부(최근 것부터, 보낸 시각 포함)와 최근 글(링크 찾기용)
     sentFiles(userId, conversationId, limit = 500) {
       return all(`SELECT f.*, m.created_at AS sent_at FROM chat_files f JOIN chat_messages m ON m.id = f.message_id

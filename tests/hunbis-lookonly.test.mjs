@@ -7,6 +7,7 @@ import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {collectTools, createMcpRoutes, LOOK_ONLY} from '../core/hunbis/mcp.mjs';
 import {createMemory} from '../core/hunbis/memory.mjs';
+import {createRecall} from '../core/hunbis/recall.mjs';
 import {createMessengerRoutes} from '../core/hunbis/messenger.mjs';
 import {createModules} from '../modules/index.mjs';
 import {createMail} from '../core/mail/service.mjs';
@@ -47,9 +48,9 @@ test('which real tools are look-only: none that makes, changes, deletes, sends o
   const dir = mkdtempSync(join(tmpdir(), 'haru-look-'));
   const messenger = createMessengerRoutes({db, env: ENV, uploadsDir: dir, log: () => {}});
   const modules = createModules({env: {}, db, accounts: {get: id => store.getAccount(id), list: () => []}, notify: async () => 0});
-  const all = collectTools([...modules, createWork({messenger, env: ENV, log: () => {}}).toolModule, createMemory({db}).toolModule, createMail({db, env: {HARU_MAIL_KEY_FILE: join(dir, 'key.json')}}).toolModule]);
+  const all = collectTools([...modules, createWork({messenger, env: ENV, log: () => {}}).toolModule, createMemory({db}).toolModule, createRecall({db}).toolModule, createMail({db, env: {HARU_MAIL_KEY_FILE: join(dir, 'key.json')}}).toolModule]);
   const open = all.filter(tool => tool.readOnly).map(tool => tool.fullName).sort();
-  assert.deepEqual(open, ['calendar_calendars', 'calendar_events', 'calendar_lunar', 'hunbis_mail_boxes', 'hunbis_mail_read', 'hunbis_mail_search', 'hunbis_memory_list', 'hunbis_work_list',
+  assert.deepEqual(open, ['calendar_calendars', 'calendar_events', 'calendar_lunar', 'hunbis_mail_boxes', 'hunbis_mail_read', 'hunbis_mail_search', 'hunbis_memory_list', 'hunbis_talk_read', 'hunbis_talk_search', 'hunbis_work_list',
     'schedule_briefing_list', 'schedule_list', 'schedule_watch_list', 'transit_saved_trips', 'weather_past', 'weather_weather']);
   assert.ok(all.length > open.length + 15);
   rmSync(dir, {recursive: true, force: true});
