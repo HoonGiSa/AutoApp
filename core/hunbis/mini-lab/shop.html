@@ -1,0 +1,42 @@
+<style>
+  :root { color-scheme: light; --bg: #fbf7f2; --card: #fff; --text: #2d2926; --sub: #7a716a; --main: #2b7a57; --soft: #d9f2e6; }
+  [data-theme=dark] { color-scheme: dark; --bg: #171412; --card: #24201d; --text: #f5efe9; --sub: #b8aea6; --main: #9fe0c1; --soft: #1d3a2e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 12px; font-size: 20px; }
+  form { display: flex; gap: 8px; margin-bottom: 14px; }
+  input[type=text] { flex: 1; min-width: 0; padding: 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--text); font: inherit; }
+  button { padding: 0 16px; border: 0; border-radius: 12px; background: var(--main); color: var(--bg); font: inherit; font-weight: 700; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 12px; padding: 14px; margin-bottom: 8px; border-radius: 14px; background: var(--card); }
+  li.done span { color: var(--sub); text-decoration: line-through; }
+  li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  li input { width: 22px; height: 22px; accent-color: var(--main); }
+  li button { padding: 4px 10px; background: none; color: var(--sub); font-weight: 400; }
+  .week { margin: 18px 0 0; padding: 14px; border-radius: 14px; background: var(--soft); font-size: 14px; }
+  .note { color: var(--sub); font-size: 13px; }
+</style>
+<body>
+  <h1>장보기 목록</h1>
+  <form id="add"><input id="name" type="text" placeholder="살 것" autocomplete="off" enterkeyhint="done"><button>추가</button></form>
+  <ul id="list"></ul>
+  <p class="note" id="note">불러오는 중…</p>
+  <div class="week" id="week">이번 주 일정을 보는 중…</div>
+<script>
+  let items = [];
+  const $ = id => document.getElementById(id);
+  const save = async () => { try { await haru.save(items); $('note').textContent = '저장했어요.'; } catch (e) { $('note').textContent = '저장하지 못했어요: ' + e.message; } };
+  function draw() {
+    $('list').replaceChildren(...items.map((item, i) => {
+      const li = document.createElement('li'); li.className = item.done ? 'done' : '';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = item.done; box.setAttribute('aria-label', item.name); box.onchange = () => { item.done = box.checked; draw(); save(); };
+      const name = document.createElement('span'); name.textContent = item.name;
+      const del = document.createElement('button'); del.textContent = '지우기'; del.onclick = () => { items.splice(i, 1); draw(); save(); };
+      li.append(box, name, del); return li;
+    }));
+  }
+  $('add').onsubmit = event => { event.preventDefault(); const name = $('name').value.trim(); if (!name) return; items.unshift({name, done: false}); $('name').value = ''; draw(); save(); };
+  haru.load().then(value => { items = Array.isArray(value) ? value : []; draw(); $('note').textContent = items.length ? '지난번 목록이에요.' : '살 것을 적어 보세요.'; }).catch(e => { $('note').textContent = e.message; });
+  haru.look('calendar').then(events => { $('week').textContent = events.length ? '이번 주 일정: ' + events.map(e => e.day + ' ' + e.title).join(' · ') : '이번 주에는 일정이 없어요.'; }).catch(e => { $('week').textContent = '일정을 보지 못했어요: ' + e.message; });
+</script>
+</body>

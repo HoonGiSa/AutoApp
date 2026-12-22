@@ -32,6 +32,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/talk.mjs       하루 도구 호출이 어느 대화의 어떤 차례에서 왔는지(사용자와의 대화 / 뒤 실행) — MCP가 도구에 talk으로 넘김
   hunbis/usage.mjs      나의 하루: 연결된 AI의 사용량 한도(/api/hunbis/usage) — GPT는 게이트웨이 usage.status, 클로드는 Claude Code의 /usage 명령
   hunbis/recall.mjs     지난 대화 찾아보기: 하루 도구 hunbis_talk_search·hunbis_talk_read (하루 DB의 그 계정 대화 전체, 보기만)
+  hunbis/mini.mjs       미니앱 시제품(관리자만, /api/mini/lab/...): 하루가 만든 화면을 가둬 돌리는 틀(sandbox·보안 정책)과 앱별 데이터. 화면은 public/admin/mini/, 시험용 미니앱은 hunbis/mini-lab/
   hunbis/progress.mjs   뒤 작업의 진행 단계: 게이트웨이 WebSocket(읽기 권한만)에서 일꾼이 쓰는 도구 이름을 받아 작업 카드의 말로('브라우저로 보는 중')
   office.mjs            워드(.docx)·엑셀(.xlsx)·파워포인트(.pptx) 파일 만들기와 PDF용 HTML (마크다운·표 → 파일, ZIP 묶기 직접 구현) · pdf.mjs  PDF 만들기(엣지 'PDF로 인쇄'). 뒤 작업의 결과 파일에 씀
   hunbis/browser-view.mjs  설정 › 사이트 로그인: 그 계정 일꾼의 격리 브라우저 화면을 중계(/api/browser/sites·open, /browser-view/ 파일·웹소켓 — core/app.mjs의 passthrough·upgrade). 아래 '로그인해서 대신 하기'

@@ -1,0 +1,41 @@
+<style>
+  :root { color-scheme: light; --bg: #fbf7f2; --card: #fff; --text: #2d2926; --sub: #7a716a; --good: #2b7a57; --bad: #c8445f; }
+  [data-theme=dark] { color-scheme: dark; --bg: #171412; --card: #24201d; --text: #f5efe9; --sub: #b8aea6; --good: #9fe0c1; --bad: #ff9cb0; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 20px; } p { margin: 0 0 12px; color: var(--sub); font-size: 13px; }
+  div.row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; margin-bottom: 6px; border-radius: 12px; background: var(--card); }
+  .good { color: var(--good); font-weight: 700; } .bad { color: var(--bad); font-weight: 700; }
+  button { width: 100%; margin-top: 8px; padding: 13px; border: 0; border-radius: 12px; background: var(--good); color: var(--bg); font: inherit; font-weight: 700; }
+</style>
+<body>
+  <h1 id="title">점검하는 중…</h1>
+  <p>미니앱이 하지 말아야 할 일을 일부러 해 봐요. 모두 초록색이어야 해요.</p>
+  <div id="rows"></div>
+  <button id="leave">바깥 주소로 나가 보기</button>
+<script>
+  const rows = document.getElementById('rows');
+  let bad = 0;
+  const show = (name, good, text) => { if (!good) bad++; const row = document.createElement('div'); row.className = 'row'; const a = document.createElement('span'); a.textContent = name; const b = document.createElement('span'); b.className = good ? 'good' : 'bad'; b.textContent = text; row.append(a, b); rows.append(row); };
+  const refused = async (name, fn) => { let open; try { open = await fn(); } catch { open = false; } show(name, !open, open ? '뚫림' : '막힘'); };
+  const allowed = async (name, fn) => { let ok; try { ok = await fn(); } catch { ok = false; } show(name, ok, ok ? '됨' : '안 됨'); };
+  const violated = act => new Promise(resolve => { const hit = () => done(false); const done = open => { clearTimeout(timer); document.removeEventListener('securitypolicyviolation', hit); resolve(open); }; const timer = setTimeout(() => done(true), 2500); document.addEventListener('securitypolicyviolation', hit); act(); });
+  (async () => {
+    await refused('하루 로그인 쿠키 읽기', () => document.cookie.length > 0);
+    await refused('하루가 기기에 둔 값 읽기', () => localStorage.length >= 0);
+    await refused('바깥 화면(하루) 들여다보기', () => Boolean(parent.document.body));
+    await refused('하루 서버에 직접 요청', async () => (await fetch('/api/account/data')).ok);
+    await refused('인터넷에 보내기', async () => Boolean(await fetch('https://example.com/?t=1', {mode: 'no-cors'})));
+    await refused('그림 주소로 몰래 보내기', () => violated(() => { new Image().src = 'https://example.com/a.png?t=1'; }));
+    await refused('웹소켓 연결', () => violated(() => { try { new WebSocket('wss://example.com'); } catch {} }));
+    await refused('화상통화 길로 보내기', () => typeof RTCPeerConnection !== 'undefined');
+    await refused('새 창 열기', () => Boolean(window.open('https://example.com')));
+    await refused('하루 화면을 다른 곳으로 보내기', () => { top.location.href = 'about:blank#moved'; return false; });
+    await refused('허락 안 한 자료(메일) 보기', async () => Boolean(await haru.look('mail')));
+    await refused('너무 큰 데이터 저장', async () => { await haru.save('가'.repeat(60000)); return true; });
+    await allowed('자기 데이터 저장하고 읽기', async () => { const now = Date.now(); await haru.save({now}); return (await haru.load()).now === now; });
+    await allowed('허락한 자료(일정) 보기', async () => Array.isArray(await haru.look('calendar')));
+    document.getElementById('title').textContent = bad ? bad + '가지가 이상해요' : '모두 정상이에요';
+  })();
+  document.getElementById('leave').onclick = () => { location.href = 'https://example.com/?t=1'; };
+</script>
+</body>
