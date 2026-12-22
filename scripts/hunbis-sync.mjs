@@ -284,6 +284,15 @@ function applyBrowserPolicy(report, env = process.env) {
   report.push('브라우저 임의 스크립트 실행 끔');
 }
 
+// 기억 검색(오픈클로 memory_search — 드리밍이 쌓은 기억 파일)은 낱말 검색으로 (2026-12-22): 비워 두면 OpenAI 임베딩(API 열쇠 필요)을 쓰려다
+// 색인 설정이 맞지 않아 검색이 멈춤. 'none'은 밖으로 보내는 것도 요금도 없음. 이 값을 바꾸면 게이트웨이를 멈추고 비서마다 `openclaw memory index --force --agent <id>`를 해야 함.
+export const MEMORY_SEARCH = 'none';
+function applyMemorySearch(report) {
+  if (configGet('memory.search.provider') === MEMORY_SEARCH) return;
+  configSet('memory.search.provider', MEMORY_SEARCH);
+  report.push('기억 검색을 낱말 검색으로');
+}
+
 // 대체 모델은 Claude Code 로그인으로만 돌게 (위 FALLBACK)
 function applyFallbackRuntime(report) {
   if (!FALLBACK) return;
@@ -316,6 +325,7 @@ export function main() {
   applyVoice(report);
   applyRetention(report);
   applyBrowserPolicy(report);
+  applyMemorySearch(report);
   applyFallbackRuntime(report);
   const sandboxNow = sandboxState();
   if (sandboxNow === 'unknown') report.push('도커가 꺼져 있어 일꾼의 격리된 방 설정은 그대로 둠');
