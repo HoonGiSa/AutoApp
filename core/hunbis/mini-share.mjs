@@ -12,6 +12,16 @@ export const PEOPLE_MAX = 10;
 // 앱 코드에 알려 주는 사람 표시: 계정 ID 대신 되돌릴 수 없는 짧은 값 (모든 앱에서 같음 → 사본에서도 '누가 했는지'가 이어짐)
 export const personId = userId => createHash('sha256').update(`mini-person:${userId}`).digest('hex').slice(0, 10);
 
+// 사본 이름: '장보기 사본', 이미 있으면 '장보기 사본 (2)', '(3)'… 사본의 사본도 '사본 사본'이 되지 않고 번호만 이어짐
+export function copyName(name, taken, max = 24) {
+  const base = name.replace(/ 사본(?: \(\d+\))?$/, '');
+  for (let n = 1; ; n += 1) {
+    const tail = n === 1 ? ' 사본' : ` 사본 (${n})`;
+    const wanted = base.slice(0, max - tail.length).trimEnd() + tail; // 길면 앞 이름을 줄이고 번호는 남김
+    if (!taken.includes(wanted)) return wanted;
+  }
+}
+
 export function createSharing({store, accounts, notify = null, appsMax, busy, now = Date.now, log = console.log}) {
   const nameOf = userId => accounts.get(userId)?.name || '(없는 사람)';
   const usable = userId => { const account = accounts.get(userId); return Boolean(account && account.status === 'active' && canUse(account, HUNBIS)); };
@@ -65,7 +75,7 @@ export function createSharing({store, accounts, notify = null, appsMax, busy, no
   // 그때까지의 내용이 담긴 앱을 그 사람 것으로
   function copyTo(userId, app) {
     if (store.count(userId) >= appsMax) throw new ApiError(409, `${nameOf(userId)}님의 미니앱이 ${appsMax}개라 사본을 만들 수 없어요.`);
-    return store.create({userId, name: `${app.name} 사본`.slice(0, 24), about: app.about, emoji: app.emoji, hue: app.hue, guide: app.guide, html: app.html, data: app.data, now: now()});
+    return store.create({userId, name: copyName(app.name, store.list(userId).map(one => one.name)), about: app.about, emoji: app.emoji, hue: app.hue, guide: app.guide, html: app.html, data: app.data, now: now()});
   }
   function drop(account, app, member, copy) {
     if (copy && member.status === 'joined') copyTo(member.userId, app);

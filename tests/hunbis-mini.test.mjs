@@ -12,6 +12,7 @@ import {checkCode, parseBuild} from '../core/hunbis/mini-build.mjs';
 import {chartKit} from '../core/hunbis/mini-chart.mjs';
 import {applyChanges, forReading, merge, readySums, summarize} from '../core/hunbis/mini-data.mjs';
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
+import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
 import {createSync} from '../public/hunbis/mini/sync.js';
 import {renderMarkdown} from '../public/hunbis/markdown.js';
@@ -205,6 +206,16 @@ test('sharing: invited, accepted, written together; only the maker changes the a
   assert.deepEqual(t.notices.map(([userId, title]) => [userId === t.me.id ? 'a' : 'b', title]), [['b', '미니앱 초대'], ['a', '미니앱 같이 쓰기']]);
 });
 
+test('copies are numbered so they can be told apart', () => {
+  assert.equal(copyName('장보기', []), '장보기 사본');
+  assert.equal(copyName('장보기', ['장보기 사본', '장보기 사본 (2)']), '장보기 사본 (3)');
+  assert.equal(copyName('장보기 사본 (2)', ['장보기 사본 (2)', '장보기 사본']), '장보기 사본 (3)');
+  const long = '가'.repeat(24);
+  const first = copyName(long, []);
+  const second = copyName(long, [first]);
+  assert.ok(first.length <= 24 && second.length <= 24 && second.endsWith('사본 (2)'));
+});
+
 test('sharing ends from either side; what was written stays; copies only when the maker allows', async () => {
   const t = setup();
   await t.tool('app_make', {request: '앱'});
@@ -237,7 +248,7 @@ test('sharing ends from either side; what was written stays; copies only when th
   assert.deepEqual(names(t.other), ['장보기 사본']);
   join();
   share(t.me, 'end', {copy: true});
-  assert.equal(names(t.other).filter(name => name === '장보기 사본').length, 2);
+  assert.deepEqual(names(t.other).sort(), ['장보기 사본', '장보기 사본 (2)'], '두 번째 사본은 번호로 구분');
   assert.equal(t.get('/api/mini/app', {id}).share.members.length, 0);
   // 만든 사람의 계정이 없어지면 함께 쓰던 사람이 이어받음
   join();
