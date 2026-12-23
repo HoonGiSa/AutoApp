@@ -116,10 +116,13 @@ const BRIDGE = `<script>
   const today = () => { const at = new Date(Date.now() + 9 * 3600000).toISOString(), date = at.slice(0, 10); return {date, time: at.slice(11, 16), weekday: weekday(date), weekdayName: '일월화수목금토'[weekday(date)]}; };
   const addDays = (date, days) => new Date(ms(date) + days * 86400000).toISOString().slice(0, 10);
   const daysBetween = (from, to) => Math.round((ms(to) - ms(from)) / 86400000);
+  // 몇 분 뒤가 한국 시간으로 언제인지 (haru.alarms에 넣을 때). 분 단위라 올림
+  const after = minutes => { const at = new Date(Math.ceil((Date.now() + minutes * 60000) / 60000) * 60000 + 9 * 3600000).toISOString(); return {date: at.slice(0, 10), time: at.slice(11, 16)}; };
+  const alarms = Object.freeze({set: (items, options) => call('alarms', {items, everyone: options?.everyone === true}), get: options => call('alarms', {everyone: options?.everyone === true})});
   const {chart} = (${chartKit})();
   window.haru = Object.freeze({
     chart,
-    today, weekday, addDays, daysBetween,
+    today, weekday, addDays, daysBetween, after, alarms,
     load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
     open: url => call('open', String(url)), vibrate: ms => call('vibrate', ms), awake: on => call('awake', on !== false),

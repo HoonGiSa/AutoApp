@@ -1,6 +1,6 @@
 import {newId} from './db.mjs';
 
-// 미니앱 저장소: mini_apps·mini_versions·mini_members 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
+// 미니앱 저장소: mini_apps·mini_versions·mini_members·mini_alarms·mini_quiet 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
 
 // 종류별로 남기는 되돌리기 수 (하루가 내용을 자주 써도 앱을 고치기 전 것이 밀려나지 않게 따로 셈)
 const KEEP = {edit: 10, write: 5, restore: 3};
@@ -12,6 +12,8 @@ export function createMiniStore(db) {
   const parse = text => { try { return JSON.parse(text); } catch { return null; } };
   const meta = row => ({id: row.id, userId: row.user_id, name: row.name, about: row.about, emoji: row.emoji, hue: row.hue, guide: row.guide, rev: row.rev, copyOk: Boolean(row.copy_ok), createdAt: row.created_at, updatedAt: row.updated_at});
   const JOINED = "SELECT app_id FROM mini_members WHERE user_id = ? AND status = 'joined'";
+
+  const alarm = row => ({id: row.id, appId: row.app_id, userId: row.user_id, spec: row.spec, nextAt: row.next_at});
 
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -33,6 +35,8 @@ export function createMiniStore(db) {
       const row = one(`SELECT * FROM mini_apps WHERE id = ? AND (user_id = ? OR id IN (${JOINED}))`, String(id || ''), userId, userId);
       return row ? {...meta(row), html: row.html, data: parse(row.data)} : null;
     },
+    // 누구의 앱이든 (서버가 스스로 하는 일: 때가 된 알림)
+    find(id) { const row = one('SELECT * FROM mini_apps WHERE id = ?', id); return row ? {...meta(row), html: row.html, data: parse(row.data)} : null; },
     count: userId => one('SELECT count(*) n FROM mini_apps WHERE user_id = ?', userId).n,
     create({userId, name, about, emoji, hue, guide, html, data = null, now = Date.now()}) {
       const id = newId();
@@ -76,14 +80,31 @@ export function createMiniStore(db) {
     invites: userId => all("SELECT a.* FROM mini_apps a JOIN mini_members m ON m.app_id = a.id WHERE m.user_id = ? AND m.status = 'invited' ORDER BY m.created_at", userId).map(meta),
     addMember(id, userId, now) { run("INSERT INTO mini_members (app_id, user_id, status, created_at) VALUES (?, ?, 'invited', ?)", id, userId, now); },
     joinMember(id, userId, now) { run("UPDATE mini_members SET status = 'joined', joined_at = ? WHERE app_id = ? AND user_id = ? AND status = 'invited'", now, id, userId); },
-    removeMember: (id, userId) => run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId).changes > 0,
+    removeMember(id, userId) {
+      for (const table of ['mini_alarms', 'mini_quiet']) run(`DELETE FROM ${table} WHERE app_id = ? AND user_id = ?`, id, userId);
+      return run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId).changes > 0;
+    },
     setCopyOk(id, yes) { run('UPDATE mini_apps SET copy_ok = ? WHERE id = ?', yes ? 1 : 0, id); },
     handOver(id, userId) {
       run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId);
       run('UPDATE mini_apps SET user_id = ? WHERE id = ?', userId, id);
     },
+    // ── 알림 (userId null: 함께 쓰는 모두의 것) ──
+    alarms: (id, userId) => all('SELECT * FROM mini_alarms WHERE app_id = ? AND user_id IS ? ORDER BY next_at', id, userId).map(alarm),
+    dueAlarms: t => all('SELECT * FROM mini_alarms WHERE next_at <= ? ORDER BY next_at', t).map(alarm),
+    addAlarm({appId, userId, spec, nextAt}) { run('INSERT INTO mini_alarms (id, app_id, user_id, spec, next_at) VALUES (?, ?, ?, ?, ?)', newId(), appId, userId, spec, nextAt); },
+    alarmsOf: id => all('SELECT * FROM mini_alarms WHERE app_id = ?', id).map(alarm),
+    advanceAlarm(id, nextAt) { run('UPDATE mini_alarms SET next_at = ? WHERE id = ?', nextAt, id); },
+    removeAlarm(id) { run('DELETE FROM mini_alarms WHERE id = ?', id); },
+    clearAlarms(appId) { run('DELETE FROM mini_alarms WHERE app_id = ?', appId); },
+    quiet(id, userId) { const row = one('SELECT changes, alarms FROM mini_quiet WHERE app_id = ? AND user_id = ?', id, userId); return {changes: Boolean(row?.changes), alarms: Boolean(row?.alarms)}; },
+    setQuiet(id, userId, {changes, alarms}) {
+      run('INSERT INTO mini_quiet (app_id, user_id, changes, alarms) VALUES (?, ?, ?, ?) ON CONFLICT (app_id, user_id) DO UPDATE SET changes = excluded.changes, alarms = excluded.alarms', id, userId, changes ? 1 : 0, alarms ? 1 : 0);
+    },
     // 계정 완전 삭제 (이미 트랜잭션 안에서 불림)
     removeUser(userId) {
+      run('DELETE FROM mini_alarms WHERE user_id = ?', userId);
+      run('DELETE FROM mini_quiet WHERE user_id = ?', userId);
       run('DELETE FROM mini_members WHERE user_id = ?', userId);
       run('DELETE FROM mini_apps WHERE user_id = ?', userId);
     },

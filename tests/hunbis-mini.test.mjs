@@ -11,6 +11,7 @@ import {APPS_MAX, createMini, DATA_MAX, openMark} from '../core/hunbis/mini.mjs'
 import {checkCode, parseBuild} from '../core/hunbis/mini-build.mjs';
 import {chartKit} from '../core/hunbis/mini-chart.mjs';
 import {applyChanges, forReading, merge, readySums, summarize} from '../core/hunbis/mini-data.mjs';
+import {changesOf, cleanAlarms, expandAlarm, fillAlarm, joinChanges, sayChanges} from '../core/hunbis/mini-notify.mjs';
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
 import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
@@ -50,16 +51,17 @@ function setup({answers = [answer()], problems = [], found = {ok: true, text: '�
   };
   const messenger = {store: {listMessages: () => ({messages: []})}, sayNow: (userId, text) => said.push(text)};
   const tester = {check: async (html, options) => { checked.push(options); return problems.shift() ?? []; }};
-  let clock = 1000;
+  let clock = Date.parse('2026-12-23T09:00:00+09:00');
   const notices = [];
-  const mini = createMini({db, accounts: people({accounts}), notify: async (userId, notice) => { notices.push([userId, notice.title, notice.body]); }, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 1000, log: () => {}});
+  const stopped = new Set();
+  const mini = createMini({db, accounts: people({accounts}), notify: async (userId, notice) => { notices.push([userId, notice.title, notice.body]); }, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 10, devices: () => 1, paused: userId => stopped.has(userId), log: () => {}});
   const talk = {conversationId: 'c', back: false};
   const tool = (name, args, account = me, info = talk) => mini.toolModule.tools.find(t => t.name === name).run({args, account, talk: info});
   const get = (path, query, account = me) => mini.routes.find(r => r.method === 'GET' && r.path === path).handle({url: new URL(`http://x/?${new URLSearchParams(query)}`), account});
   const post = (path, body, account = me) => mini.routes.find(r => r.method === 'POST' && r.path === path).handle({body, account});
   const me = make('a@example.com', 'g0');
   const other = make('b@example.com', 'g1');
-  return {db, mini, tool, get, post, me, other, asked, jobs, steps, said, checked, accounts, notices, make};
+  return {db, mini, tool, get, post, me, other, asked, jobs, steps, said, checked, accounts, notices, make, stopped, pass: async minutes => { clock += minutes * 60000; notices.length = 0; await mini.tick(); return notices.map(([userId, title, body]) => [userId === me.id ? 'a' : 'b', title, body]); }};
 }
 const settle = async t => (await Promise.all(t.jobs.map(job => job.done))).at(-1);
 
@@ -204,6 +206,121 @@ test('sharing: invited, accepted, written together; only the maker changes the a
   const before = t.get('/api/mini/app', {id}).versions[0].id;
   for (const act of [() => t.tool('app_edit', {app: '장보기', request: '고쳐'}, t.other), () => t.tool('app_undo', {app: '장보기'}, t.other), () => t.post('/api/mini/restore', {id, version: before}, t.other), () => t.post('/api/mini/delete', {id}, t.other), () => share(t.other, 'invite', {person: 'a'}), () => share(t.other, 'copy', {yes: true})]) assert.throws(act, {status: 403});
   assert.deepEqual(t.notices.map(([userId, title]) => [userId === t.me.id ? 'a' : 'b', title]), [['b', '미니앱 초대'], ['a', '미니앱 같이 쓰기']]);
+});
+
+test('what changed is told by item, not by raw data', () => {
+  const was = {items: [{id: '1', name: '우유', done: false}, {id: '2', name: '달걀', done: true, count: 1}, {id: '3', name: '빵'}]};
+  const next = {items: [{id: '1', name: '우유', done: true}, {id: '2', name: '달걀', done: true, count: 2}, {id: '4', name: '사과'}, {id: '5', name: '감'}], sort: 'name'};
+  const list = changesOf(was, next);
+  assert.equal(sayChanges(list), "'사과', '감'을 넣었어요. '우유'를 체크했어요. '달걀'을 고쳤어요. '빵'을 지웠어요");
+  // 넣었다 지운 것·체크했다 푼 것은 없던 일
+  assert.deepEqual(joinChanges(list, changesOf(next, was)).filter(one => one.kind === 'add' || one.key === '/items/1'), []);
+  assert.equal(sayChanges(changesOf({a: 1}, {a: 2})), '내용을 바꿨어요');
+  assert.equal(sayChanges(changesOf(null, {items: ['가', '나', '다', '라', '마'].map((name, i) => ({id: i, name}))})), "'가', '나', '다' 외 2개를 넣었어요");
+  assert.equal(sayChanges(changesOf({log: []}, {log: [{id: 'a', at: 1}]})), '1개를 넣었어요');
+});
+
+async function shared() {
+  const t = setup();
+  await t.tool('app_make', {request: '앱'});
+  await settle(t);
+  const {id} = t.mini.store.list(t.me.id)[0];
+  t.post('/api/mini/share', {id, what: 'invite', person: 'b'});
+  t.post('/api/mini/share', {id, what: 'accept'}, t.other);
+  const write = (account, value) => { const now = t.mini.store.get(id, account.id); return t.post('/api/mini/data', {id, base: now.data, rev: now.rev, value}, account); };
+  return {t, id, write};
+}
+
+test('others hear about changes once, after it goes quiet — unless they saw it or turned it off', async () => {
+  const {t, id, write} = await shared();
+  write(t.other, {items: [{id: '1', name: '우유'}]});
+  assert.deepEqual(await t.pass(1), [], '아직 바뀌는 중일 수 있음');
+  write(t.other, {items: [{id: '1', name: '우유'}, {id: '2', name: '빵'}]});
+  assert.deepEqual(await t.pass(1.5), []);
+  assert.deepEqual(await t.pass(1), [['a', '🛒 장보기', "b님이 '우유', '빵'을 넣었어요"]], '바꾼 사람에게는 안 감');
+  assert.deepEqual(await t.pass(5), [], '한 번만');
+  // 잇달아 바꿔도 10분 간격
+  t.tool('app_write', {app: '장보기', changes: [{op: 'remove', path: ['items', 'id:1']}]}, t.other);
+  assert.deepEqual(await t.pass(3), []);
+  assert.deepEqual(await t.pass(5), [['a', '🛒 장보기', "b님이 '우유'를 지웠어요"]], '하루에게 말로 바꾼 것도');
+  // 화면을 열어 본 사람에게는 안 보냄
+  write(t.other, {items: []});
+  t.get('/api/mini/data', {id});
+  assert.deepEqual(await t.pass(30), []);
+  // 끄면 그 사람만 안 받음
+  assert.equal(t.post('/api/mini/notice', {id, changes: false}).notice.changes, false);
+  write(t.other, {items: [{id: '9', name: '귤'}]});
+  write(t.me, {items: [{id: '8', name: '감'}]});
+  assert.deepEqual((await t.pass(30)).map(([who]) => who), ['b']);
+  // 나간 사람에게는 안 감
+  write(t.me, {items: []});
+  t.post('/api/mini/share', {id, what: 'leave'}, t.other);
+  assert.deepEqual(await t.pass(30), []);
+});
+
+test('an app can leave alarms: rung by the server, once per time, with the numbers of that moment', async () => {
+  const {t, id, write} = await shared(); // 2026-12-23 수 09:00
+  const set = (items, everyone = false, account = t.me) => t.post('/api/mini/alarms', {id, items, everyone}, account);
+  const water = {text: '물 {left}잔 남았어요', time: '21:00', repeat: 'daily', when: {list: ['cups'], within: 'today', below: 8}};
+  const once = {text: '빨래 꺼내기', date: '2026-12-23', time: '09:40'};
+  assert.deepEqual(set([water, once]), {count: 2, on: true, next: '오늘 09:40'});
+  assert.deepEqual(await t.pass(41), [['a', '빨래 꺼내기', '🛒 장보기']], '맡긴 사람에게만');
+  // 울린 한 번짜리를 다시 맡겨도 또 울리지 않음
+  assert.equal(set([water, once]).count, 1);
+  write(t.me, {cups: [1, 2, 3, 4, 5].map(n => ({id: n, date: '2026-12-23'})).concat({id: 9, date: '2026-12-22'})});
+  assert.deepEqual((await t.pass(11 * 60 + 20)).filter(([, title]) => title.includes('물')), [['a', '물 3잔 남았어요', '🛒 장보기']]);
+  assert.deepEqual((await t.pass(1)), [], '같은 때에 되풀이하지 않음');
+  // 다음 날은 다 마셔서 안 울림, 서버가 오래 꺼져 있었으면 넘어감
+  write(t.me, {cups: Array.from({length: 8}, (_, n) => ({id: n, date: '2026-12-24'}))});
+  t.get('/api/mini/data', {id}, t.other);
+  assert.deepEqual(await t.pass(24 * 60), []);
+  // 모두에게 · 끈 사람 빼고 · 전부 멈춤
+  set([{text: '분리수거', time: '20:00', days: [5]}], true, t.other); // 금요일(25일)
+  assert.deepEqual((await t.pass(23 * 60)).map(([who]) => who).sort(), ['a', 'b']);
+  assert.equal(t.get('/api/mini/app', {id}).notice.list.some(one => one.everyone && one.when === '매주 금 20:00'), true);
+  t.post('/api/mini/notice', {id, alarms: false}, t.other);
+  t.stopped.add(t.me.id);
+  assert.deepEqual(await t.pass(7 * 24 * 60), []);
+  assert.equal(set([]).count, 0);
+  // 알림을 안 쓰는 화면으로 고치면 남은 알림도 없어짐
+  await t.tool('app_edit', {app: '장보기', request: '알림 빼 줘'});
+  await settle(t);
+  assert.equal(t.get('/api/mini/alarms', {id, everyone: 1}).count, 0);
+});
+
+test('alarms that follow the list: times, people and what is already done come from the contents', async () => {
+  const {t, id, write} = await shared(); // 수 09:00
+  const [a, b] = t.get('/api/mini/app', {id}).share.people.map(one => one.id);
+  const meds = [{id: 'm1', name: '비타민', time: '10:00', on: true, who: a}, {id: 'm2', name: '유산균', time: '10:00', on: true, who: ''}, {id: 'm3', name: '감기약', time: '10:00', on: false}, {id: 'm4', name: '시각 없음', on: true}];
+  const rule = {each: ['meds'], only: {on: true}, text: '{name} 먹을 시간', time: '{time}', repeat: 'daily', to: '{who}', when: {list: ['doses'], where: {med: '{id}'}, within: 'today', below: 1}};
+  t.post('/api/mini/alarms', {id, items: [rule], everyone: true}); // 아직 아무것도 없을 때 맡겨도 됨
+  assert.deepEqual(await t.pass(1), []);
+  write(t.me, {meds, doses: []});
+  t.get('/api/mini/data', {id}, t.other);
+  assert.deepEqual(t.get('/api/mini/app', {id}, t.other).notice.list.map(one => [one.when, one.text]), [['매일 10:00', '유산균 먹을 시간']], '남에게만 가는 것은 목록에 안 보임');
+  assert.deepEqual((await t.pass(60)).map(([who, title]) => [who, title]), [['a', '비타민 먹을 시간'], ['a', '유산균 먹을 시간'], ['b', '유산균 먹을 시간']]);
+  // 하루에게 말로 시각을 바꾸고 하나는 먹었다고 적음 → 알림이 따라감
+  t.tool('app_write', {app: '장보기', changes: [{op: 'set', path: ['meds', 'id:m1', 'time'], value: '12:30'}, {op: 'set', path: ['meds', 'id:m2', 'time'], value: '12:30'}, {op: 'set', path: ['meds', 'id:m2', 'who'], value: b}, {op: 'add', path: ['doses'], value: {med: 'm1', date: '2026-12-23'}}]});
+  t.get('/api/mini/data', {id}, t.other);
+  assert.deepEqual((await t.pass(151)).map(([who, title]) => [who, title]), [['b', '유산균 먹을 시간']], '이미 먹은 것은 안 울림');
+  assert.equal(expandAlarm(cleanAlarms([rule])[0], {meds}).wrong.length, 1, '시각이 빈 항목은 빼고 까닭을 남김');
+});
+
+test('wrong alarms are refused with a reason and change nothing', async () => {
+  const {t, id} = await shared();
+  const good = {text: '약', time: '08:00', repeat: 'daily'};
+  t.post('/api/mini/alarms', {id, items: [good]});
+  for (const wrong of [{text: '', time: '08:00', repeat: 'daily'}, {text: '약', time: '25:00', repeat: 'daily'}, {text: '약', time: '08:00'}, {text: '약', time: '08:00', days: ['월']}, {text: '약', time: '08:00', repeat: 'monthly'}, {each: 'meds', text: '{name}', time: '{time}', repeat: 'daily'}, {...good, to: '엄마'}, {...good, when: {list: ['a']}}, {text: '먼 날', time: '08:00', date: '2029-01-01'}]) {
+    assert.throws(() => t.post('/api/mini/alarms', {id, items: [{text: '새 것', time: '07:00', repeat: 'daily'}, wrong]}), {status: 400});
+  }
+  assert.throws(() => cleanAlarms(Array(21).fill(good)), {status: 400});
+  assert.deepEqual(t.get('/api/mini/alarms', {id}).items, [good]);
+  assert.throws(() => t.post('/api/mini/alarms', {id: 'x', items: []}), {status: 404});
+  // 아직 적은 것이 없으면 0으로 셈, 누가 한 것만 셀 수도 있음
+  const spec = cleanAlarms([{text: '{count}번', time: '08:00', repeat: 'daily', when: {list: ['log'], where: {'by.id': 'me'}, within: 'week', atLeast: 0}}])[0];
+  const at = Date.parse('2026-12-23T08:00:00+09:00');
+  assert.equal(fillAlarm(spec, null, at), '0번');
+  assert.equal(fillAlarm(spec, {log: [{date: '2026-12-21', by: {id: 'me'}}, {date: '2026-12-20', by: {id: 'me'}}, {date: '2026-12-22', by: {id: 'you'}}]}, at), '1번');
 });
 
 test('copies are numbered so they can be told apart', () => {

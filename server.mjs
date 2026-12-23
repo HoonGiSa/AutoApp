@@ -30,6 +30,7 @@ import {createEdgeSpeaker, createOpenclawSpeaker, createSpeechRoutes} from './co
 import {createPush} from './core/push.mjs';
 import {backupDb, DEFAULT_DB_PATH, openDb, schemaVersion} from './core/db.mjs';
 import {createModules} from './modules/index.mjs';
+import {createPause} from './modules/schedule/pause.mjs';
 import {TRIPS_KEY} from './modules/transit/commute.mjs';
 
 // 하루(AutoApp) 진입점입니다.
@@ -92,7 +93,7 @@ export function createServerApp(db, env = process.env) {
   // 모니터링: 때가 되면 예약 모듈이 확인만 시키고(웹사이트는 일꾼에게, 하루 앱 안의 내 자료는 하루에게 보는 도구만 쓰는 차례로), 알릴 일이 있을 때만 걸어 둔 대화에 올림 (core/hunbis/watch.mjs)
   modules.find(m => m.id === 'schedule')?.setWatcher(createWatcher({messenger, work, prefetch}));
   // 미니앱: 하루에게 말로 만드는 작은 앱 (core/hunbis/mini.mjs). 만들기는 뒤 작업과 같은 카드·알림을 씀
-  const mini = createMini({db, env, accounts, notify: push.notifyUser, work, messenger, tester: createMiniTry({env}), forgetSession: forget.forget});
+  const mini = createMini({db, env, accounts, notify: push.notifyUser, devices: userId => push.store.listFor(userId).length, paused: createPause({db}).paused, work, messenger, tester: createMiniTry({env}), forgetSession: forget.forget});
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
@@ -128,6 +129,7 @@ export function createServerApp(db, env = process.env) {
   setInterval(cleanup, BACKUP_CHECK_MS).unref();
   // 기능 모듈이 뒤에서 하는 일 (캘린더 일정 알림)
   for (const module of modules) module.start?.();
+  mini.start(); // 미니앱 알림(정해 둔 때, 같이 쓰는 사람이 바꿈)
   // 하루(오픈클로)가 하루 기능을 도구로 쓰는 MCP 서버 (/api/mcp, 기기 토큰)
   // 사이트 로그인 화면 중계: 일꾼 전용 브라우저의 화면을 그 계정에게만 보여 줘 직접 로그인하게 함 (core/hunbis/browser-view.mjs)
   const view = createBrowserView({env, forgetSession: forget.forget});

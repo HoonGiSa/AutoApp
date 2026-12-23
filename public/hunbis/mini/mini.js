@@ -10,8 +10,10 @@ const stage = $('mini-stage');
 const menu = $('menu-sheet');
 let app = null;
 let share = null;   // 같이 쓰기 {own, owner, me, people, members, others, copyOk}
+let notice = null;  // 알림 {changes, alarms, devices, paused, list}
 let open = null;
 let leaves = 0;
+let told = false;    // 알림이 꺼져 있다는 말은 한 번만
 
 // 자판이 올라오면 그만큼 줄여서 입력칸이 가리지 않게
 const view = window.visualViewport;
@@ -65,6 +67,7 @@ function show() {
     },
     onEdited: () => { toast('앱이 새로 바뀌었어요.'); start(); },
     onError: text => toast(text),
+    onNoPush: () => { if (!told) toast('알림은 걸었지만 지금은 울리지 않아요. ⋯ 메뉴의 알림을 확인해 주세요.'); told = true; },
     openLink: async href => {
       if (!await ask({title: '링크 열기', text: `${new URL(href).host} 을(를) 열까요?`, yes: '열기'})) return false;
       window.open(href, '_blank', 'noopener,noreferrer');
@@ -105,6 +108,25 @@ function drawMenu(versions) {
   }));
 }
 
+// 알림: 같이 쓰는 앱이거나 앱이 맡긴 알림이 있을 때만 보임
+const LIST_MAX = 4;
+function drawNotice() {
+  const shared = withOthers() > 0;
+  const list = notice?.list || [];
+  $('menu-notice').hidden = !notice || (!shared && !list.length);
+  if (!notice) return;
+  $('notice-changes-row').hidden = !shared;
+  $('notice-alarms-row').hidden = !list.length;
+  $('notice-off').hidden = notice.devices > 0;
+  $('notice-changes').checked = notice.changes;
+  $('notice-alarms').checked = notice.alarms;
+  $('notice-list').textContent = [...(notice.paused ? ['예약 › 전부 멈춤이 켜져 있어 지금은 울리지 않아요.'] : []), ...list.slice(0, LIST_MAX).map(one => `${one.when} · ${one.text}${one.everyone && shared ? ' (모두에게)' : ''}`), ...(list.length > LIST_MAX ? [`그 밖에 ${list.length - LIST_MAX}개`] : [])].join('\n');
+}
+for (const what of ['changes', 'alarms']) $(`notice-${what}`).addEventListener('change', async event => {
+  try { ({notice} = await postJson('/api/mini/notice', {id, [what]: event.target.checked})); } catch (error) { toast(error.message); }
+  drawNotice();
+});
+
 const fetchApp = () => getJson(`/api/mini/app?${new URLSearchParams({id})}`);
 async function start() {
   try {
@@ -124,6 +146,8 @@ $('mini-more').addEventListener('click', async () => {
     const got = await fetchApp();
     app = got.app;
     share = got.share || null;
+    notice = got.notice || null;
+    drawNotice();
     drawMenu(got.versions);
     menu.showModal();
   } catch (error) { toast(error.message); }

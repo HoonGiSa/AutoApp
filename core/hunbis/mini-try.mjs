@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {findBrowser} from '../pdf.mjs';
 import {framePage} from './mini-frame.mjs';
+import {cleanAlarms, expandAlarm} from './mini-notify.mjs';
 
 // 만든 미니앱을 사용자에게 주기 전에 미니서버의 엣지로 한 번 열어 봄(화면 없이, 임시 프로필, 인터넷 끊음):
 // 스크립트 오류, 빈 화면, 옆으로 넘침, 입력칸을 채우고 버튼을 눌렀을 때의 오류를 찾아 만드는 비서에게 돌려줌.
@@ -15,13 +16,14 @@ const TIMEOUT_MS = 45 * 1000;
 const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">`;
 const inScript = value => JSON.stringify(value ?? null).replace(/</g, '\\u003c');
 const host = data => `<script>(() => {
-  let value = ${inScript(data)}; window.__saves = [];
+  let value = ${inScript(data)}, bells = []; window.__saves = []; window.__alarms = []; window.__value = () => value ?? null;
   addEventListener('message', ({data: m}) => {
     if (m?.haru !== 1 || !m.call || !m.id) return;
     let answer = true;
     if (m.call === 'load') answer = value;
     if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
     if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
+    if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
     if (m.call === 'save') { value = m.arg?.value; window.__saves.push(JSON.stringify(value ?? null).length); }
     setTimeout(() => postMessage({haru: 1, id: m.id, ok: true, value: answer}, '*'), 5);
   });
@@ -49,7 +51,9 @@ const POKE = `(async () => {
   }
   return seen.size;
 })()`;
-const LOOK = `JSON.stringify({text: document.body.innerText.trim().length, draws: document.querySelectorAll('canvas, svg, img, input, button').length, wide: document.documentElement.scrollWidth, saves: window.__saves})`;
+const LOOK = `JSON.stringify({text: document.body.innerText.trim().length, draws: document.querySelectorAll('canvas, svg, img, input, button').length, wide: document.documentElement.scrollWidth, saves: window.__saves, alarms: window.__alarms})`;
+// 앱이 맡긴 알림이 서버의 규칙에 맞는지, 저장한 내용으로 풀어낼 수 있는지
+const wrongAlarms = ({given, value}) => [...new Set(given)].flatMap((text, i, all) => { try { const specs = cleanAlarms(JSON.parse(text)); return i < all.length - 1 ? [] : specs.flatMap(spec => expandAlarm(spec, value).wrong.slice(0, 1)); } catch (error) { return [error.message]; } });
 
 export function createMiniTry({env = process.env, browser = findBrowser(env), spawnImpl = spawn, timeoutMs = TIMEOUT_MS} = {}) {
   let queue = Promise.resolve(); // 한 번에 하나씩
@@ -94,12 +98,14 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
         if (!first || (!first.text && !first.draws)) problems.add(`${name} 열었을 때 화면이 비어 있어요.`);
         else {
           if (first.wide > 385) problems.add(`화면이 옆으로 넘쳐요(폭 375px에서 ${first.wide}px).`);
+          if (value === null && first.alarms.some(text => text !== '[]')) problems.add('처음 열기만 했는데 haru.alarms로 알림을 걸어요. 사용자가 켰을 때만 거세요.');
           if (first.saves.length) problems.add(`${name} 열기만 했는데 haru.save를 불러요. 사용자가 바꿨을 때만 저장하세요.`);
         }
         if (value !== null || datas.length === 1) await shoot(`${name} 열었을 때`);
         saw.clear();
         await run(POKE);
         await wait(300);
+        for (const problem of wrongAlarms(JSON.parse(await run('JSON.stringify({given: window.__alarms, value: window.__value()})') || '{"given":[]}'))) problems.add(problem);
         if (datas.length === 1) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
         for (const error of saw) problems.add(`버튼을 눌러 보니 오류: ${error}`);
       }

@@ -1,4 +1,5 @@
 import {Script} from 'node:vm';
+import {ALARMS_MAX} from './mini-notify.mjs';
 
 // 미니앱 만들기: 만드는 비서(오픈클로 haru-mini-<표시>, 도구가 하나도 없음)에게 줄 글, 받은 답 풀기, 코드 검사.
 // 만드는 비서는 웹을 못 봄(웹 글에 속아 나쁜 코드를 넣지 않게). 바깥 자료가 필요하면 일꾼이 먼저 찾아 정리한 글을 '참고 자료'로 받음.
@@ -20,6 +21,12 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
   - 앱은 가족과 같이 쓸 수 있습니다(만든 뒤에 하루가 초대). haru.me() → 지금 쓰는 사람 {id, name}, haru.people() → 함께 쓰는 사람 모두 [{id, name}](혼자면 자기만). 누가 했는지·누구 차례인지·사람별 점수가 뜻있는 앱이면 항목에 by: {id, name}처럼 남기고, 혼자일 때는 이름을 굳이 보이지 않게 하세요. 사람은 나중에 늘거나 빠질 수 있습니다.
   - haru.onChange(fn): 앱을 켜 둔 동안 다른 곳(하루에게 말로, 같이 쓰는 가족, 다른 휴대폰)에서 내용이 바뀌면 fn(새 값)이 불립니다. 꼭 등록해서 그 값으로 화면을 다시 그리세요.
   - 날짜는 직접 계산하지 말고 이것으로(기다리지 않고 바로 돌려줌, 한국 시간, 요일은 0 일 ~ 6 토): haru.today() → {date:'2026-12-23', time:'07:30', weekday:3, weekdayName:'수'}, haru.weekday('YYYY-MM-DD'), haru.addDays('YYYY-MM-DD', 며칠), haru.daysBetween(앞날, 뒷날).
+  - haru.alarms.set([알림, …]) → 정해 둔 때에 휴대폰 알림을 울려 줍니다(앱을 닫아도). 부를 때마다 이 사람의 알림 목록이 통째로 이것으로 바뀝니다(모두 없애기는 []). 같은 것을 다시 넘겨도 괜찮고, 이미 울린 한 번짜리는 또 울리지 않습니다. ${ALARMS_MAX}개까지.
+    - 알림 하나: {text:'비타민 먹을 시간이에요', time:'08:00', repeat:'daily'|'weekdays'|'weekly'|'monthly', days:[1,3](요일, weekly), date:'YYYY-MM-DD'(monthly는 처음 울릴 날)}. 한 번만 울리는 것은 repeat 없이 date와 time. 몇 분 뒤는 haru.after(40) → {date, time}(바로 돌려줌)을 펼쳐 넣으세요(1분 단위라 짧은 초시계에는 안 맞음).
+    - 시각이 저장한 내용에 들어 있으면 each로 맡기세요: {each:['medicines'], only:{enabled:true}, text:'{name} 챙길 시간이에요', time:'{time}', repeat:'daily'} → haru.save한 값의 medicines 항목마다(only에 맞는 것만) 그 항목의 값으로 채워 울립니다. {칸 이름}은 text·time·date·days·to·when에 쓸 수 있습니다. 항목을 더하거나 시각을 고치면 하루 서버가 저절로 다시 계산하므로 한 번만 맡기면 됩니다(하루에게 말로 바꾸거나 가족이 바꿔도 따라감. 시각을 직접 넘기면 그때는 안 따라감).
+    - 울리는 순간의 내용을 보고 정하기: when:{list:['cups'], value:'ml'(더할 칸, 없으면 개수), where:{done:true}, within:'today'|'week'|'month'|'all', below:8} → 오늘 기록이 8보다 적을 때만 울림(atLeast면 그 이상일 때만). 이미 한 일은 안 울리게도 이것으로(예: when:{list:['doses'], where:{medicineId:'{id}'}, within:'today', below:1}). text의 {count}는 지금 값, {left}는 남은 값으로 바뀝니다. 그 목록의 항목에 날짜 칸이 있어야 합니다(within:'all'이면 없어도 됨).
+    - 함께 쓰는 사람들에게 울릴 것은 haru.alarms.set(목록, {everyone:true})로 따로(이 목록은 앱에 하나). 그 안의 알림에 to:'사람 id'(또는 목록)를 적으면 그 사람에게만, 비어 있으면 모두에게. haru.alarms.get() → {items, count, on, next}. set도 {count, on, next}를 주는데 on이 false면 이 사람의 휴대폰 알림이 꺼져 있는 것입니다.
+    - 알림은 사용자가 앱에서 켜거나 때를 정했을 때만 맡기고, 켜고 끄는 곳을 화면에 두세요. 같이 쓰는 사람이 내용을 바꾼 것은 하루가 저절로 알려 주니 앱이 따로 하지 않습니다.
   - haru.chart(칸, 설정): 그래프를 그려 줍니다(바로 그림, 기다리지 않음). 눈금·비율·합계 표시·눌렀을 때의 정확한 값까지 알아서 하니 직접 그리지 말고 이것을 쓰세요. 값이 바뀌면 같은 칸에 다시 부르면 됩니다. 칸은 화면에 보이는 폭이 있는 div, 높이는 저절로. 글자색·글씨체는 칸의 것을, 색은 앱의 --main을 따라갑니다(--main은 앱이 정할 수 있음).
     - 막대 {type:'bar', data:[{label:'식비', value:48000}], unit:'원'} (이름이 길면 저절로 가로 막대), 선 {type:'line', data:[{label:'12/1', value:63.2}], unit:'kg', goal:60}
     - 여럿을 견줄 때 {type:'bar' 또는 'line', labels:['10월','11월'], series:[{name:'식비', values:[1,2]}, …], unit}

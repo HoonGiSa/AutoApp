@@ -32,7 +32,8 @@ export function createSharing({store, accounts, notify = null, appsMax, busy, no
   const person = userId => ({id: personId(userId), name: nameOf(userId)});
 
   // 이 앱을 함께 쓰는 사람들 (만든 사람 먼저). 권한이 꺼진 계정은 뺌
-  const peopleOf = app => [app.userId, ...store.members(app.id).filter(member => member.status === 'joined').map(member => member.userId)].filter((id, i) => i === 0 || usable(id)).map(person);
+  const idsOf = app => [app.userId, ...store.members(app.id).filter(member => member.status === 'joined').map(member => member.userId)].filter((id, i) => i === 0 || usable(id));
+  const peopleOf = app => idsOf(app).map(person);
   // 같이 쓰기 화면: 만든 사람에게는 초대 중인 사람과 초대할 수 있는 사람까지
   function stateOf(account, app) {
     const own = app.userId === account.id;
@@ -126,5 +127,5 @@ export function createSharing({store, accounts, notify = null, appsMax, busy, no
     store.removeUser(userId);
   }
 
-  return {stateOf, peopleOf, person, ownerOnly, nameOf, invite, answer, removePerson, end, leave, allowCopy, gone, invitesOf, removeUser};
+  return {stateOf, idsOf, peopleOf, person, ownerOnly, nameOf, invite, answer, removePerson, end, leave, allowCopy, gone, invitesOf, removeUser};
 }
