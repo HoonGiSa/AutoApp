@@ -39,6 +39,9 @@ export function modelSetting(current, {model = MODEL, fallback = FALLBACK} = {})
   return {primary, fallbacks: fallback ? [fallback] : []};
 }
 const HARU_URL = `http://127.0.0.1:${process.env.PORT || 4317}${MCP_PATH}`;
+// 도구 목록 표시(core/hunbis/mcp.mjs toolsMark): 하루 서버가 이 스크립트를 부를 때 넘김. 손으로 돌리면 없음 → 지금 주소를 그대로 둠
+export const markedUrl = (base, mark, current = '') => (/^[0-9a-f]{12}$/.test(mark || '') ? `${base}?tools=${mark}` : current || base);
+const TOOLS_MARK = process.env.HARU_TOOLS_MARK || '';
 const TOKEN_NAME = '하루(오픈클로)';
 const BACK_TOKEN_NAME = '하루 뒤 실행(오픈클로)';
 // 미니서버 자체를 다루는 도구 묶음: 명령 실행, PC 파일, 오픈클로 설정·자동 실행, 기기 제어, 다른 비서·대화방, 외부 메신저, 화면 도구
@@ -324,7 +327,8 @@ export function main() {
 
   const entries = configGet('agents.entries') || {};
   const agents = new Set(Object.keys(entries));
-  const servers = new Set(Object.keys(configGet('mcp.servers') || {}));
+  const serversNow = configGet('mcp.servers') || {};
+  const servers = new Set(Object.keys(serversNow));
   const report = [];
   applySpeedSettings(report);
   applyVoice(report);
@@ -338,7 +342,7 @@ export function main() {
   const haruServers = users.flatMap(u => [serverFor(u.id), backServerFor(u.id)]); // 하루 도구 연결 전부 (비서마다 자기 것만 남기고 막음)
   const connect = (account, server, name, scope) => {
     const {token} = store.createDeviceToken(account.id, {name, scopes: [scope]});
-    configSet(`mcp.servers.${server}`, {url: HARU_URL, transport: 'streamable-http', connectionTimeoutMs: 10000, requestTimeoutMs: 60000, headers: {Authorization: `Bearer ${token}`}});
+    configSet(`mcp.servers.${server}`, {url: markedUrl(HARU_URL, TOOLS_MARK), transport: 'streamable-http', connectionTimeoutMs: 10000, requestTimeoutMs: 60000, headers: {Authorization: `Bearer ${token}`}});
   };
 
   for (const account of users) {
@@ -424,6 +428,16 @@ export function main() {
     writeFileSync(join(workspace, 'AGENTS.md'), MINI_INSTRUCTIONS);
     applyModel(report, miniId, entries[miniId], `${account.name} 미니앱`);
   }
+
+  // 하루 도구가 바뀌었으면 주소 표시를 바꿔 오픈클로가 새 목록을 받게 함
+  let renewed = 0;
+  for (const server of haruServers.filter(name => serversNow[name]?.url)) {
+    const url = markedUrl(HARU_URL, TOOLS_MARK, serversNow[server].url);
+    if (url === serversNow[server].url) continue;
+    configSet(`mcp.servers.${server}.url`, url);
+    renewed += 1;
+  }
+  if (renewed) report.push(`하루 도구 목록 새로 받기 (연결 ${renewed}개)`);
 
   for (const account of off) {
     for (const server of [serverFor(account.id), backServerFor(account.id)].filter(name => servers.has(name))) {

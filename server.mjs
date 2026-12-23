@@ -12,7 +12,7 @@ import {createWork} from './core/hunbis/work.mjs';
 import {createMemory} from './core/hunbis/memory.mjs';
 import {createMail} from './core/mail/service.mjs';
 import {createBrowserView} from './core/hunbis/browser-view.mjs';
-import {createMcpRoutes, userDataReader} from './core/hunbis/mcp.mjs';
+import {createMcpRoutes, toolsMark, userDataReader} from './core/hunbis/mcp.mjs';
 import {createMessengerRoutes} from './core/hunbis/messenger.mjs';
 import {createExplore} from './core/hunbis/explore.mjs';
 import {createRecall} from './core/hunbis/recall.mjs';
@@ -71,7 +71,8 @@ export function createServerApp(db, env = process.env) {
   const accounts = {get: id => auth.store.getAccount(id), list: () => auth.store.listAccounts().filter(a => a.status === 'active')};
   const modules = createModules({env, db, accounts, notify: push.notifyUser});
   // 관리자가 권한을 바꾸면 하루 비서 에이전트·하루 도구 연결을 자동으로 맞춤 (오픈클로가 있는 미니서버에서만)
-  const autoSync = createHunbisAutoSync({env});
+  let mark = '';
+  const autoSync = createHunbisAutoSync({env, extraEnv: () => ({HARU_TOOLS_MARK: mark})});
   // 하루 메신저(하루 탭): 대화 저장, 첨부 파일(data/uploads/), 오픈클로에 묻고 답 흘려보내기
   const forget = createSessionForget({env});
   // 미리 챙기기: 질문에 맞는 하루 기능 자료(날씨·교통…)를 먼저 받아 질문과 함께 보냄 (도구의 prefetch, core/hunbis/prefetch.mjs)
@@ -135,7 +136,9 @@ export function createServerApp(db, env = process.env) {
   for (const extra of [mail.toolModule, explore.toolModule, mini.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
   // 나의 하루: 하루에 연결된 AI(GPT·클로드)의 사용량 한도 (/api/hunbis/usage)
   const usage = createUsage({settings: gatewaySettings(env), env});
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule, mini.toolModule],
+  const toolModules = [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule, mini.toolModule];
+  mark = toolsMark(toolModules); // 도구가 바뀌었으면 하루 동기화가 오픈클로에 새 목록을 받게 함
+  const mcp = createMcpRoutes({db, store: auth.store, modules: toolModules,
     talk: createTalk({messenger, pressedAt: work.pressedAt})}); // 도구 호출이 어느 대화의 어떤 차례에서 왔는지
   return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...usage.routes, ...mini.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }

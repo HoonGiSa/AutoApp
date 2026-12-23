@@ -12,7 +12,8 @@ import {fileURLToPath} from 'node:url';
 const SCRIPT = fileURLToPath(new URL('../../scripts/hunbis-sync.mjs', import.meta.url));
 const openclawEntry = env => env.OPENCLAW_ENTRY || join(env.APPDATA || '', 'npm', 'node_modules', 'openclaw', 'openclaw.mjs');
 
-export function createHunbisAutoSync({env = process.env, delayMs = 2000, spawnImpl = spawn, log = console.log, available} = {}) {
+// extraEnv(): 실행할 때 스크립트에 더 넘길 값 (도구 목록 표시 HARU_TOOLS_MARK — 서버가 도구를 다 모은 뒤에 알 수 있어 함수로)
+export function createHunbisAutoSync({env = process.env, extraEnv = () => ({}), delayMs = 2000, spawnImpl = spawn, log = console.log, available} = {}) {
   const enabled = env.HUNBIS_AUTO_SYNC !== '0' && (available ?? existsSync(openclawEntry(env)));
   let timer = null;
   let running = null;
@@ -21,7 +22,7 @@ export function createHunbisAutoSync({env = process.env, delayMs = 2000, spawnIm
   function run() {
     timer = null;
     running = new Promise(resolve => {
-      const child = spawnImpl(process.execPath, [SCRIPT], {env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
+      const child = spawnImpl(process.execPath, [SCRIPT], {env: {...env, ...extraEnv()}, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
       let out = '';
       child.stdout?.on('data', chunk => { out += chunk; });
       child.stderr?.on('data', chunk => { out += chunk; });

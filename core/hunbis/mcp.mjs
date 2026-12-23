@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {canUse, HUNBIS} from '../auth/access.mjs';
 import {Reply} from '../reply.mjs';
 import {BACK_SCOPE} from './names.mjs';
@@ -36,6 +37,14 @@ export function userDataReader(settings, userId) {
 export const LOOK_ONLY = '지금은 하루가 먼저 살펴보는 차례라 보는 도구만 쓸 수 있어요. 만들기·고치기·지우기·보내기·작업 시작은 사용자가 그러라고 한 뒤에 할 수 있으니, 지금은 제안만 해 주세요.';
 export function collectTools(modules) {
   return modules.flatMap(module => (module.tools || []).map(tool => ({...tool, module: module.id, fullName: `${module.id}_${tool.name}`})));
+}
+
+// 도구 목록의 표시: 이름·설명·입력이 바뀌면 달라짐. 하루 동기화가 오픈클로에 적는 MCP 주소 뒤에 붙임(?tools=…)
+// 오픈클로는 도구 목록을 기억해 두고 이어지는 대화에는 옛 목록을 계속 씀 → 새 도구를 반영해도 하루가 모름(2026-12-23 미니앱 도구가 없어 HTML 파일을 줌).
+// 주소가 달라지면 새 연결로 보고 목록을 다시 받음.
+export function toolsMark(modules) {
+  const list = collectTools(modules).map(tool => [tool.fullName, tool.description, tool.input]);
+  return createHash('sha256').update(JSON.stringify([MCP_INSTRUCTIONS, list])).digest('hex').slice(0, 12);
 }
 
 // talk(account, {back}): 이 호출이 온 대화 정보(없으면 null) — 도구가 '어느 대화에서 부탁받았는지' 알아야 할 때 (core/hunbis/talk.mjs)
