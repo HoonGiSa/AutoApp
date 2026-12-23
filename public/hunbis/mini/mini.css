@@ -1,15 +1,4 @@
-/* 미니앱: 목록(하루 탭 안에 뜸)과 앱 화면(/hunbis/mini/?app=…) */
-.mini-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.mini-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px; color: var(--text); text-decoration: none; }
-.mini-card:active { background: var(--card-pressed); }
-.mini-emoji { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--hue-soft); color: var(--hue-ink); font-size: 24px; font-weight: 700; }
-.mini-card strong { font-size: 16px; overflow-wrap: anywhere; }
-.mini-card span:last-child { font-size: 13px; color: var(--text-2); }
-.mini-empty { padding: 18px 16px; }
-.mini-empty p { margin: 0 0 10px; }
-.mini-examples { display: flex; flex-direction: column; gap: 8px; }
-.mini-examples button { padding: 12px 14px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font: inherit; font-size: 14px; text-align: left; }
-
+/* 미니앱: 앱 화면(/hunbis/mini/?app=…). 목록은 하루 탭의 왼쪽 패널(hunbis.css) */
 body.mini-body { padding: 0; overflow: hidden; }
 body.mini-body .tabbar, body.mini-body .brand-mark { display: none; } /* 앱 화면을 넓게 (나가는 길은 왼쪽 위) */
 .mini-page { position: fixed; left: 0; right: 0; top: 0; height: var(--mini-height, 100dvh); display: flex; flex-direction: column; margin: 0 auto; padding: env(safe-area-inset-top) 0 0; }

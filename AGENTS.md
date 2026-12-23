@@ -33,7 +33,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/usage.mjs      나의 하루: 연결된 AI의 사용량 한도(/api/hunbis/usage) — GPT는 게이트웨이 usage.status, 클로드는 Claude Code의 /usage 명령
   hunbis/recall.mjs     지난 대화 찾아보기: 하루 도구 hunbis_talk_search·hunbis_talk_read (하루 DB의 그 계정 대화 전체, 보기만)
   hunbis/mini.mjs       미니앱: 하루에게 말로 만드는 작은 앱(/api/mini/..., 하루 도구 hunbis_app_*). 아래 '미니앱 규칙'. 만들기 mini-build.mjs(만드는 비서에게 줄 글·코드 검사)·mini-try.mjs(엣지로 열어 눌러 봄),
-                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기 mini-data.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(list.js 목록 · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
+                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기 mini-data.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(seen.js 어디까지 봤는지 · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
   hunbis/progress.mjs   뒤 작업의 진행 단계: 게이트웨이 WebSocket(읽기 권한만)에서 일꾼이 쓰는 도구 이름을 받아 작업 카드의 말로('브라우저로 보는 중')
   office.mjs            워드(.docx)·엑셀(.xlsx)·파워포인트(.pptx) 파일 만들기와 PDF용 HTML (마크다운·표 → 파일, ZIP 묶기 직접 구현) · pdf.mjs  PDF 만들기(엣지 'PDF로 인쇄'). 뒤 작업의 결과 파일에 씀
   hunbis/browser-view.mjs  설정 › 사이트 로그인: 그 계정 일꾼의 격리 브라우저 화면을 중계(/api/browser/sites·open, /browser-view/ 파일·웹소켓 — core/app.mjs의 passthrough·upgrade). 아래 '로그인해서 대신 하기'
@@ -309,7 +309,7 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
   오픈클로 자체의 memory_search는 드리밍이 쌓은 기억 파일만 찾음(대화 기록은 없음 — 하루가 헷갈려 하루 안내에 적어 둠). 낱말 검색으로 둠(memory.search.provider `none`, 하루 동기화가 유지 — 비우면 OpenAI API 열쇠가 필요한 의미 검색을 쓰려다 멈춤).
   **동시 실행**(2026-12-22): 뒤 실행은 답하는 글(pending)을 미리 만들지 않고 끝난 뒤에 결과 글만 올리므로, 도는 동안에도 사용자는 하루와 대화할 수 있음(뒤 실행끼리는 계정마다 하나씩 차례로 — messenger inBackLine). 도구 호출이 어느 쪽 것인지는 **토큰**으로 가림: 뒤 실행 비서는 scopes `hunbis-back`인 다른 토큰(mcp.servers.haru-bg-<표시>)을 쓰고, talk.mjs가 그 호출을 지금 도는 뒤 실행의 대화로 넘김(talk.back). 오픈클로는 도구를 부를 때 세션을 알려 주지 않아 비서를 나눈 것(2026.12.2 확인).
   뒤 실행의 호출은 사용자의 승인을 쓰지 못하고(askedAt·pressedAt 없음), 사용자가 시킨 작업을 멈추거나 바꾸지 못하며, 도는 뒤 실행이 없으면 보는 도구만 됨. 새 도구가 '어느 대화인지' 알아야 하면 pendingReply를 직접 보지 말고 **run({talk})의 talk을 쓸 것**. 작업 결과(reportPrompt)는 사용자가 그 대화에서 시킨 일이라 대화의 세션 그대로.
-- **미니앱**(core/hunbis/mini.mjs, 2026-12-23, 설계·조사 docs/미니앱-설계.md — 기준: 다른 곳에서 만들 수 있는 앱이면 하루도 만들 수 있게): 하루 권한 계정마다 20개. 목록은 하루 탭 왼쪽 패널 '미니앱'.
+- **미니앱**(core/hunbis/mini.mjs, 2026-12-23, 설계·조사 docs/미니앱-설계.md — 기준: 다른 곳에서 만들 수 있는 앱이면 하루도 만들 수 있게): 하루 권한 계정마다 20개. 목록은 따로 화면 없이 하루 탭 왼쪽 패널에 앱마다 한 줄(사용자 결정 2026-12-23, 피클처럼 — 지난번에 연 뒤 바뀌었으면 점, 이 기기에만 기억 seen.js), 맨 아래 '새 미니앱 만들기'.
   만들기: 하루 도구 hunbis_app_make·app_edit → 뒤 작업과 같은 카드·중지·알림(work.start의 custom) → 바깥 자료가 필요하면 **일꾼이 먼저 찾아 정리**하고(lookup) → **만드는 비서**(haru-mini-<표시>, 하루 동기화가 만듦, 도구 전부 막음)가 그 글만 받아 코드를 씀 →
   코드 검사(checkCode) → 미니서버 엣지로 실제로 열어 입력하고 눌러 봄(인터넷 끊음) → 문제가 있으면 두 번까지 고치게 하고 끝내 안 되면 주지 않음 → 찍은 화면을 보여 주고 한 번 다듬게 함.
     모양은 앱마다 따로(사용자 결정 2026-12-23 — 하루 앱과 똑같이 맞추지 않음): 하루 색·카드는 @layer 안의 시작점일 뿐이고 앱의 CSS가 언제나 이김, 위쪽 막대도 앱 바탕색을 따라감.

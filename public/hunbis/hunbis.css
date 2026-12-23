@@ -443,6 +443,12 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 /* 대화 시트의 고정 버튼 (이름 칸 아래 한 줄) */
 .conv-pin { flex: none; display: grid; place-items: center; margin-right: 6px; color: var(--accent); }
 .conv-pin svg { width: 16px; height: 16px; }
+/* 미니앱 줄: 앱 그림 · 이름 · 바뀐 것이 있으면 점 */
+.conv-row.mini .conv-open { color: var(--text); text-decoration: none; }
+.conv-emoji { flex: none; width: 16px; margin-right: 6px; font-size: 17px; line-height: 1; text-align: center; display: grid; place-items: center; }
+.conv-note { flex: none; margin-left: auto; padding-right: 6px; font-size: 12px; color: var(--text-3); }
+.conv-news { flex: none; width: 8px; height: 8px; margin: 0 8px 0 auto; border-radius: 50%; background: var(--brand-2); }
+.conv-row.add .conv-open, .conv-row.add .conv-pin { color: var(--text-2); }
 
 /* 여러 대화 고르기: 줄 앞 동그라미(고르면 채워짐), 아래 고정·지우기 줄. 하루 비서 대화는 못 고름 */
 

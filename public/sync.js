@@ -8,7 +8,7 @@
 
 export const SYNCED_KEYS = ['haru-settings-v1', 'haru-home-widgets-v1', 'commute-pilot-trips-v2', 'haru-weather-places-v1', 'haru-apps-order-v1', 'haru-hunbis-prefs-v1', 'haru-location-v1'];
 // 이 기기에만 두지만 계정이 바뀌거나 로그아웃하면 지워야 하는 값 (날씨 화면이 빨리 뜨도록 받아 둔 날씨·마지막 위치, public/weather/weather-data.js)
-export const DEVICE_KEYS = ['haru-weather-cache-v1', 'haru-weather-position-v1'];
+export const DEVICE_KEYS = ['haru-weather-cache-v1', 'haru-weather-position-v1', 'haru-mini-seen-v1'];
 const OWNER_KEY = 'haru-sync-owner'; // 이 기기의 저장 값이 어느 계정 것인지
 const DIRTY_KEY = 'haru-sync-dirty'; // 아직 서버에 못 보낸 이름들
 const RELOAD_KEY = 'haru-sync-reloaded-at';

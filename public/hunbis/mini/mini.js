@@ -2,6 +2,7 @@
 import {getJson, postJson} from '/api.js';
 import {toast} from '/shell.js';
 import {openMini} from '/hunbis/mini/host.js';
+import {markSeen} from '/hunbis/mini/seen.js';
 
 const $ = id => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('app') || '';
@@ -47,6 +48,7 @@ function show() {
   $('mini-broken').hidden = true;
   open = openMini(stage, id, {
     onTint: tint,
+    onSeen: rev => markSeen(id, rev),
     onBroken: text => { $('mini-broken').hidden = false; $('mini-broken').dataset.error = text; },
     onLeave: () => {
       leaves += 1;
@@ -119,7 +121,7 @@ $('menu-delete').addEventListener('click', async () => {
   try {
     await postJson('/api/mini/delete', {id});
     open?.close();
-    location.replace('/hunbis/?board=mini');
+    location.replace('/hunbis/?panel');
   } catch (error) { toast(error.message); }
 });
-if (id) start(); else location.replace('/hunbis/?board=mini');
+if (id) start(); else location.replace('/hunbis/?panel');
