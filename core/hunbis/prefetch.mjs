@@ -7,6 +7,7 @@ import {collectTools, userDataReader} from './mcp.mjs';
 // 앱 채팅·음성 대화·시리 모두 messenger.startChat을 거치므로 셋 다 적용됩니다.
 //
 // 도구 약속(모든 모듈 공통, AGENTS.md 참고): 도구에 prefetch({text, userData})를 적으면 이 장치가 자동으로 씁니다.
+//   - account도 함께 받습니다(그 계정의 미니앱 이름처럼 DB를 바로 볼 때).
 //   - 이 질문에 그 도구를 미리 돌릴지 정해서, 돌릴 거면 도구 인자(args 객체), 아니면 null을 돌려줍니다.
 //   - 글만 보고 빨리 정합니다(네트워크 없이). 실제로 자료를 받는 건 도구의 run입니다.
 // 계정이 쓸 수 없는 기능의 도구는 돌리지 않고, 시간이 넘거나 실패한 도구는 빼고 보냅니다(그때는 하루가 지금처럼 직접 도구를 씀).
@@ -66,7 +67,7 @@ export function createPrefetcher({db, modules, timeoutMs = PREFETCH_TIMEOUT_MS, 
     for (const tool of tools) {
       if (!canUse(account, tool.module)) continue;
       let args = null;
-      try { args = tool.prefetch({text, userData}); } catch { args = null; }
+      try { args = tool.prefetch({text, userData, account}); } catch { args = null; }
       if (args && typeof args === 'object') plans.push({tool, args});
     }
     return plans;

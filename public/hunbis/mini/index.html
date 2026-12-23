@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f2">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="하루">
+  <script src="/theme.js"></script>
+  <title>미니앱 · 하루</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/hunbis/mini/mini.css">
+</head>
+<body class="mini-body">
+  <main class="page mini-page">
+    <header class="mini-head">
+      <a class="back-link" href="/hunbis/?board=mini">미니앱</a>
+      <h1 id="mini-name"></h1>
+      <button type="button" id="mini-more" class="mini-more" aria-label="앱 메뉴" disabled>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+    </header>
+    <div id="mini-broken" class="mini-broken" role="status" hidden>
+      <span>앱에 문제가 생긴 것 같아요.</span>
+      <button type="button" id="mini-fix" class="text-button">고쳐 달라고 하기</button>
+    </div>
+    <section id="mini-stage" class="mini-stage swipe-own" aria-label="미니앱"></section>
+  </main>
+
+  <dialog id="menu-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="menu-title" tabindex="-1" autofocus></h2>
+    <p id="menu-about"></p>
+    <button type="button" id="menu-edit" class="primary-button mini-wide">하루에게 고쳐 달라고 하기</button>
+    <h3 class="group-label">되돌리기</h3>
+    <p id="versions-note" class="mini-note"></p>
+    <div id="versions" class="card group mini-versions"></div>
+    <button type="button" id="menu-delete" class="text-button mini-delete">이 앱 지우기</button>
+  </dialog>
+
+  <dialog id="ask-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="ask-title" tabindex="-1" autofocus></h2>
+    <p id="ask-text"></p>
+    <div class="sheet-actions">
+      <button type="button" id="ask-no" class="secondary">취소</button>
+      <button type="button" id="ask-yes" class="primary-button"></button>
+    </div>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <nav id="tabbar" class="tabbar" aria-label="탭"></nav>
+  <script type="module" src="/hunbis/mini/mini.js"></script>
+</body>
+</html>

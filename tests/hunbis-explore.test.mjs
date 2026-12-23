@@ -17,10 +17,10 @@ function setup({features = ['hunbis', 'schedule', 'calendar', 'transit', 'weathe
   return t;
 }
 
-test('the nine services are listed with what is left to prepare for this account', () => {
+test('the services are listed with what is left to prepare for this account', () => {
   const t = setup();
   assert.deepEqual(t.explore.list(t.account).map(service => service.name),
-    ['알림 설정', '브리핑', '모니터링', '메일 정리 및 요약', '문서 작성 및 수정', '물건 구매', '일정 관리', '대중교통 길 안내', '날씨 안내']);
+    ['알림 설정', '브리핑', '모니터링', '메일 정리 및 요약', '문서 작성 및 수정', '미니앱 만들기', '물건 구매', '일정 관리', '대중교통 길 안내', '날씨 안내']);
   // 알림은 알림 켠 기기가, 메일은 메일 연결이 꼭 필요
   assert.equal(t.of('notice').ready, false);
   assert.equal(t.of('mail').ready, false);

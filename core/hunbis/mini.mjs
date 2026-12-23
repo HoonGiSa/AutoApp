@@ -1,101 +1,292 @@
-import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import {HUNBIS} from '../auth/access.mjs';
 import {ApiError} from '../errors.mjs';
-import {createSettingsStore} from '../settings-store.mjs';
+import {createMiniStore} from '../mini-store.mjs';
+import {askHunbis, GatewayError, gatewaySettings} from './gateway.mjs';
+import {checkCode, editPrompt, fixPrompt, lookPrompt, lookupPrompt, makePrompt, NOTES_MAX, parseBuild} from './mini-build.mjs';
+import {applyChanges, forReading, merge} from './mini-data.mjs';
+import {createMiniFonts, FONT_PATH} from './mini-fonts.mjs';
+import {frameHeaders, framePage} from './mini-frame.mjs';
+import {miniIdFor} from './names.mjs';
+import {contextText, WORK_SAY} from './work.mjs';
 
-// 미니앱 시제품 (2026-12-22, 관리자만): 하루가 만든 화면(HTML 한 파일, 스크립트 포함)을 가둬 돌릴 수 있는지 시험. 화면은 public/admin/mini/.
-// 가두는 방법 — 두 겹, 어느 하나만 남아도 막히게:
-//  ① 화면 쪽 iframe sandbox="allow-scripts allow-forms" ② 이 응답의 보안 정책(FRAME_POLICY, sandbox 포함 — 주소를 직접 열어도 같음)
-//  → 출처가 없는(opaque) 문서라 하루의 쿠키·저장소·화면·API에 못 닿고, 인터넷 요청(fetch·그림·글꼴·웹소켓)도 막힘.
-//  → 틀이 스스로 바깥 주소로 이동하는 것은 부모 화면의 정책(core/app.mjs PAGE_POLICY의 default-src 'self')이 막음.
-// 남은 틈(2026-12-22 엣지에서 측정, 대조군 있음): 내용은 안 나가지만, 주소 이동·미리 연결(preconnect)·양식·틀 안의 틀은 **접속하려는 서버 이름**까지 바깥에 알려짐
-//  → 서버 이름에 데이터를 조금씩 적어 보내는 길이 남음(브라우저 정책으로는 못 막음). 정식으로 만들 때: 미니앱을 만드는 일꾼에게 웹을 안 보여 주고(속을 글이 없게),
-//    만든 코드에 바깥 주소·이동·preconnect·틀이 있으면 받지 않고, 앱마다 볼 수 있는 자료를 사용자가 허락하게 할 것.
-// 하루와는 창구(public/admin/mini/host.js, postMessage)로만: 자기 데이터 읽기·쓰기, 정해 둔 하루 자료 보기.
-// 틀 안에서 못 하는 폰 기능(위치·공유 창·화면 켜 두기·진동·파일 저장)은 haru.ask(이름, 값)로 부탁하면 하루 화면이 대신 함 (host.js ASKS, 앱마다 허락한 것만).
-// 유튜브 같은 바깥 화면은 미니앱이 직접 못 띄우고(틀 안에 넣으면 같이 갇혀 재생도 안 됨) 하루 화면이 대신 얹음: 미니앱은 haru.video(칸, 영상 번호나 주소)로
-//  영상 번호와 자리만 알려 줌 → host.js가 번호 모양을 확인하고 그 자리에 재생기를 놓음(그 화면에서만 frame-src 허락 — core/app.mjs PAGE_EXTRA).
-//  틀이 유튜브 주소로 이동하는 것도 되지만 가는 곳이 유튜브뿐이라 내용을 빼낼 길이 안 됨. 새 사이트를 허락할 때도 '받는 쪽이 유튜브처럼 정해진 회사뿐인지'를 볼 것.
-//   GET  /api/mini/lab/frame?app=&theme=   미니앱 HTML (창구 스크립트를 앞에 붙임)
-//   GET  /api/mini/lab/data?app=           그 앱의 데이터 {value}
-//   POST /api/mini/lab/data {app, value}   저장 (계정별, 앱마다 DATA_MAX까지)
+// 미니앱: 하루에게 말로 부탁하면 만들어지는 작은 앱 (설계 docs/미니앱-설계.md). 화면은 public/hunbis/mini/, 목록은 하루 탭의 왼쪽 패널.
+// 만들기: 하루 도구 hunbis_app_make → 뒤 작업(작업 카드·중지·알림은 work.mjs와 같음) → 필요하면 일꾼이 웹에서 자료를 찾아 정리(찾는 일) →
+//   만드는 비서(haru-mini-<표시>, 도구가 하나도 없음)가 코드를 씀(만드는 일) → 코드 검사(mini-build.mjs) → 미니서버에서 실제로 열어 봄(mini-try.mjs) → 문제가 있으면 고치게 함.
+// 돌리기: 하루가 쓴 스크립트라 하루 화면과 같은 권한으로 돌면 로그인으로 모든 API를 부를 수 있음 → 가둔 틀에서만. 가두는 방법 두 겹, 어느 하나만 남아도 막히게:
+//   ① 화면 쪽 iframe sandbox="allow-scripts allow-forms" ② 이 응답의 보안 정책(FRAME_POLICY, sandbox 포함 — 주소를 직접 열어도 같음)
+//   → 출처가 없는(opaque) 문서라 하루의 쿠키·저장소·화면·API에 못 닿고, 인터넷 요청도 막힘. 틀이 바깥 주소로 이동하는 것은 부모 화면의 정책(core/app.mjs PAGE_POLICY)이 막음.
+//   남은 틈(2026-12-22 측정): 내용은 안 나가지만 주소 이동·미리 연결·양식·틀 안의 틀은 접속하려는 서버 이름이 새어 나감 → 만드는 비서에게 웹을 안 보여 주고, 코드 검사가 그런 코드를 받지 않음.
+// 하루와는 창구(window.haru — mini-frame.mjs, 화면 쪽 public/hunbis/mini/host.js, postMessage)로만. 저장·권한은 앱 코드가 아니라 여기 한 곳에서 검사.
+// 유튜브 같은 바깥 화면은 하루 화면이 대신 얹음(haru.video — 그 화면만 frame-src 허락, app.mjs PAGE_EXTRA). 새 사이트를 허락할 때는 '받는 쪽이 정해진 회사뿐인지'를 볼 것.
 
-export const LAB_APPS = {shop: '장보기 목록', video: '영상 모음', device: '폰 시험', check: '가둬졌는지 점검'};
-export const LAB_KEY = 'haru-mini-lab-v1'; // user_settings (화면이 직접 쓰는 값이 아니라 USER_DATA_KEYS에는 없음)
-export const DATA_MAX = 20 * 1024;
-export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms";
+export const APPS_MAX = 20;
+export const DATA_MAX = 400 * 1024;
+export const REQUEST_MAX = 4000;
+const FIXES = 2;                          // 문제가 있을 때 다시 고치게 하는 횟수
+const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
+const LOOKUP_TIMEOUT_MS = 6 * 60 * 1000;
+const SESSION_PREFIX = 'haru-mini-';
+const SAMPLE_MAX = 6000;
+const READ_MAX = 9000;
+export const openMark = id => `[미니앱 열기: ${id}]`; // 화면이 여는 단추로 바꿈 (public/hunbis/markdown.js)
 
-// 미니앱이 쓰는 창구: haru.load() · haru.save(값) · haru.look('calendar') → 모두 Promise. haru.video(칸, 영상) → 그 칸 자리에 유튜브 재생기(영상을 비우면 치움)
-const BRIDGE = `<script>
-(() => {
-  let n = 0;
-  const waiting = new Map();
-  addEventListener('message', event => {
-    if (event.source !== parent || event.data?.haru !== 1) return;
-    const {id, ok, value, error} = event.data;
-    const done = waiting.get(id);
-    if (!done) return;
-    waiting.delete(id);
-    if (ok) done.resolve(value); else done.reject(new Error(error));
-  });
-  const call = (name, arg) => new Promise((resolve, reject) => { waiting.set(++n, {resolve, reject}); parent.postMessage({haru: 1, id: n, call: name, arg}, '*'); });
-  // 화상통화 연결은 보안 정책이 막지 않아 미니앱 코드보다 먼저 없애 둠 (2026-12-22 측정)
-  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) if (name in window) Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false});
-  // 바깥 화면 자리: 칸의 자리와 화면 길이를 하루 화면에 알림. 바뀐 때만 보냄 (스크롤은 하루 쪽이 하므로 재생기가 같이 움직임)
-  const places = new Map();
-  let sent = '', due = false;
-  const report = () => {
-    due = false;
-    const items = [];
-    for (const [box, id] of places) {
-      if (!box.isConnected) { places.delete(box); continue; }
-      const r = box.getBoundingClientRect();
-      if (r.width && r.height) items.push({kind: 'youtube', id, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height});
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…(뒤는 줄임)` : text);
+
+export function createMini({db, env = process.env, work, messenger, tester = null, fonts = createMiniFonts(), fetchImpl = fetch, forgetSession = () => {}, now = Date.now, log = console.log}) {
+  const store = createMiniStore(db);
+  const settings = gatewaySettings(env);
+  const busy = new Set(); // 지금 고치는 중인 앱 id
+
+  const mine = (account, id) => {
+    const app = account && store.get(id, account.id);
+    if (!app) throw new ApiError(404, '그 미니앱을 찾지 못했어요.');
+    return app;
+  };
+  // 하루가 부르는 이름이나 id로 찾기
+  const named = (account, key) => {
+    const wanted = String(key || '').trim();
+    const list = store.list(account.id);
+    const found = list.find(app => app.id === wanted) || list.find(app => app.name === wanted) || (list.filter(app => app.name.includes(wanted) || wanted.includes(app.name)).length === 1 && wanted ? list.find(app => app.name.includes(wanted) || wanted.includes(app.name)) : null);
+    if (!found) throw new ApiError(404, list.length ? `그 이름의 미니앱이 없어요. 있는 앱: ${list.map(app => app.name).join(', ')}` : '아직 만든 미니앱이 없어요.');
+    return store.get(found.id, account.id);
+  };
+  const publicMeta = app => ({id: app.id, name: app.name, about: app.about, emoji: app.emoji, hue: app.hue, rev: app.rev, createdAt: app.createdAt, updatedAt: app.updatedAt});
+  const checkSize = value => {
+    if (value === undefined) throw new ApiError(400, '저장할 내용이 없어요.');
+    if (Buffer.byteLength(JSON.stringify(value)) > DATA_MAX) throw new ApiError(413, `이 앱에 저장할 수 있는 양(${DATA_MAX / 1024}KB)을 넘었어요. 사진이나 오래된 내용을 지워 주세요.`);
+  };
+
+  // 만드는 비서에게 시켜 완성된 앱을 받음: 코드 검사 → 실제로 열어 보기 → 문제가 있으면 같은 세션에서 고치게 함
+  async function build(account, first, {signal, step, data = null, pictures = []}) {
+    const agentId = miniIdFor(account.id);
+    const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
+    let shown = pictures; // 사진은 처음 한 번만
+    const ask = (text, extra = []) => { const content = [{type: 'input_text', text}, ...shown, ...extra]; shown = []; return askHunbis({settings, agentId, session, timeoutMs: BUILD_TIMEOUT_MS, fetchImpl, signal, content}); };
+    // 자기가 만든 화면을 보고 한 번 다듬게 함. 다듬은 것이 검사를 못 넘으면 다듬기 전 것을 씀
+    async function polish(made, shots) {
+      if (!shots.length) return made;
+      step('모양을 다듬는 중');
+      try {
+        const better = parseBuild(await ask(lookPrompt(shots), shots.map(shot => ({type: 'input_image', source: {type: 'base64', media_type: 'image/jpeg', data: shot.data}}))));
+        if (better.problem || checkCode(better.html).length) return made; // '그대로'라는 답도 여기로
+        step('열어서 확인하는 중');
+        return (await tester.check(better.html, {hue: better.hue, data, head: await fonts.inline(better.html)}) || []).length ? made : {...better, note: made.note || better.note};
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return made;
+      }
     }
-    const arg = {items, height: Math.ceil(document.body.getBoundingClientRect().bottom + scrollY)};
-    const now = JSON.stringify(arg);
-    if (now !== sent) { sent = now; parent.postMessage({haru: 1, id: 0, call: 'place', arg}, '*'); }
+    try {
+      let prompt = first;
+      let problems = [];
+      for (let round = 0; round <= FIXES; round += 1) {
+        step(round ? '고치는 중' : '만드는 중');
+        const made = parseBuild(await ask(prompt));
+        problems = made.problem ? [made.problem] : checkCode(made.html);
+        if (!problems.length) {
+          step('열어서 확인하는 중');
+          problems = (await tester?.check(made.html, {hue: made.hue, data, head: await fonts.inline(made.html)})) || [];
+        }
+        if (!problems.length) return await polish(made, problems.shots || []);
+        log(`미니앱: 확인에서 문제 ${problems.length}가지 (${round + 1}번째)`); // 내용은 안 남김
+        prompt = fixPrompt(problems);
+      }
+      throw new ApiError(502, `앱을 만들었지만 열어 보니 제대로 움직이지 않아서 드리지 않았어요(${problems[0]}). 조금 더 단순하게 다시 말씀해 주시면 다시 만들어 볼게요.`);
+    } finally {
+      forgetSession(agentId, session);
+    }
+  }
+
+  // 찾는 일: 일꾼이 웹에서 찾아 정리한 글 (못 찾으면 만들기를 멈추지 않고 그 사실을 자료에 적음)
+  async function lookUp(account, what, {signal, step}) {
+    if (!what) return '';
+    step('자료를 찾는 중');
+    const found = await work.check(account, lookupPrompt(what), {timeoutMs: LOOKUP_TIMEOUT_MS, signal, label: '미니앱 자료'});
+    if (signal.aborted) throw new GatewayError('멈췄어요.');
+    return found.ok ? cut(found.text, NOTES_MAX) : `(자료를 찾지 못했어요: ${found.text} — 앱에 지어낸 자료를 넣지 말고, 사용자가 직접 넣을 수 있게 만드세요.)`;
+  }
+
+  const textOf = (value, name, max) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text.length > max) throw new ApiError(400, `${name}은(는) ${max}자까지예요.`);
+    return text;
   };
-  const later = () => { if (!due) { due = true; requestAnimationFrame(report); } };
-  let watching = false;
-  const watch = () => {
-    if (watching) return;
-    watching = true;
-    new ResizeObserver(later).observe(document.body);
-    new MutationObserver(later).observe(document.body, {childList: true, subtree: true, attributes: true, characterData: true});
-    addEventListener('resize', later);
-  };
-  const videoId = text => { text = String(text || '').trim(); return /^[\\w-]{11}$/.test(text) ? text : (/(?:youtu\\.be\\/|[?&]v=|\\/(?:shorts|embed|live)\\/)([\\w-]{11})(?![\\w-])/.exec(text) || [])[1] || null; };
-  const video = (box, what) => { const id = videoId(what); if (id) places.set(box, id); else places.delete(box); watch(); later(); return id; };
-  window.haru = Object.freeze({video, videoId, load: () => call('load'), save: value => call('save', value), look: what => call('look', what), ask: (what, arg) => call('ask', {what, arg})});
-})();
-</script>`;
+  const talkNow = talk => { if (talk?.back) throw new ApiError(409, '미니앱을 만들거나 고치는 일은 사용자가 대화에서 부탁했을 때만 할 수 있어요.'); };
+  const picturesOf = async (account, talk) => ((talk?.conversationId && await messenger.attachedContent?.(account.id, talk.conversationId).catch(() => [])) || []).filter(part => part.type === 'input_image').slice(0, 4);
+  const contextOf = (account, talk) => (talk?.conversationId ? cut(contextText(messenger.store.listMessages(account.id, talk.conversationId, {limit: 8}).messages), 6000) : '');
 
-const appOf = value => {
-  if (!Object.hasOwn(LAB_APPS, String(value))) throw new ApiError(404, '그 미니앱을 찾지 못했어요.');
-  return String(value);
-};
+  function make(account, {request: given, lookup: wanted}, talk) {
+    talkNow(talk);
+    const request = textOf(given, '설명', REQUEST_MAX);
+    if (!request) throw new ApiError(400, '무슨 앱을 만들지 request에 적어 주세요.');
+    const lookup = textOf(wanted, '찾을 것', 1000);
+    if (store.count(account.id) >= APPS_MAX) throw new ApiError(409, `미니앱은 ${APPS_MAX}개까지예요. 안 쓰는 앱을 지운 뒤 다시 말씀해 달라고 전해 주세요.`);
+    const context = contextOf(account, talk);
+    const sent = picturesOf(account, talk); // 부탁한 글의 사진 (작업이 도는 동안 다른 글이 와도 이때 것)
+    return work.start(account, `미니앱 만들기: ${request}`, {talk, kind: '미니앱', custom: async ({signal, step}) => {
+      const pictures = await sent;
+      const notes = await lookUp(account, lookup, {signal, step});
+      const made = await build(account, makePrompt({request, notes, context, fonts: fonts.list()}), {signal, step, pictures});
+      if (signal.aborted) throw new GatewayError('멈췄어요.');
+      if (store.count(account.id) >= APPS_MAX) throw new ApiError(409, `미니앱은 ${APPS_MAX}개까지예요. 안 쓰는 앱을 지운 뒤 다시 말씀해 주세요.`);
+      const id = store.create({userId: account.id, ...made, now: now()});
+      return {ok: true, text: `미니앱 '${made.name}'을(를) 만들었어요. ${made.about}\n(하루 서버가 이 글 아래에 앱을 여는 단추를 붙여 줘요. 무엇을 할 수 있는 앱인지 두세 문장으로만 전하고, 고치고 싶은 것이 있으면 말해 달라고 하세요.)`, append: openMark(id)};
+    }});
+  }
 
-export function createMiniLab({db, read = app => readFile(new URL(`./mini-lab/${app}.html`, import.meta.url), 'utf8')}) {
-  const settings = createSettingsStore(db);
-  const all = userId => { try { return JSON.parse(settings.list(userId)[LAB_KEY] || '{}'); } catch { return {}; } };
-  const access = 'admin';
+  function edit(account, {app: key, request: given, lookup: wanted}, talk) {
+    talkNow(talk);
+    const app = named(account, key);
+    const request = textOf(given, '설명', REQUEST_MAX);
+    if (!request) throw new ApiError(400, '무엇을 고칠지 request에 적어 주세요.');
+    const lookup = textOf(wanted, '찾을 것', 1000);
+    if (busy.has(app.id)) throw new ApiError(409, '그 앱은 지금 고치는 중이에요. 끝난 뒤 다시 말씀해 달라고 전해 주세요.');
+    const context = contextOf(account, talk);
+    const sent = picturesOf(account, talk);
+    const job = work.start(account, `미니앱 '${app.name}' 고치기: ${request}`, {talk, kind: '미니앱', custom: async ({signal, step}) => {
+      try {
+        const notes = await lookUp(account, lookup, {signal, step});
+        const old = mine(account, app.id); // 차례를 기다리는 동안 바뀌었을 수 있음
+        const made = await build(account, editPrompt({request, fonts: fonts.list(), app: old, notes, context, sample: cut(JSON.stringify(forReading(old.data)), SAMPLE_MAX)}), {signal, step, data: old.data, pictures: await sent});
+        if (signal.aborted) throw new GatewayError('멈췄어요.');
+        mine(account, app.id);
+        store.edit(app.id, {...made, note: made.note || request.slice(0, 60), now: now()});
+        return {ok: true, text: `미니앱 '${made.name}'을(를) 고쳤어요: ${made.note || request}\n(적어 둔 내용은 그대로예요. 마음에 안 들면 되돌릴 수 있어요. 하루 서버가 이 글 아래에 앱을 여는 단추를 붙여 줘요. 두세 문장으로만 전하세요.)`, append: openMark(app.id)};
+      } finally { busy.delete(app.id); }
+    }});
+    busy.add(app.id);
+    return job;
+  }
 
-  const routes = [
-    {method: 'GET', path: '/api/mini/lab/frame', access, ownResponse: true, handle: async ({url, res}) => {
-      const app = appOf(url.searchParams.get('app'));
-      const theme = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
-      const page = await read(app);
-      res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-DNS-Prefetch-Control': 'off', 'Content-Security-Policy': FRAME_POLICY});
-      res.end(`<!doctype html><html lang="ko" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${BRIDGE}</head>${page}</html>`);
-    }},
-    {method: 'GET', path: '/api/mini/lab/data', access, handle: ({url, account}) => ({value: all(account.id)[appOf(url.searchParams.get('app'))] ?? null})},
-    {method: 'POST', path: '/api/mini/lab/data', access, handle: ({body, account}) => {
-      const app = appOf(body?.app);
-      const value = body?.value ?? null;
-      if (JSON.stringify(value).length > DATA_MAX) throw new ApiError(413, '이 미니앱이 저장할 수 있는 양을 넘었어요.');
-      settings.set(account.id, LAB_KEY, JSON.stringify({...all(account.id), [app]: value}));
-      return {ok: true};
-    }},
+  // 화면에서 저장: 그사이 하루나 다른 화면이 바꾼 것과 합침
+  function saveFromScreen(account, {id, base, value, rev}) {
+    checkSize(value);
+    const app = mine(account, id);
+    const next = Number(rev) === app.rev ? value : merge(base ?? null, value, app.data);
+    checkSize(next);
+    if (JSON.stringify(next) === JSON.stringify(app.data)) return {rev: app.rev, value: next};
+    return {rev: store.saveData(app.id, next, {now: now()}), value: next};
+  }
+
+  // ── 하루 도구 (hunbis_app_…) ─────────────────────────
+  const appKey = {type: 'string', description: '앱 이름이나 id'};
+  const say = (account, talk, job) => { messenger.sayNow?.(account.id, WORK_SAY); return {started: Boolean(job), say: WORK_SAY}; };
+  const tools = [
+    {
+      name: 'app_make',
+      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것: 저장, 사진 고르기·찍기, 소리, 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 아직 안 되는 것: 앱 안에서 알림 울리기, 실시간 인터넷 정보, 지도, 가족과 같이 쓰기, 날씨·일정 가져오기(알림·브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
+      input: {type: 'object', properties: {
+        request: {type: 'string', description: `만들 앱 설명: 누가 무엇에 쓰는지, 꼭 있어야 할 것, 대화에서 나온 조건과 넣을 내용, 사용자가 말한 스타일·분위기·글씨체 느낌(말하지 않았으면 적지 않음 — 앱에 어울리게 정해짐). 사용자가 방금 보낸 사진(참고할 화면 등)도 함께 넘어갑니다. 이 대화의 최근 글도 함께 넘어가니 길게 옮겨 적지 않아도 됩니다. ${REQUEST_MAX}자까지`},
+        lookup: {type: 'string', description: '앱에 넣기 위해 웹에서 먼저 찾아야 할 자료(필요할 때만)'},
+      }, required: ['request'], additionalProperties: false},
+      run: ({args, account, talk}) => say(account, talk, make(account, args, talk)),
+    },
+    {
+      name: 'app_edit',
+      description: '이미 만든 미니앱의 화면·기능을 고칩니다(적어 둔 내용은 그대로). 뒤에서 하고 끝나면 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 앱에 적힌 내용만 바꾸는 부탁("우유 추가해 줘")은 이 도구가 아니라 hunbis_app_write로 바로 합니다. 고치기 전 모습은 남아 있어 hunbis_app_undo로 되돌릴 수 있습니다.',
+      input: {type: 'object', properties: {app: appKey, request: {type: 'string', description: `무엇을 어떻게 고칠지. 앱이 고장 났다면 어떤 문제인지. ${REQUEST_MAX}자까지`}, lookup: {type: 'string', description: '고치는 데 필요해 웹에서 먼저 찾아야 할 자료(필요할 때만)'}}, required: ['app', 'request'], additionalProperties: false},
+      run: ({args, account, talk}) => say(account, talk, edit(account, args, talk)),
+    },
+    {
+      name: 'app_list',
+      readOnly: true,
+      description: '사용자의 미니앱 목록(이름·하는 일·마지막으로 바뀐 때)과, 답에 적으면 앱을 여는 단추로 보이는 표시(open)를 돌려줍니다.',
+      input: {type: 'object', properties: {}, additionalProperties: false},
+      run: ({account}) => ({apps: store.list(account.id).map(app => ({name: app.name, about: app.about, changed: new Date(app.updatedAt).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'}), ...(busy.has(app.id) ? {state: '고치는 중'} : {}), open: openMark(app.id)})), max: APPS_MAX}),
+    },
+    {
+      name: 'app_read',
+      readOnly: true,
+      description: '미니앱에 적혀 있는 내용(data)과 그 모양 설명(guide)을 읽습니다. 앱에 적힌 것을 묻거나("이번 달 얼마 썼어?"), 내용을 고치기 전에 봅니다. 길면 path로 일부만 볼 수 있습니다.',
+      input: {type: 'object', properties: {app: appKey, path: {type: 'array', items: {type: 'string'}, description: "일부만 볼 때: 예 ['items'] 또는 ['items', 'id:abc']"}}, required: ['app'], additionalProperties: false},
+      run: ({args, account}) => {
+        const app = named(account, args.app);
+        let value = forReading(app.data);
+        for (const key of Array.isArray(args.path) ? args.path.map(String) : []) value = (key.startsWith('id:') && Array.isArray(value) ? value.find(item => String(item?.id) === key.slice(3)) : value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined) ?? null;
+        const text = JSON.stringify(value);
+        return {app: app.name, guide: app.guide, open: openMark(app.id), ...(text.length > READ_MAX ? {data: `${text.slice(0, READ_MAX)}…`, note: '길어서 앞부분만이에요. path로 나눠 보세요.', ...(Array.isArray(value) ? {length: value.length} : {})} : {data: value}), ...(app.data === null ? {note: '아직 아무것도 적혀 있지 않아요. guide의 모양대로 hunbis_app_write에 whole로 넣을 수 있어요.'} : {})};
+      },
+      // 앱 이름이 나온 말이면 그 앱의 내용을 먼저 붙임
+      prefetch: ({text, account}) => {
+        const words = String(text || '').replace(/\s+/g, '');
+        const app = account && words ? store.list(account.id).find(one => { const name = one.name.replace(/\s+/g, ''); return name.length > 1 && words.includes(name); }) : null;
+        return app ? {app: app.name} : null;
+      },
+    },
+    {
+      name: 'app_write',
+      description: "미니앱에 적힌 내용을 고칩니다(항목 추가·수정·지우기). 먼저 hunbis_app_read로 본 모양(guide·data)대로 씁니다. changes는 차례로 적용됩니다: {op:'add', path:['items'], value:{…}} 목록 끝에 넣기(at:'start'면 맨 앞, id는 없으면 하루 서버가 붙임), {op:'set', path:['items','id:abc','done'], value:true} 바꾸기, {op:'remove', path:['items','id:abc']} 지우기. 아직 아무것도 적혀 있지 않은 앱(data가 null)에는 whole로 전체 값을 한 번에 넣습니다. 앱을 열어 둔 화면에도 곧 보이고, 쓰기 전 내용은 남아 있어 되돌릴 수 있습니다.",
+      input: {type: 'object', properties: {app: appKey, changes: {type: 'array', items: {type: 'object', properties: {op: {type: 'string', enum: ['add', 'set', 'remove']}, path: {type: 'array', items: {type: 'string'}}, value: {}, at: {type: 'string', enum: ['start', 'end']}}, required: ['op', 'path']}}, whole: {description: 'data가 null인 앱에 넣을 전체 값'}, note: {type: 'string', description: '무엇을 바꿨는지 한 줄(되돌리기 목록에 보임)'}}, required: ['app'], additionalProperties: false},
+      run: ({args, account}) => {
+        const app = named(account, args.app);
+        if (args.whole !== undefined && app.data !== null) throw new ApiError(409, '이미 적힌 내용이 있어요. whole 말고 changes로 필요한 곳만 바꿔 주세요.');
+        const next = args.whole !== undefined ? args.whole : applyChanges(app.data, args.changes);
+        checkSize(next);
+        store.saveData(app.id, next, {note: String(args.note || '하루가 내용을 바꿈').slice(0, 60), now: now()});
+        const text = JSON.stringify(forReading(next));
+        return {ok: true, app: app.name, open: openMark(app.id), ...(text.length <= 4000 ? {data: JSON.parse(text)} : {})};
+      },
+    },
+    {
+      name: 'app_undo',
+      description: '미니앱을 이전 모습으로 되돌립니다. 화면과 적어 둔 내용이 함께 그때로 돌아갑니다(그 뒤에 적은 내용은 빠지지만, 되돌리기 전 모습도 남아 다시 돌아올 수 있음). version 없이 부르면 되돌릴 수 있는 목록을 보여 줍니다.',
+      input: {type: 'object', properties: {app: appKey, version: {type: 'string', description: '되돌릴 때의 id (목록의 version)'}}, required: ['app'], additionalProperties: false},
+      run: ({args, account}) => {
+        const app = named(account, args.app);
+        if (!args.version) return {app: app.name, versions: store.versions(app.id).map(v => ({version: v.id, before: v.kind === 'restore' ? '되돌리기 전' : `'${v.note}' 하기 전`, when: new Date(v.createdAt).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'})}))};
+        return {ok: true, ...restore(account, app.id, args.version), open: openMark(app.id)};
+      },
+    },
+    {
+      name: 'app_delete',
+      description: '미니앱을 지웁니다. 화면과 적어 둔 내용이 모두 사라지고 되돌릴 수 없으니, 사용자가 그 앱을 지워 달라고 분명히 말했을 때만 confirm: true로 부릅니다.',
+      input: {type: 'object', properties: {app: appKey, confirm: {type: 'boolean'}}, required: ['app', 'confirm'], additionalProperties: false},
+      run: ({args, account, talk}) => {
+        talkNow(talk);
+        const app = named(account, args.app);
+        if (args.confirm !== true) throw new ApiError(400, '지우면 되돌릴 수 없어요. 사용자에게 확인한 뒤 confirm: true로 불러 주세요.');
+        remove(account, app.id);
+        return {ok: true, deleted: app.name};
+      },
+    },
   ];
-  return {routes: routes.map(route => ({...route, core: true}))};
+
+  function restore(account, id, version) {
+    const app = mine(account, id);
+    if (busy.has(app.id)) throw new ApiError(409, '지금 고치는 중이라 되돌릴 수 없어요. 끝난 뒤 다시 해 주세요.');
+    if (!store.restore(app.id, version, now())) throw new ApiError(404, '그때의 모습이 남아 있지 않아요. 목록을 다시 확인해 주세요.');
+    return publicMeta(mine(account, id));
+  }
+  function remove(account, id) {
+    const app = mine(account, id);
+    if (busy.has(app.id)) throw new ApiError(409, '지금 고치는 중이라 지울 수 없어요. 끝난 뒤 다시 해 주세요.');
+    store.remove(app.id);
+    return {ok: true};
+  }
+
+  // ── 화면이 쓰는 주소 (하루 권한 계정만, 자기 앱만) ─────────────────────────
+  const access = `feature:${HUNBIS}`;
+  const idOf = url => url.searchParams.get('id');
+  const routes = [
+    {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app), busy: busy.has(app.id)})) : [], max: APPS_MAX})},
+    {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = mine(account, idOf(url)); return {app: {...publicMeta(app), busy: busy.has(app.id)}, versions: store.versions(app.id)}; }},
+    {method: 'GET', path: '/api/mini/frame', ownResponse: true, handle: async ({url, account, req, res}) => {
+      const app = mine(account, idOf(url));
+      const host = req?.headers?.host || '';
+      res.writeHead(200, frameHeaders(host));
+      res.end(framePage(app.html, {theme: url.searchParams.get('theme'), hue: app.hue, head: fonts.css(app.html, `//${host}`)}));
+    }},
+    // 가둔 틀은 출처가 없어 쿠키 없이 받으러 옴 → 공개 글꼴 파일만 누구나
+    {method: 'GET', path: FONT_PATH, access: 'public', ownResponse: true, handle: fonts.serve},
+    // rev를 주면 바뀌었을 때만 내용을 줌 (열어 둔 화면이 몇 초마다 물음). edited: 화면 자체가 바뀌었는지 보게 마지막으로 고친 때
+    {method: 'GET', path: '/api/mini/data', handle: ({url, account}) => { const app = mine(account, idOf(url)); return Number(url.searchParams.get('rev')) === app.rev ? {rev: app.rev, same: true} : {rev: app.rev, value: app.data, look: lookOf(app)}; }},
+    {method: 'POST', path: '/api/mini/data', handle: ({body, account}) => saveFromScreen(account, body || {})},
+    {method: 'POST', path: '/api/mini/restore', handle: ({body, account}) => ({app: restore(account, body?.id, body?.version)})},
+    {method: 'POST', path: '/api/mini/delete', handle: ({body, account}) => remove(account, body?.id)},
+  ];
+  // 화면 코드가 바뀌었는지 알아보는 짧은 표시
+  const lookOf = app => `${app.html.length}-${app.name}-${app.hue}-${[...app.html].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) | 0, 7)}`;
+
+  return {store, make, edit, routes: routes.map(route => ({access, core: true, ...route})), toolModule: {id: HUNBIS, tools}, removeUser: store.removeUser};
 }

@@ -1,0 +1,149 @@
+// 미니앱을 가둬 돌리는 틀과 창구. 규칙은 core/hunbis/mini.mjs 맨 위, 미니앱 쪽 창구(window.haru)는 core/hunbis/mini-frame.mjs.
+// 미니앱은 이 창구로만 하루와 이야기합니다. 여기 없는 부름은 거절.
+import {getJson, postJson} from '/api.js';
+import {createSync} from '/hunbis/mini/sync.js';
+
+const CALLS_PER_MINUTE = 240; // 고장 난 미니앱이 서버를 쉬지 않고 부르지 않게
+const LOOK_MS = 4000;         // 하루나 다른 화면이 내용을 바꿨는지 보는 간격
+const VIEWS_MAX = 6;
+const HEIGHT_MAX = 20000;
+
+// 하루가 미니앱 자리에 대신 띄워 주는 바깥 화면. 미니앱은 번호와 자리만 넘기고, 주소는 여기서 만듦
+const VIEWS = {
+  youtube: {ok: id => /^[\w-]{11}$/.test(id), src: id => `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`, title: '유튜브 영상'},
+};
+const size = value => Math.min(Math.max(Math.round(Number(value) || 0), 0), HEIGHT_MAX);
+const isApple = () => /iPhone|iPad/.test(navigator.userAgent);
+const closedOk = error => { if (error.name !== 'AbortError') throw error; }; // 공유 창을 그냥 닫은 것은 오류가 아님
+
+// 가둔 틀에서는 못 하거나 폰마다 달라서 하루가 대신 해 주는 폰 기능 (2026-12-23 아이폰·갤럭시에서 시험)
+let lock = null;
+const PHONE = {
+  async copy(text) { await navigator.clipboard.writeText(String(text).slice(0, 100000)); return true; },
+  async share(text) {
+    if (!navigator.share) throw new Error('이 기기에는 공유 창이 없어요.');
+    await navigator.share({text: String(text).slice(0, 5000)}).catch(closedOk);
+    return true;
+  },
+  async saveFile({name, content} = {}) {
+    const safe = String(name || '').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) || '파일.txt';
+    const text = String(content ?? '');
+    const csv = /\.csv$/i.test(safe);
+    const data = /^data:([\w./+-]*)(?:;[\w=-]+)*;base64,/.exec(text);
+    const file = data
+      ? new File([Uint8Array.from(atob(text.slice(data[0].length)), ch => ch.charCodeAt(0))], safe, {type: data[1] || 'application/octet-stream'})
+      : new File([csv ? '﻿' : '', text], safe, {type: csv ? 'text/csv' : 'text/plain'}); // 앞의 표시는 엑셀이 한글을 읽게
+    if (isApple() && navigator.canShare?.({files: [file]})) { await navigator.share({files: [file]}).catch(closedOk); return true; }
+    const url = URL.createObjectURL(file);
+    Object.assign(document.createElement('a'), {href: url, download: safe}).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return true;
+  },
+  async vibrate(ms) { return Boolean(navigator.vibrate?.(Math.min(Math.max(Number(ms) || 100, 10), 1000))); },
+  async awake(on) {
+    await lock?.release().catch(() => {});
+    lock = on && navigator.wakeLock ? await navigator.wakeLock.request('screen').catch(() => null) : null;
+    return Boolean(lock);
+  },
+};
+
+// options: onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, openLink(주소) 링크 열기
+export function openMini(place, id, {onTint = () => {}, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, openLink = () => false} = {}) {
+  const query = extra => new URLSearchParams({id, ...extra});
+  const frame = document.createElement('iframe');
+  frame.className = 'mini-frame';
+  frame.title = '미니앱';
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.setAttribute('allow', '');
+  frame.src = `/api/mini/frame?${query({theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'})}`;
+  const tell = message => frame.contentWindow?.postMessage({haru: 1, ...message}, '*'); // 틀에는 출처가 없어 받는 곳을 적을 수 없음 (이 틀의 창에만 감)
+
+  const sync = createSync({
+    read: rev => getJson(`/api/mini/data?${query(rev ? {rev} : {})}`),
+    write: body => postJson('/api/mini/data', {id, ...body}),
+    tell, onEdited,
+  });
+  const lookAgain = () => { if (!document.hidden) sync.check(); };
+  const timer = setInterval(lookAgain, LOOK_MS);
+  document.addEventListener('visibilitychange', lookAgain);
+
+  // 유튜브: 틀을 내용 길이만큼 늘이고 스크롤은 하루 화면(place)이 함 → 재생기가 글과 같이 움직임
+  const layer = document.createElement('div');
+  layer.className = 'mini-layer';
+  layer.append(frame);
+  let views = [];
+  function put({items, height} = {}) {
+    frame.style.height = `max(100%, ${size(height)}px)`;
+    const wanted = (Array.isArray(items) ? items : []).filter(item => Object.hasOwn(VIEWS, String(item?.kind)) && VIEWS[item.kind].ok(String(item.id))).slice(0, VIEWS_MAX);
+    const old = views;
+    views = wanted.map(item => {
+      const key = `${item.kind}:${item.id}`;
+      const at = old.findIndex(view => view.key === key);
+      const view = at >= 0 ? old.splice(at, 1)[0] : {key, node: makeView(item)}; // 자리만 바뀌면 재생 중인 것을 그대로 옮김
+      Object.assign(view.node.style, {left: `${size(item.x)}px`, top: `${size(item.y)}px`, width: `${size(item.w)}px`, height: `${size(item.h)}px`});
+      return view;
+    });
+    for (const view of old) view.node.remove();
+  }
+  function makeView({kind, id: what}) {
+    const node = document.createElement('iframe');
+    node.className = 'mini-view';
+    node.title = VIEWS[kind].title;
+    node.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');
+    node.setAttribute('allow', 'fullscreen; encrypted-media; picture-in-picture');
+    node.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); // 유튜브는 어느 사이트인지 모르면 재생을 거절함
+    node.src = VIEWS[kind].src(what);
+    layer.append(node);
+    return node;
+  }
+
+  const calls = {
+    ...PHONE,
+    load: sync.load,
+    save: arg => sync.save(arg).catch(error => { onError(error.message); throw error; }),
+    open: async url => {
+      let link = null;
+      try { link = new URL(String(url)); } catch { /* 아래에서 거절 */ }
+      if (!link || !/^https?:$/.test(link.protocol)) throw new Error('열 수 없는 주소예요.');
+      return openLink(link.href);
+    },
+  };
+  let times = [];
+  async function onMessage(event) {
+    if (event.source !== frame.contentWindow || event.data?.haru !== 1) return; // 이 틀에서 온 말만
+    const {id: number, call, arg} = event.data;
+    if (call === 'place') { put(arg); return; }
+    if (call === 'tint') { if (/^rgba?\([\d., ]+\)$/.test(String(arg))) onTint(String(arg)); return; }
+    if (call === 'broken') { onBroken(String(arg).slice(0, 300)); return; }
+    if (typeof number !== 'number') return;
+    try {
+      const now = Date.now();
+      times = times.filter(at => now - at < 60000);
+      if (times.length >= CALLS_PER_MINUTE) throw new Error('너무 자주 불렀어요. 잠시 후 다시 해 주세요.');
+      times.push(now);
+      if (!Object.hasOwn(calls, String(call))) throw new Error('할 수 없는 일이에요.');
+      tell({id: number, ok: true, value: await calls[call](arg)});
+    } catch (error) {
+      tell({id: number, ok: false, error: error.message});
+    }
+  }
+  // 틀이 바깥 주소로 나가려다 막히면 부모 화면에 알려 옴 → 틀은 빈 화면이 되므로 다시 엶
+  function onViolation(event) {
+    if (/^(frame-src|child-src|default-src)/.test(event.effectiveDirective || event.violatedDirective)) onLeave();
+  }
+  addEventListener('message', onMessage);
+  document.addEventListener('securitypolicyviolation', onViolation);
+  place.replaceChildren(layer);
+  return {
+    saved: sync.settled,
+    close() {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', lookAgain);
+      removeEventListener('message', onMessage);
+      document.removeEventListener('securitypolicyviolation', onViolation);
+      PHONE.awake(false);
+      layer.remove();
+    },
+  };
+}

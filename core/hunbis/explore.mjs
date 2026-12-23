@@ -61,6 +61,13 @@ export const SERVICES = [
     setup: '준비할 것이 없어요. hunbis_work_start로 뒤에서 만들고 결과 글에 파일이 첨부돼요(몇 분 걸릴 수 있음).',
   },
   {
+    id: 'mini', name: '미니앱 만들기', hue: 'mint', feature: null, needs: [], nice: [],
+    line: '말하면 나한테 맞는 작은 앱을 만들어 드려요.',
+    about: '준비물 체크, 가계부, 기록장, 계산기, 퀴즈 게임처럼 휴대폰에서 눌러 쓰는 작은 앱을 만들어요. 적은 내용은 저장되고, 하루에게 말로 넣거나 물어볼 수도 있어요. 고치고 싶으면 말하면 되고, 마음에 안 들면 이전으로 되돌려요.',
+    examples: ['아이 준비물 체크하는 앱 만들어 줘', '우리 집 가계부 앱 만들어 줘', '구구단 퀴즈 게임 만들어 줘'],
+    setup: '준비할 것이 없어요. hunbis_app_make로 뒤에서 만들고(1~5분) 결과 글에 앱을 여는 단추가 붙어요. 계정당 20개. 만든 앱은 하루 탭 왼쪽 패널의 미니앱에 모여 있어요.',
+  },
+  {
     id: 'shop', name: '물건 구매', hue: 'rose', feature: null, needs: [], nice: [],
     line: '상품을 찾아 비교하고 장바구니에 담아 드려요.',
     about: '원하는 조건으로 상품을 찾아 비교하고, 고른 것을 장바구니에 담아요. 결제는 내용을 정리해 승인받은 뒤 비밀번호 입력 화면 앞까지만 진행해요 — 결제 비밀번호는 직접 넣어요.',
@@ -143,7 +150,7 @@ export function createExplore({db, featureNames = {}, mailBoxes = () => 0, pushD
   const tools = [{
     name: 'services',
     readOnly: true,
-    description: '하루가 사용자에게 해 줄 수 있는 업무 목록(알림·브리핑·모니터링·메일·문서·구매·일정·대중교통·날씨)과, 이 사용자가 각 업무를 바로 쓸 수 있는지·준비에 무엇이 남았는지·어떻게 준비하는지를 돌려줍니다. id를 주면 그 업무의 자세한 내용과 예시. 사용자가 무엇을 할 수 있는지 묻거나, 둘러보기에서 업무를 골랐거나, 어떤 업무를 처음 쓰려 할 때 볼 수 있습니다.',
+    description: '하루가 사용자에게 해 줄 수 있는 업무 목록(알림·브리핑·모니터링·메일·문서·미니앱·구매·일정·대중교통·날씨)과, 이 사용자가 각 업무를 바로 쓸 수 있는지·준비에 무엇이 남았는지·어떻게 준비하는지를 돌려줍니다. id를 주면 그 업무의 자세한 내용과 예시. 사용자가 무엇을 할 수 있는지 묻거나, 둘러보기에서 업무를 골랐거나, 어떤 업무를 처음 쓰려 할 때 볼 수 있습니다.',
     input: {type: 'object', properties: {id: {type: 'string', description: `업무 id (${SERVICES.map(service => service.id).join('·')}), 비우면 전체`}}, additionalProperties: false},
     run: ({args, account}) => forHaru(account, args?.id),
     // 무엇을 할 수 있는지 묻는 말·둘러보기에서 고른 말에 먼저 붙임 (업무 이름이 들어 있으면 그 업무만 자세히)

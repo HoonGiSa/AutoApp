@@ -35,8 +35,8 @@ const BASE_HEADERS = {
 
 // img-src blob: 메신저에서 보내기 전 사진 미리보기, media-src blob: 음성 대화의 하루 목소리(받은 소리 파일)
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'";
-// 화면 하나에만 더 허락하는 것. 미니앱 시제품: 하루 화면이 유튜브 재생기를 대신 얹음 (규칙은 core/hunbis/mini.mjs)
-export const PAGE_EXTRA = {'/admin/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"};
+// 화면 하나에만 더 허락하는 것. 미니앱: 하루 화면이 유튜브 재생기를 대신 얹음 (규칙은 core/hunbis/mini.mjs)
+export const PAGE_EXTRA = {'/hunbis/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"};
 
 // routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
 //   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)

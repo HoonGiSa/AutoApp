@@ -234,7 +234,7 @@ export const reportPrompt = ({task, ok, text, files = [], skipped = [], long = f
 ].filter(Boolean).join('\n\n');
 
 // 하루에게 물을 수 없을 때(계속 답하는 중이거나 실패) 대화에 그대로 올리는 글
-const fallbackText = ({ok, text}) => (ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`);
+const fallbackText = ({ok, text, append}) => `${ok ? `작업이 끝났어요.\n\n${text}` : `작업을 끝내지 못했어요. ${text}`}${append ? `\n\n${append}` : ''}`;
 
 // outDir(userId, 작업 id): 일꾼이 결과 파일을 두는 폴더 (기본: 오픈클로의 일꾼 작업 폴더 아래 out/<작업 id>)
 export function createWork({messenger, env = process.env, fetchImpl = fetch, now = Date.now, log = console.log, forgetSession = () => {}, timeoutMs = WORK_TIMEOUT_MS, pdfMaker = null, onLoginWall = () => {}, onMailKey = null, mailBoxes = null, progress = null,
@@ -334,7 +334,7 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     const base = {account, conversationId: job.conversationId, fallback: fallbackText(outcome), files: outcome.files, kind: outcome.ok ? 'done' : 'failed'};
     for (let attempt = 0; attempt < RETRY_MAX; attempt += 1) {
       try {
-        return await messenger.report({...base, append: long ? outcome.text : '', prompt: reportPrompt({task: job.task, ...outcome, long, files: outcome.files.map(f => f.name)})});
+        return await messenger.report({...base, append: long ? outcome.text : outcome.append || '', prompt: reportPrompt({task: job.task, ...outcome, long, files: outcome.files.map(f => f.name)})});
       } catch (error) {
         if (error.status !== 409) throw error;
         await wait(RETRY_MS);
@@ -424,9 +424,29 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     }
   }
 
+  // 일꾼을 거치지 않는 뒤 작업(미니앱 만들기 — core/hunbis/mini.mjs): 작업 카드·중지·결과 글은 같고, 일은 넘겨받은 custom이 함
+  // custom({signal, step(글)}) → {ok, text, append?(하루의 답 아래에 그대로 붙일 글)}
+  async function runCustom(account, job) {
+    let outcome;
+    try {
+      outcome = await job.custom({signal: job.abort.signal, step: text => { job.steps += 1; job.step = text; }});
+    } catch (error) {
+      outcome = {ok: false, text: error instanceof GatewayError || error instanceof ApiError ? error.message : '작업 중에 문제가 생겼어요.'};
+    }
+    if (job.stopped) return;
+    try {
+      await deliver(account, job, {files: [], skipped: [], ...outcome});
+      log(`하루 작업: ${job.kind} ${outcome.ok ? '끝' : '실패'} ${Math.round((now() - job.startedAt) / 1000)}초`);
+    } catch (error) {
+      log(`하루 작업: 결과를 알리지 못함 (${error.status || '오류'})`);
+    } finally {
+      jobs.delete(job.id);
+    }
+  }
+
   // 모니터링 확인(core/hunbis/watch.mjs): 대화 없이 일꾼에게 물어 보고 글만 돌려받음 → {ok, text}. 작업 카드·결과 글이 없고 작업 수(WORK_MAX)에도 안 들어감.
   // 그 계정의 다른 작업과 같은 줄에 서서 차례로 돎(일꾼의 브라우저 연결이 하나라서). 무엇을 시킬지는 부르는 쪽이 글로 정함.
-  async function check(account, prompt, {timeoutMs: limit = CHECK_TIMEOUT_MS} = {}) {
+  async function check(account, prompt, {timeoutMs: limit = CHECK_TIMEOUT_MS, signal = null, label = '모니터링'} = {}) {
     const workerId = workerIdFor(account.id);
     const session = `${SESSION_PREFIX}${randomBytes(6).toString('hex')}`;
     const started = now();
@@ -434,14 +454,14 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     try {
       return await inTurn(account.id, async () => {
         askedAt = now();
-        const text = await askHunbis({settings, agentId: workerId, session, timeoutMs: limit, fetchImpl, content: [{type: 'input_text', text: prompt}]});
+        const text = await askHunbis({settings, agentId: workerId, session, timeoutMs: limit, fetchImpl, signal, content: [{type: 'input_text', text: prompt}]});
         const wall = takeLoginUrl(takeMailKeys(text).text);
         if (wall.url) { try { onLoginWall(account.id, wall.url); } catch { /* 기억 못 해도 결과는 전함 */ } }
-        log(`하루 모니터링: 확인 ${Math.round((now() - started) / 1000)}초`); // 내용은 안 남김
+        log(`하루 ${label}: 확인 ${Math.round((now() - started) / 1000)}초`); // 내용은 안 남김
         return {ok: true, text: wall.text.slice(0, RESULT_MAX)};
       });
     } catch (error) {
-      log('하루 모니터링: 확인 실패');
+      log(`하루 ${label}: 확인 실패`);
       // model: 일꾼(모델)이 답하지 못함(사용 한도·연결 끊김 등) — 모니터링이 실패로 세지 않음. 확인 시간을 다 써서 끊긴 것은 그 모니터링의 일이라 셈
       const timedOut = askedAt && now() - askedAt >= limit - 5000;
       return {ok: false, model: error instanceof GatewayError && !timedOut, text: error instanceof GatewayError ? error.message : '확인 중에 문제가 생겼어요.'};
@@ -454,7 +474,8 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
   const talkId = (account, talk) => (talk ? talk.conversationId : messenger.store.pendingReply(account.id, now())?.conversationId) || null;
 
   // 부탁받은 대화에서 작업을 시작. 뒤 실행(브리핑·모니터링, talk.back)에서 시작한 작업은 사용자의 승인을 쓰지 않고, 사용자가 시킨 작업을 멈추지도 않음
-  function start(account, taskInput, {replace = false, talk = null} = {}) {
+  // custom·kind: 일꾼 대신 이 함수가 일을 함 (runCustom)
+  function start(account, taskInput, {replace = false, talk = null, custom = null, kind = ''} = {}) {
     const task = typeof taskInput === 'string' ? taskInput.trim() : '';
     if (!task) throw new ApiError(400, '무슨 작업인지 task에 적어 주세요.');
     if (task.length > TASK_MAX) throw new ApiError(400, `작업 설명은 ${TASK_MAX}자까지예요. 줄여서 다시 시작해 주세요.`);
@@ -464,9 +485,9 @@ export function createWork({messenger, env = process.env, fetchImpl = fetch, now
     if (!conversationId) throw new ApiError(409, '지금은 작업을 시작할 수 없어요. 사용자에게 다시 말씀해 달라고 전해 주세요.');
     const job = {id: randomBytes(6).toString('hex'), userId: account.id, conversationId, task, startedAt: now(), step: '', steps: 0,
       abort: new AbortController(), stopped: false, redo: stopped.map(old => old.task.slice(0, 600)).join(' / '),
-      approved: talk?.back ? '' : takeApproval(account.id, conversationId)};
+      custom, kind, approved: talk?.back || custom ? '' : takeApproval(account.id, conversationId)};
     jobs.set(job.id, job);
-    const work = run(account, job).finally(() => running.delete(work));
+    const work = (custom ? runCustom : run)(account, job).finally(() => running.delete(work));
     running.add(work);
     job.replaced = stopped.length;
     return job;

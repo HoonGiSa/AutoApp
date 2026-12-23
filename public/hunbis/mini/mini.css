@@ -1,0 +1,34 @@
+/* 미니앱: 목록(하루 탭 안에 뜸)과 앱 화면(/hunbis/mini/?app=…) */
+.mini-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mini-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px; color: var(--text); text-decoration: none; }
+.mini-card:active { background: var(--card-pressed); }
+.mini-emoji { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--hue-soft); color: var(--hue-ink); font-size: 24px; font-weight: 700; }
+.mini-card strong { font-size: 16px; overflow-wrap: anywhere; }
+.mini-card span:last-child { font-size: 13px; color: var(--text-2); }
+.mini-empty { padding: 18px 16px; }
+.mini-empty p { margin: 0 0 10px; }
+.mini-examples { display: flex; flex-direction: column; gap: 8px; }
+.mini-examples button { padding: 12px 14px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font: inherit; font-size: 14px; text-align: left; }
+
+body.mini-body { padding: 0; overflow: hidden; }
+body.mini-body .tabbar, body.mini-body .brand-mark { display: none; } /* 앱 화면을 넓게 (나가는 길은 왼쪽 위) */
+.mini-page { position: fixed; left: 0; right: 0; top: 0; height: var(--mini-height, 100dvh); display: flex; flex-direction: column; margin: 0 auto; padding: env(safe-area-inset-top) 0 0; }
+.mini-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 8px 2px 14px; }
+.mini-head .back-link { flex: none; margin: 0; }
+.mini-head h1 { flex: 1; min-width: 0; margin: 0; font-size: 17px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-more { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--text); }
+.mini-more svg { width: 22px; height: 22px; }
+.mini-stage { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--bg); border-top: 1px solid var(--line); }
+.mini-page.tinted .mini-stage { border-top: 0; background: none; }
+.mini-page.tinted :is(.back-link, h1, .mini-more) { color: inherit; } /* 글자색은 mini.js가 앱 바탕의 밝기에 맞춰 정함 */
+.mini-status { padding: 40px 20px; text-align: center; color: var(--text-2); }
+.mini-layer { position: relative; height: 100%; }
+.mini-frame { display: block; width: 100%; height: 100%; border: 0; }
+.mini-view { position: absolute; border: 0; border-radius: 14px; background: var(--card); }
+.mini-broken { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; background: var(--butter-soft); color: var(--butter-ink); font-size: 14px; }
+.mini-broken[hidden] { display: none; }
+.mini-wide { width: 100%; margin: 6px 0 4px; }
+.mini-note { margin: 0 4px 8px; font-size: 13px; color: var(--text-2); }
+.mini-versions { max-height: 34dvh; overflow-y: auto; }
+.mini-versions:empty { display: none; }
+.mini-delete { display: block; margin: 16px auto 0; color: var(--danger); }

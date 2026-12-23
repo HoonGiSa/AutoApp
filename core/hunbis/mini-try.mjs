@@ -1,0 +1,125 @@
+import {spawn} from 'node:child_process';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {findBrowser} from '../pdf.mjs';
+import {framePage} from './mini-frame.mjs';
+
+// 만든 미니앱을 사용자에게 주기 전에 미니서버의 엣지로 한 번 열어 봄(화면 없이, 임시 프로필, 인터넷 끊음):
+// 스크립트 오류, 빈 화면, 옆으로 넘침, 입력칸을 채우고 버튼을 눌렀을 때의 오류를 찾아 만드는 비서에게 돌려줌.
+// 그때 찍은 화면(처음·눌러 본 뒤)도 돌려줌 → 만드는 비서가 자기가 만든 모습을 보고 한 번 다듬음 (겹친 글·잘린 글은 코드만 봐서는 모름).
+// 창구(window.haru)는 진짜와 같은 코드이고, 하루 대신 여기서 답함(저장은 메모리에만).
+
+const TIMEOUT_MS = 45 * 1000;
+const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">`;
+const inScript = value => JSON.stringify(value ?? null).replace(/</g, '\\u003c');
+const host = data => `<script>(() => {
+  let value = ${inScript(data)}; window.__saves = [];
+  addEventListener('message', ({data: m}) => {
+    if (m?.haru !== 1 || !m.call || !m.id) return;
+    let answer = true;
+    if (m.call === 'load') answer = value;
+    if (m.call === 'save') { value = m.arg?.value; window.__saves.push(JSON.stringify(value ?? null).length); }
+    setTimeout(() => postMessage({haru: 1, id: m.id, ok: true, value: answer}, '*'), 5);
+  });
+})();</script>`;
+
+// 화면 안에서 해 보는 것: 입력칸을 채우고 보이는 버튼을 차례로 누름 (한 버튼에 한 번, 25번까지)
+const POKE = `(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const seen = new Set();
+  const shown = n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !n.disabled; };
+  const fill = () => { for (const n of document.querySelectorAll('input, textarea, select')) {
+    if (!shown(n) || n.value) continue;
+    const text = {number: '3', date: '2026-01-02', time: '09:30', month: '2026-01', color: '#336699', url: 'https://example.com', email: 'a@example.com', tel: '010-0000-0000'}[n.type] || '시험';
+    if (['checkbox', 'radio', 'file', 'range', 'button', 'submit', 'hidden'].includes(n.type)) continue;
+    if (n.tagName === 'SELECT') { if (n.options.length) n.selectedIndex = n.options.length - 1; } else n.value = text;
+    n.dispatchEvent(new Event('input', {bubbles: true})); n.dispatchEvent(new Event('change', {bubbles: true}));
+  } };
+  for (let i = 0; i < 25; i++) {
+    fill();
+    const next = [...document.querySelectorAll('button, input[type=checkbox], [role=button]')].filter(shown).find(n => !seen.has((n.id || '') + (n.className || '') + (n.textContent || n.name || '').trim()));
+    if (!next) break;
+    seen.add((next.id || '') + (next.className || '') + (next.textContent || next.name || '').trim());
+    next.click();
+    await wait(60);
+  }
+  return seen.size;
+})()`;
+const LOOK = `JSON.stringify({text: document.body.innerText.trim().length, draws: document.querySelectorAll('canvas, svg, img, input, button').length, wide: document.documentElement.scrollWidth, saves: window.__saves})`;
+
+export function createMiniTry({env = process.env, browser = findBrowser(env), spawnImpl = spawn, timeoutMs = TIMEOUT_MS} = {}) {
+  let queue = Promise.resolve(); // 한 번에 하나씩
+
+  async function open(html, {hue, datas, head}) {
+    const dir = await mkdtemp(join(tmpdir(), 'haru-mini-'));
+    const profile = join(dir, 'profile');
+    const child = spawnImpl(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
+      '--host-resolver-rules=MAP * ~NOTFOUND', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], {stdio: 'ignore', windowsHide: true});
+    const problems = new Set();
+    const shots = []; // [{when, data(JPEG base64)}]
+    let socket;
+    const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+    try {
+      let port = '';
+      for (let i = 0; i < 100 && !port; i += 1) { await wait(100); port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]; }
+      const pages = await fetch(`http://127.0.0.1:${port}/json`).then(response => response.json());
+      socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+      let n = 0;
+      const waiting = new Map();
+      const saw = new Set();
+      socket.onmessage = ({data}) => {
+        const message = JSON.parse(data);
+        if (message.id) { waiting.get(message.id)?.(message.result || {}); waiting.delete(message.id); }
+        if (message.method === 'Runtime.exceptionThrown') { const d = message.params.exceptionDetails; saw.add(`${(d.exception?.description || d.text || '').split('\n')[0].slice(0, 200)}`); }
+      };
+      const send = (method, params = {}) => new Promise(resolve => { waiting.set(++n, resolve); socket.send(JSON.stringify({id: n, method, params})); });
+      const run = expression => send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}).then(result => result.result?.value);
+      await send('Page.enable');
+      await send('Runtime.enable');
+      await send('Emulation.setDeviceMetricsOverride', {width: 375, height: 720, deviceScaleFactor: 1, mobile: true});
+      const shoot = async when => { const {data} = await send('Page.captureScreenshot', {format: 'jpeg', quality: 80}); if (data) shots.push({when, data}); };
+      for (const [name, value] of datas) {
+        const file = join(dir, 'app.html');
+        await writeFile(file, framePage(html, {hue, head: POLICY + host(value) + head}), 'utf8');
+        saw.clear();
+        await send('Page.navigate', {url: pathToFileURL(file).href});
+        await wait(900);
+        const first = JSON.parse(await run(LOOK) || 'null');
+        for (const error of saw) problems.add(`${name} 열었을 때 오류: ${error}`);
+        if (!first || (!first.text && !first.draws)) problems.add(`${name} 열었을 때 화면이 비어 있어요.`);
+        else {
+          if (first.wide > 385) problems.add(`화면이 옆으로 넘쳐요(폭 375px에서 ${first.wide}px).`);
+          if (first.saves.length) problems.add(`${name} 열기만 했는데 haru.save를 불러요. 사용자가 바꿨을 때만 저장하세요.`);
+        }
+        if (value !== null || datas.length === 1) await shoot(`${name} 열었을 때`);
+        saw.clear();
+        await run(POKE);
+        await wait(300);
+        if (datas.length === 1) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
+        for (const error of saw) problems.add(`버튼을 눌러 보니 오류: ${error}`);
+      }
+      return Object.assign([...problems].slice(0, 8), {shots});
+    } finally {
+      try { socket?.close(); } catch { /* 이미 닫힘 */ }
+      child.kill();
+      await wait(300);
+      await rm(dir, {recursive: true, force: true, maxRetries: 8, retryDelay: 300}).catch(() => {});
+    }
+  }
+
+  // → 문제 목록(없으면 []), 목록의 shots에 찍은 화면. 브라우저가 없거나 시험 자체가 안 되면 null(시험 못 함 — 만든 앱은 그대로 씀)
+  function check(html, {hue = 'mint', data = null, head = ''} = {}) {
+    if (!browser) return Promise.resolve(null);
+    const datas = [['처음', null], ...(data === null ? [] : [['지금 내용으로', data]])];
+    const work = queue.then(() => {
+      let timer;
+      return Promise.race([open(html, {hue, datas, head}), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), timeoutMs); })]).finally(() => clearTimeout(timer));
+    }).catch(() => null);
+    queue = work;
+    return work;
+  }
+  return {available: Boolean(browser), check};
+}

@@ -12,6 +12,7 @@ import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
 import {createFileOpener, isApple} from '/hunbis/open-file.js';
 import {exploreView, startText} from '/hunbis/explore.js';
 import {usageView} from '/hunbis/usage.js';
+import {miniListView} from '/hunbis/mini/list.js';
 
 const log = document.getElementById('log');
 const statusLine = document.getElementById('status');
@@ -51,7 +52,7 @@ const state = {
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
   works: [], // 그 작업들 [{id, task, startedAt, step?}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
-  board: '', // 대화 대신 보는 화면: 'explore'(둘러보기) · 'usage'(나의 하루)
+  board: '', // 대화 대신 보는 화면: 'explore'(둘러보기) · 'mini'(미니앱) · 'usage'(나의 하루)
 };
 
 const goLogin = () => location.replace(`/login/?${new URLSearchParams({next: location.pathname})}`);
@@ -1379,13 +1380,23 @@ function startConversation() {
 // ── 대화 자리에 대신 뜨는 화면: 둘러보기(하루가 해 줄 수 있는 업무) · 나의 하루(연결된 AI의 사용량 한도) ─────────────────
 const COMPASS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
 const PERSON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
+const APPS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><path d="M16.75 13.5v6.5M13.5 16.75H20"/></svg>';
+// 하루 비서 대화의 입력칸에 글을 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
+async function fillInput(text) {
+  await openConversation(roomId());
+  input.value = text;
+  autosize();
+  updateSend();
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
+}
 const BOARDS = {
   explore: {title: '둘러보기', icon: COMPASS_ICON, path: '/api/hunbis/explore', draw: ({services}) => exploreView(services, {
-    // 예시: 하루 비서 대화의 입력칸에 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
-    onExample: async text => { await openConversation(roomId()); input.value = text; autosize(); updateSend(); input.focus(); },
+    onExample: fillInput,
     // 시작하기: 하루 비서 대화에서 하루에게 대신 말을 보냄 → 하루가 준비 상태를 보고 이어서 도움
     onStart: async service => { await openConversation(roomId()); const result = await sendMessage({text: startText(service.name)}); if (!result.sent) toast(result.error); },
   })},
+  mini: {title: '미니앱', icon: APPS_ICON, path: '/api/mini/apps', draw: data => miniListView(data, {onAsk: text => fillInput(text)})},
   usage: {title: '나의 하루', icon: PERSON_ICON, path: '/api/hunbis/usage', draw: usageView},
 };
 function leaveBoard() {
@@ -1481,7 +1492,10 @@ const postJson = (path, body) => api(path, {method: 'POST', headers: {'Content-T
 try {
   await loadConversations();
   const askedVoice = new URLSearchParams(location.search).has('voice'); // 앱 바로가기 '음성 대화' (/hunbis/?voice)
-  await openConversation(startConversation());
+  const asked = new URLSearchParams(location.search); // ?board=mini: 그 화면으로 · ?say=글: 입력칸에 채움 (미니앱 화면에서 돌아올 때)
+  if (Object.hasOwn(BOARDS, asked.get('board') || '')) { history.replaceState(null, '', location.pathname); await openBoard(asked.get('board')); }
+  else await openConversation(startConversation());
+  if (asked.get('say')) { history.replaceState(null, '', location.pathname); await fillInput(asked.get('say').slice(0, 500)); }
   reportPresence();
   if (askedVoice) {
     history.replaceState(null, '', location.pathname);

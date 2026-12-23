@@ -12,6 +12,7 @@ const ICONS = {
   watch: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12"/><circle cx="12" cy="12" r="2.8"/>',
   mail: '<path d="M3 6h18v12H3z"/><path d="m3 7 9 6.5L21 7"/>',
   docs: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  mini: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><path d="M16.75 13.5v6.5M13.5 16.75H20"/>',
   shop: '<path d="M4 5h2l2 10h9.5l2-7H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',
   calendar: '<path d="M4 6h16v14H4z"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   transit: '<path d="M6 4h12a1 1 0 0 1 1 1v11H5V5a1 1 0 0 1 1-1"/><path d="M5 11h14M8 20l1.2-4M16 20l-1.2-4"/><path d="M8.5 13.8h.01M15.5 13.8h.01"/>',

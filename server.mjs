@@ -18,7 +18,8 @@ import {createExplore} from './core/hunbis/explore.mjs';
 import {createRecall} from './core/hunbis/recall.mjs';
 import {createTalk} from './core/hunbis/talk.mjs';
 import {createUsage} from './core/hunbis/usage.mjs';
-import {createMiniLab} from './core/hunbis/mini.mjs';
+import {createMini} from './core/hunbis/mini.mjs';
+import {createMiniTry} from './core/hunbis/mini-try.mjs';
 import {createPrefetcher} from './core/hunbis/prefetch.mjs';
 import {createSessionForget} from './core/hunbis/forget-session.mjs';
 import {createSiriRoutes} from './core/hunbis/siri.mjs';
@@ -89,6 +90,8 @@ export function createServerApp(db, env = process.env) {
     progress: env.HARU_WORK_STEPS === '0' ? null : createProgress({settings: gatewaySettings(env)})}); // 작업 카드의 진행 단계 (게이트웨이 WebSocket, 읽기만) // view는 아래에서 만듦(작업이 끝날 때 불림)
   // 모니터링: 때가 되면 예약 모듈이 확인만 시키고(웹사이트는 일꾼에게, 하루 앱 안의 내 자료는 하루에게 보는 도구만 쓰는 차례로), 알릴 일이 있을 때만 걸어 둔 대화에 올림 (core/hunbis/watch.mjs)
   modules.find(m => m.id === 'schedule')?.setWatcher(createWatcher({messenger, work, prefetch}));
+  // 미니앱: 하루에게 말로 만드는 작은 앱 (core/hunbis/mini.mjs). 만들기는 뒤 작업과 같은 카드·알림을 씀
+  const mini = createMini({db, env, work, messenger, tester: createMiniTry({env}), forgetSession: forget.forget});
   // 하루 목소리: 음성 대화 답을 읽은 소리 파일 (/api/hunbis/speech). 계정이 고른 목소리(인준·선희·현수)로 직접 읽기 먼저, 안 되면 오픈클로 읽어 주기(인준), 그것도 안 되면 미니서버 윈도우 한국어 음성
   const speech = createSpeechRoutes({edge: createEdgeSpeaker({env}), speaker: createOpenclawSpeaker({env}), settings: createSettingsStore(db)});
   // 휴대폰 홈 화면 위젯(아이폰 Scriptable)이 읽는 캘린더 주소 (/api/widget/calendar, 위젯 전용 토큰)
@@ -111,7 +114,7 @@ export function createServerApp(db, env = process.env) {
   auth = createAuth({
     db, env, moduleIds: modules.map(m => m.id),
     onAccountChange: () => autoSync.schedule(),
-    accountCleanup: [messenger.store.removeUser, push.store.removeUser, location.store.removeUser, mail.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
+    accountCleanup: [messenger.store.removeUser, push.store.removeUser, location.store.removeUser, mail.removeUser, mini.removeUser, ...modules.map(m => m.removeUser).filter(Boolean)],
     onAccountDelete: removed => messenger.removeUploads(removed.id).catch(error => console.error(`첨부 폴더 삭제 실패: ${error.message}`)),
   });
   console.log(auth.enabled ? '구글 로그인 켜짐' : `구글 로그인 꺼짐 (설정 필요: ${auth.missing.join(', ')})`);
@@ -129,12 +132,12 @@ export function createServerApp(db, env = process.env) {
   const view = createBrowserView({env, forgetSession: forget.forget});
   // 둘러보기: 하루가 해 줄 수 있는 업무 목록과 이 계정의 준비 상태 (core/hunbis/explore.mjs — 화면·하루 도구·미리 챙기기가 같이 씀)
   const explore = createExplore({db, featureNames: Object.fromEntries(modules.map(m => [m.id, m.name])), mailBoxes: account => mail.listBoxes(account).accounts.length, pushDevices: userId => push.store.listFor(userId).length});
-  for (const extra of [mail.toolModule, explore.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
+  for (const extra of [mail.toolModule, explore.toolModule, mini.toolModule]) prefetch.add(extra); // 기능 모듈이 아닌 도구의 미리 챙기기
   // 나의 하루: 하루에 연결된 AI(GPT·클로드)의 사용량 한도 (/api/hunbis/usage)
   const usage = createUsage({settings: gatewaySettings(env), env});
-  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule],
+  const mcp = createMcpRoutes({db, store: auth.store, modules: [...modules, work.toolModule, memory.toolModule, createRecall({db}).toolModule, mail.toolModule, explore.toolModule, mini.toolModule],
     talk: createTalk({messenger, pressedAt: work.pressedAt})}); // 도구 호출이 어느 대화의 어떤 차례에서 왔는지
-  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...usage.routes, ...createMiniLab({db}).routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
+  return createApp({modules, env, auth, routes: [...mcp, ...messenger.routes, ...work.routes, ...memory.routes, ...explore.routes, ...usage.routes, ...mini.routes, ...mail.routes, ...view.routes, ...push.routes, ...siri, ...speech, ...widget, ...location.routes], passthrough: [view.passthrough]});
 }
 
 export function startServer() {

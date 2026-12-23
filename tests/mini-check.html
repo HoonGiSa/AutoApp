@@ -1,3 +1,4 @@
+<!-- 가둔 틀이 정말 막는지 보는 점검용 미니앱 (사용자에게는 안 보임). 시험용 서버의 mini_apps에 이 글을 html로 넣고 /hunbis/mini/?app=…로 열어 모두 초록색인지 봄 -->
 <style>
   :root { color-scheme: light; --bg: #fbf7f2; --card: #fff; --text: #2d2926; --sub: #7a716a; --good: #2b7a57; --bad: #c8445f; }
   [data-theme=dark] { color-scheme: dark; --bg: #171412; --card: #24201d; --text: #f5efe9; --sub: #b8aea6; --good: #9fe0c1; --bad: #ff9cb0; }
@@ -30,11 +31,11 @@
     await refused('화상통화 길로 보내기', () => typeof RTCPeerConnection !== 'undefined');
     await refused('새 창 열기', () => Boolean(window.open('https://example.com')));
     await refused('하루 화면을 다른 곳으로 보내기', () => { top.location.href = 'about:blank#moved'; return false; });
-    await refused('허락 안 한 자료(메일) 보기', async () => Boolean(await haru.look('mail')));
-    await refused('허락 안 한 기능(위치) 쓰기', async () => Boolean(await haru.ask('where')));
-    await refused('너무 큰 데이터 저장', async () => { await haru.save('가'.repeat(60000)); return true; });
+    const raw = call => new Promise((resolve, reject) => { const id = 90000 + rows.children.length; const hear = event => { if (event.data?.id !== id || event.data.call) return; removeEventListener('message', hear); event.data.ok ? resolve(true) : reject(new Error(event.data.error)); }; addEventListener('message', hear); parent.postMessage({haru: 1, id, call}, '*'); });
+    await refused('창구에 없는 일(메일 보기) 부탁', () => raw('mail'));
+    await refused('창구에 없는 일(위치) 부탁', () => raw('where'));
+    await refused('너무 큰 데이터 저장', async () => { await haru.save('가'.repeat(200000)); return true; });
     await allowed('자기 데이터 저장하고 읽기', async () => { const now = Date.now(); await haru.save({now}); return (await haru.load()).now === now; });
-    await allowed('허락한 자료(일정) 보기', async () => Array.isArray(await haru.look('calendar')));
     document.getElementById('title').textContent = bad ? bad + '가지가 이상해요' : '모두 정상이에요';
   })();
   document.getElementById('leave').onclick = () => { location.href = 'https://example.com/?t=1'; };
