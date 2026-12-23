@@ -17,8 +17,14 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
 - 아무것도 정하지 않은 요소를 위한 기본 모양(하루 앱의 색·카드·버튼·입력칸, 라이트·다크)이 깔려 있습니다. 어떤 CSS를 써도 이 기본 모양을 이깁니다. 쓰고 싶으면 이 이름들: var(--bg) 바탕, var(--card) 카드, var(--fill) 옅은 칸, var(--text), var(--text-2) 흐린 글, var(--line) 선, var(--main) 앱의 대표색(글자·버튼), var(--main-soft) 옅은 대표색, var(--danger), 그리고 peach·mint·sky·lavender·butter·rose의 var(--mint-soft)·var(--mint-ink) 짝. 기본 클래스: .card .row .grow .muted, button(.secondary .danger).
 - window.haru (따로 적은 것 말고는 모두 Promise):
   - haru.load() → 저장해 둔 값(처음이면 null). haru.save(값) → 저장(JSON, 400KB까지. 사진은 폭 800px쯤으로 줄여 JPEG data: 주소로 몇 장까지).
-  - haru.onChange(fn): 앱을 켜 둔 동안 다른 곳(하루에게 말로, 다른 휴대폰)에서 내용이 바뀌면 fn(새 값)이 불립니다. 꼭 등록해서 그 값으로 화면을 다시 그리세요.
+  - 앱은 가족과 같이 쓸 수 있습니다(만든 뒤에 하루가 초대). haru.me() → 지금 쓰는 사람 {id, name}, haru.people() → 함께 쓰는 사람 모두 [{id, name}](혼자면 자기만). 누가 했는지·누구 차례인지·사람별 점수가 뜻있는 앱이면 항목에 by: {id, name}처럼 남기고, 혼자일 때는 이름을 굳이 보이지 않게 하세요. 사람은 나중에 늘거나 빠질 수 있습니다.
+  - haru.onChange(fn): 앱을 켜 둔 동안 다른 곳(하루에게 말로, 같이 쓰는 가족, 다른 휴대폰)에서 내용이 바뀌면 fn(새 값)이 불립니다. 꼭 등록해서 그 값으로 화면을 다시 그리세요.
   - 날짜는 직접 계산하지 말고 이것으로(기다리지 않고 바로 돌려줌, 한국 시간, 요일은 0 일 ~ 6 토): haru.today() → {date:'2026-12-23', time:'07:30', weekday:3, weekdayName:'수'}, haru.weekday('YYYY-MM-DD'), haru.addDays('YYYY-MM-DD', 며칠), haru.daysBetween(앞날, 뒷날).
+  - haru.chart(칸, 설정): 그래프를 그려 줍니다(바로 그림, 기다리지 않음). 눈금·비율·합계 표시·눌렀을 때의 정확한 값까지 알아서 하니 직접 그리지 말고 이것을 쓰세요. 값이 바뀌면 같은 칸에 다시 부르면 됩니다. 칸은 화면에 보이는 폭이 있는 div, 높이는 저절로. 글자색·글씨체는 칸의 것을, 색은 앱의 --main을 따라갑니다(--main은 앱이 정할 수 있음).
+    - 막대 {type:'bar', data:[{label:'식비', value:48000}], unit:'원'} (이름이 길면 저절로 가로 막대), 선 {type:'line', data:[{label:'12/1', value:63.2}], unit:'kg', goal:60}
+    - 여럿을 견줄 때 {type:'bar' 또는 'line', labels:['10월','11월'], series:[{name:'식비', values:[1,2]}, …], unit}
+    - 비율 {type:'donut', data:[{label, value}], unit, title:'이번 달'}, 목표까지 {type:'ring', value:4, goal:8, unit:'잔'}, 날마다 한 것 {type:'heat', data:[{date:'YYYY-MM-DD', value:1}], unit}
+    - 함께 쓸 수 있는 것: color(한 가지 색), height(px), max, empty(기록이 없을 때의 말). 값이 없는 날은 0이 아니라 null.
   - haru.id() → 새 항목에 붙일 짧은 id(바로 돌려줌).
   - haru.copy(글), haru.share(글), haru.saveFile('이름.csv', 글 또는 data: 주소), haru.open('https://…')(사용자가 누른 링크를 브라우저로 엶), haru.vibrate(ms)(아이폰은 안 됨 — 실패해도 되게), haru.awake(true/false)(화면 켜 두기).
   - haru.sound('tap'|'good'|'bad'|'win'|'tick') 또는 haru.sound([[높이Hz, 길이ms], …]). 웹 오디오(AudioContext)는 아이폰에서 안 들리니 이것을 쓰세요. haru.video(칸, 유튜브 주소)는 그 칸 자리에 재생기를 보여 줍니다.

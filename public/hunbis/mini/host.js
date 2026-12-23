@@ -47,8 +47,8 @@ const PHONE = {
   },
 };
 
-// options: onSeen(rev) 여기까지 봤음, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, openLink(주소) 링크 열기
-export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, openLink = () => false} = {}) {
+// options: share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, openLink(주소) 링크 열기
+export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, openLink = () => false} = {}) {
   const query = extra => new URLSearchParams({id, ...extra});
   const frame = document.createElement('iframe');
   frame.className = 'mini-frame';
@@ -62,7 +62,7 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onBro
   const sync = createSync({
     read: rev => getJson(`/api/mini/data?${query(rev ? {rev} : {})}`),
     write: body => postJson('/api/mini/data', {id, ...body}),
-    tell, onEdited, onSeen,
+    tell, onEdited, onSeen, onGone,
   });
   const lookAgain = () => { if (!document.hidden) sync.check(); };
   const timer = setInterval(lookAgain, LOOK_MS);
@@ -101,6 +101,8 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onBro
   const calls = {
     ...PHONE,
     load: sync.load,
+    people: async () => share()?.people || [],
+    me: async () => { const now = share(); return now?.people?.find(one => one.id === now.me) || null; },
     save: arg => sync.save(arg).catch(error => { onError(error.message); throw error; }),
     open: async url => {
       let link = null;

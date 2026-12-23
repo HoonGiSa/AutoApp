@@ -90,5 +90,65 @@ export function applyChanges(data, changes) {
   return root;
 }
 
+// ── 합계: 하루(AI)가 목록을 읽고 직접 더하면 틀릴 수 있어 여기서 계산 ─────────────────────────
+const DAY = /^\d{4}-\d{2}-\d{2}/;
+const pick = (item, name) => String(name).split('.').reduce((at, key) => (isObject(at) && Object.hasOwn(at, key) ? at[key] : undefined), item);
+const amount = value => (typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && /^-?[\d,]+(\.\d+)?$/.test(value.trim()) ? Number(value.replaceAll(',', '')) : null);
+const tidy = value => Math.round(value * 1e6) / 1e6;
+const TIME_KEYS = {day: date => date.slice(0, 10), month: date => date.slice(0, 7), year: date => date.slice(0, 4), weekday: date => '일월화수목금토'[new Date(`${date.slice(0, 10)}T00:00:00Z`).getUTCDay()]};
+
+// list: 목록이 있는 자리(path), value: 더할 칸(없으면 개수만), by: 나눌 칸 이름 또는 day·month·year·weekday, date: 날짜 칸(없으면 찾음), from·to: 'YYYY-MM-DD'(둘 다 포함), where: {칸: 값}
+export function summarize(data, {list, value, by, date, from, to, where} = {}) {
+  let items = data;
+  for (const step of Array.isArray(list) ? list.map(String) : []) items = isObject(items) && Object.hasOwn(items, step) ? items[step] : undefined;
+  if (!Array.isArray(items)) throw new ApiError(400, "합계를 낼 목록이 없어요. sum.list에 목록의 자리를 적어 주세요(예: ['expenses']).");
+  const dateKey = date || [...new Set(items.filter(isObject).flatMap(Object.keys))].find(key => items.some(item => typeof item?.[key] === 'string' && DAY.test(item[key])));
+  if ((from || to || TIME_KEYS[by]) && !dateKey) throw new ApiError(400, '이 목록에는 날짜 칸이 없어 기간으로 나눌 수 없어요.');
+  for (const [name, day] of [['from', from], ['to', to]]) if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ApiError(400, `${name}은 'YYYY-MM-DD'로 적어 주세요.`);
+  const chosen = items.filter(item => {
+    const day = dateKey ? String(pick(item, dateKey) ?? '').slice(0, 10) : '';
+    return isObject(item) && (!from || (DAY.test(day) && day >= from)) && (!to || (DAY.test(day) && day <= to)) && Object.entries(where || {}).every(([key, wanted]) => String(pick(item, key)) === String(wanted));
+  });
+  const measure = group => {
+    const numbers = value ? group.map(item => amount(pick(item, value))).filter(one => one !== null) : [];
+    const total = tidy(numbers.reduce((a, b) => a + b, 0));
+    return {count: group.length, ...(value ? {total, average: numbers.length ? tidy(total / numbers.length) : null, least: numbers.length ? Math.min(...numbers) : null, most: numbers.length ? Math.max(...numbers) : null, ...(numbers.length < group.length ? {withoutNumber: group.length - numbers.length} : {})} : {})};
+  };
+  const out = measure(chosen);
+  if (by) {
+    const groups = new Map();
+    for (const item of chosen) {
+      const key = TIME_KEYS[by] ? TIME_KEYS[by](String(pick(item, dateKey) ?? '')) || '(날짜 없음)' : String(pick(item, by) ?? '(없음)');
+      groups.set(key, [...(groups.get(key) || []), item]);
+    }
+    const list = [...groups].map(([key, group]) => { const {count, total} = measure(group); return {key, count, ...(value ? {total} : {})}; });
+    out.groups = (TIME_KEYS[by] && by !== 'weekday' ? list.sort((a, b) => (a.key < b.key ? -1 : 1)) : list.sort((a, b) => (b.total ?? b.count) - (a.total ?? a.count))).slice(0, 60);
+  }
+  return out;
+}
+
+// 자주 묻는 합계를 미리: 날짜와 숫자가 있는 목록의 이번 달·지난달 합과 분류별 합 (today: 한국 날짜)
+export function readySums(data, today) {
+  if (!isObject(data)) return [];
+  const month = today.slice(0, 7);
+  const before = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 2, 1)).toISOString().slice(0, 7);
+  const out = [];
+  for (const [name, items] of Object.entries(data)) {
+    if (!Array.isArray(items) || items.length < 2 || !items.every(isObject) || out.length >= 3) continue;
+    const keys = [...new Set(items.flatMap(Object.keys))].filter(key => key !== 'id');
+    const date = keys.find(key => items.filter(item => typeof item[key] === 'string' && DAY.test(item[key])).length >= items.length / 2);
+    const numbers = keys.filter(key => items.filter(item => typeof item[key] === 'number').length >= items.length / 2).slice(0, 2);
+    const kinds = keys.filter(key => key !== date && items.every(item => item[key] === undefined || (typeof item[key] === 'string' && item[key].length <= 20)) && new Set(items.map(item => item[key])).size <= Math.min(12, items.length / 1.5)).slice(0, 2);
+    if (!date) continue;
+    for (const value of numbers.length ? numbers : [undefined]) {
+      const total = range => { const {count, total: sum} = summarize(data, {list: [name], value, date, ...range}); return value ? {count, total: sum} : {count}; };
+      const whole = {from: `${month}-01`, to: `${month}-31`};
+      out.push({list: name, ...(value ? {value} : {}), all: total({}), thisMonth: {month, ...total(whole)}, lastMonth: {month: before, ...total({from: `${before}-01`, to: `${before}-31`})},
+        ...(kinds.length ? {thisMonthBy: Object.fromEntries(kinds.map(by => [by, summarize(data, {list: [name], value, date, by, ...whole}).groups.map(({key, count, total: sum}) => (value ? [key, sum] : [key, count]))]))} : {})});
+    }
+  }
+  return out;
+}
+
 // 하루에게 보여 줄 때: 사진처럼 긴 data: 글은 크기만
 export const forReading = value => JSON.parse(JSON.stringify(value ?? null, (_, item) => (typeof item === 'string' && item.length > 200 && item.startsWith('data:') ? `(그림·파일 ${Math.round(item.length * 0.75 / 1024)}KB)` : item)));

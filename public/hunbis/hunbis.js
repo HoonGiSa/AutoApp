@@ -50,6 +50,7 @@ const state = {
   loadingOlder: false,
   streaming: false, // 이 화면에서 보내고 답을 받는 중
   working: 0, // 이 대화에서 하루가 뒤에서 하는 중인 작업 수 (끝나면 결과 글이 올라옴)
+  invites: [], // 받은 미니앱 초대 [{id, name, emoji, from}]
   apps: [], // 만든 미니앱들 (왼쪽 패널에 한 줄씩)
   works: [], // 그 작업들 [{id, task, startedAt, step?}] — 작업 카드(무슨 일인지 + 중지 단추)
   attachments: [], // [{key, file, name, mime, preview, uploaded, error}]
@@ -1381,6 +1382,7 @@ function startConversation() {
 // ── 대화 자리에 대신 뜨는 화면: 둘러보기(하루가 해 줄 수 있는 업무) · 나의 하루(연결된 AI의 사용량 한도) ─────────────────
 const COMPASS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
 const PERSON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
+const PEOPLE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 13.6a6.5 6.5 0 0 1 3.5 5.9"/></svg>';
 const ADD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8.5v7M8.5 12h7"/></svg>';
 // 하루 비서 대화의 입력칸에 글을 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
 async function fillInput(text) {
@@ -1475,6 +1477,7 @@ function renderPanel() {
   convList.replaceChildren(
     panelRow({title: '하루 비서', icon: PIN_ICON, current: !state.board, className: ' fixed', onOpen: () => openConversation(roomId())}),
     ...Object.entries(BOARDS).map(([name, board]) => panelRow({title: board.title, icon: board.icon, current: state.board === name, onOpen: () => openBoard(name)})),
+    ...state.invites.map(inviteRow),
     ...state.apps.map(miniRow),
     panelRow({title: '새 미니앱 만들기', icon: ADD_ICON, className: ' add', onOpen: () => fillInput(ASK_NEW)}),
   );
@@ -1489,12 +1492,36 @@ function miniRow(app) {
   const name = el('span', 'conv-title');
   name.textContent = app.name;
   link.append(mark, name);
+  if (app.shared > 0) { const people = el('span', 'conv-people', PEOPLE_ICON); people.setAttribute('role', 'img'); people.setAttribute('aria-label', app.own ? '같이 쓰는 앱' : `${app.owner}님과 같이 쓰는 앱`); link.append(people); }
   if (app.busy) { const note = el('span', 'conv-note'); note.textContent = '고치는 중'; link.append(note); }
   else if (isNews(app)) { const dot = el('span', 'conv-news'); dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', '새로 바뀜'); link.append(dot); }
   row.append(link);
   return row;
 }
-const refreshApps = () => api('/api/mini/apps').then(response => response.json()).then(({apps}) => { state.apps = apps; if (panel.open) renderPanel(); }).catch(() => {});
+// 같이 쓰자는 초대: 수락하면 바로 그 앱으로
+function inviteRow(invite) {
+  const box = el('div', 'conv-invite');
+  const text = el('p');
+  text.textContent = `${invite.emoji || '📱'} ${invite.from}님이 '${invite.name}' 앱을 같이 쓰자고 했어요.`;
+  const buttons = el('div', 'conv-invite-buttons');
+  for (const [what, label] of [['decline', '거절'], ['accept', '수락']]) {
+    const button = el('button', what === 'accept' ? 'primary-button' : 'secondary');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await postJson('/api/mini/share', {id: invite.id, what});
+        if (what === 'accept') { location.href = `/hunbis/mini/?${new URLSearchParams({app: invite.id})}`; return; }
+        await refreshApps();
+      } catch (error) { toast(error.message); refreshApps(); }
+    });
+    buttons.append(button);
+  }
+  box.append(text, buttons);
+  return box;
+}
+const refreshApps = () => api('/api/mini/apps').then(response => response.json()).then(({apps, invites = []}) => { state.apps = apps; state.invites = invites; document.getElementById('open-panel').classList.toggle('has-news', invites.length > 0); if (panel.open) renderPanel(); }).catch(() => {});
 const sidebar = sidePanel(panel); // 바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통
 function openPanel() {
   renderPanel();

@@ -9,6 +9,7 @@ const id = new URLSearchParams(location.search).get('app') || '';
 const stage = $('mini-stage');
 const menu = $('menu-sheet');
 let app = null;
+let share = null;   // 같이 쓰기 {own, owner, me, people, members, others, copyOk}
 let open = null;
 let leaves = 0;
 
@@ -19,15 +20,18 @@ view?.addEventListener('resize', () => { document.documentElement.style.setPrope
 const say = text => { location.href = `/hunbis/?${new URLSearchParams({say: text})}`; };
 const status = text => stage.replaceChildren(Object.assign(document.createElement('p'), {className: 'mini-status', textContent: text}));
 
-// 한 번 더 묻는 시트 → 눌렀으면 true
-function ask({title, text, yes}) {
+// 한 번 더 묻는 시트 → 눌렀으면 true. copy(글)를 주면 '사본' 고르기도 보이고, 눌렀을 때 {copy}를 돌려줌
+function ask({title, text, yes, copy = ''}) {
   const sheet = $('ask-sheet');
   $('ask-title').textContent = title;
   $('ask-text').textContent = text;
   $('ask-yes').textContent = yes;
+  $('ask-copy-row').hidden = !copy;
+  $('ask-copy-text').textContent = copy;
+  $('ask-copy').checked = false;
   return new Promise(resolve => {
     let answer = false;
-    $('ask-yes').onclick = () => { answer = true; sheet.close(); };
+    $('ask-yes').onclick = () => { answer = copy ? {copy: $('ask-copy').checked} : true; sheet.close(); };
     $('ask-no').onclick = () => sheet.close();
     sheet.addEventListener('close', () => resolve(answer), {once: true});
     sheet.showModal();
@@ -48,8 +52,11 @@ function show() {
   $('mini-broken').hidden = true;
   open = openMini(stage, id, {
     onTint: tint,
+    share: () => share,
+    onGone: () => { open?.close(); $('mini-more').disabled = true; for (const sheet of document.querySelectorAll('dialog[open]')) sheet.close(); status('이제 볼 수 없는 앱이에요. 같이 쓰기가 끝났거나 만든 사람이 지웠어요.'); },
     onSeen: rev => markSeen(id, rev),
-    onBroken: text => { $('mini-broken').hidden = false; $('mini-broken').dataset.error = text; },
+    onBroken: text => { $('mini-broken').hidden = false; $('mini-fix').hidden = app.own === false; // 고치는 것은 만든 사람만
+      $('mini-broken').dataset.error = text; },
     onLeave: () => {
       leaves += 1;
       if (leaves > 3) { open.close(); status('앱이 바깥으로 나가려고 해서 멈췄어요.'); return; }
@@ -68,8 +75,14 @@ function show() {
 
 const when = at => new Intl.DateTimeFormat('ko-KR', {timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit'}).format(at);
 const labelOf = version => (version.kind === 'restore' ? '되돌리기 전' : `'${version.note || '고치기'}' 전`);
+const withOthers = () => (share?.people?.length || 1) - 1; // 나 말고 함께 쓰는 사람 수
+const forAll = () => (withOthers() ? ` 같이 쓰는 ${withOthers()}명에게도 적용돼요.` : '');
 function drawMenu(versions) {
   $('menu-title').textContent = app.name;
+  const own = app.own !== false;
+  for (const name of ['menu-edit', 'versions-title', 'versions-note', 'versions', 'menu-delete']) $(name).hidden = !own;
+  $('menu-share').hidden = !share;
+  $('share-line').textContent = !share ? '' : !own ? `${share.owner}님이 만든 앱 · ${share.people.length}명이 함께` : withOthers() ? share.people.slice(1).map(one => one.name).join(', ') : share.members.length ? '초대를 보냈어요' : '가족을 초대할 수 있어요';
   $('menu-about').textContent = app.about;
   $('versions-note').textContent = versions.length ? '화면과 적어 둔 내용이 함께 그때로 돌아가요.' : '아직 되돌릴 것이 없어요. 앱을 고치거나 하루가 내용을 바꾸면 그 전 모습이 여기에 남아요.';
   $('versions').replaceChildren(...versions.map(version => {
@@ -78,7 +91,7 @@ function drawMenu(versions) {
     text.append(Object.assign(document.createElement('strong'), {textContent: labelOf(version)}), Object.assign(document.createElement('small'), {textContent: when(version.createdAt)}));
     const back = Object.assign(document.createElement('button'), {type: 'button', className: 'text-button', textContent: '되돌리기'});
     back.addEventListener('click', async () => {
-      if (!await ask({title: '되돌릴까요?', text: `${when(version.createdAt)} 모습으로 돌아가요. 그 뒤에 적은 내용은 빠지지만, 지금 모습도 남겨 두니 다시 돌아올 수 있어요.`, yes: '되돌리기'})) return;
+      if (!await ask({title: '되돌릴까요?', text: `${when(version.createdAt)} 모습으로 돌아가요. 그 뒤에 적은 내용은 빠지지만, 지금 모습도 남겨 두니 다시 돌아올 수 있어요.${forAll()}`, yes: '되돌리기'})) return;
       try {
         await open?.saved();
         await postJson('/api/mini/restore', {id, version: version.id});
@@ -95,7 +108,7 @@ function drawMenu(versions) {
 const fetchApp = () => getJson(`/api/mini/app?${new URLSearchParams({id})}`);
 async function start() {
   try {
-    ({app} = await fetchApp());
+    ({app, share = null} = await fetchApp());
     $('mini-name').textContent = app.name;
     document.title = `${app.name} · 하루`;
     $('mini-more').disabled = false;
@@ -110,14 +123,75 @@ $('mini-more').addEventListener('click', async () => {
   try {
     const got = await fetchApp();
     app = got.app;
+    share = got.share || null;
     drawMenu(got.versions);
     menu.showModal();
   } catch (error) { toast(error.message); }
 });
 $('menu-edit').addEventListener('click', () => say(`'${app.name}' 앱 고쳐 줘: `));
 $('mini-fix').addEventListener('click', () => say(`'${app.name}' 앱을 쓰다가 오류가 났어요. 고쳐 주세요. (오류: ${$('mini-broken').dataset.error})`));
+// ── 같이 쓰기 ─────────────────────────
+function personRow(name, note, label, onPress) {
+  const row = Object.assign(document.createElement('div'), {className: 'row'});
+  const text = Object.assign(document.createElement('span'), {className: 'row-text'});
+  text.append(Object.assign(document.createElement('strong'), {textContent: name}), ...(note ? [Object.assign(document.createElement('small'), {textContent: note})] : []));
+  row.append(text);
+  if (label) {
+    const button = Object.assign(document.createElement('button'), {type: 'button', className: 'text-button', textContent: label});
+    button.addEventListener('click', () => { button.disabled = true; onPress().finally(() => { button.disabled = false; }); });
+    row.append(button);
+  }
+  return row;
+}
+async function change(what, extra = {}, done = '') {
+  try {
+    const result = await postJson('/api/mini/share', {id, what, ...extra});
+    share = result.share;
+    if (share) drawShare();
+    if (done) toast(done);
+    return result;
+  } catch (error) { toast(error.message); return null; }
+}
+function drawShare() {
+  const own = share.own;
+  $('share-note').textContent = own
+    ? '초대한 가족이 수락하면 같은 내용을 함께 보고 고쳐요. 앱을 고치거나 지우는 것은 나만 할 수 있어요.'
+    : `${share.owner}님이 만든 앱이에요. 같은 내용을 함께 보고 고쳐요.`;
+  const rows = own
+    ? share.members.map(one => personRow(one.name, one.status === 'invited' ? '수락을 기다리는 중' : '같이 쓰는 중', one.status === 'invited' ? '초대 취소' : '빼기', async () => {
+      if (one.status === 'invited') { await change('remove', {person: one.id}, '초대를 취소했어요.'); return; }
+      const answer = await ask({title: `${one.name}님을 뺄까요?`, text: `${one.name}님에게서 이 앱이 없어져요. 그동안 적은 내용은 앱에 그대로 남고, 다시 초대할 수 있어요.`, yes: '빼기', copy: '지금까지의 내용이 담긴 사본을 주기'});
+      if (answer) await change('remove', {person: one.id, copy: answer.copy}, `${one.name}님을 뺐어요.`);
+    }))
+    : share.people.map((one, i) => personRow(one.id === share.me ? `${one.name} (나)` : one.name, i === 0 ? '만든 사람' : '', '', null));
+  $('share-people').replaceChildren(...rows);
+  $('share-people').hidden = !rows.length;
+  $('share-more').hidden = !own;
+  if (own) {
+    $('share-others').replaceChildren(...share.others.map(one => personRow(one.name, '', '초대', () => change('invite', {person: one.id}, `${one.name}님에게 초대를 보냈어요.`))));
+    if (!share.others.length) $('share-others').replaceChildren(personRow(share.members.length ? '모두 초대했어요' : '초대할 수 있는 가족이 없어요', '하루를 쓸 수 있는 계정만 초대할 수 있어요.', '', null));
+    $('share-copy').checked = share.copyOk;
+  }
+  $('share-end').hidden = own && !share.members.length;
+  $('share-end').textContent = own ? '같이 쓰기 끝내기' : '이 앱에서 나가기';
+}
+$('menu-share').addEventListener('click', () => { menu.close(); drawShare(); $('share-sheet').showModal(); });
+$('share-copy').addEventListener('change', event => change('copy', {yes: event.target.checked}));
+$('share-end').addEventListener('click', async () => {
+  if (share.own) {
+    const answer = await ask({title: '같이 쓰기를 끝낼까요?', text: '모두에게서 이 앱이 없어지고 나만 쓰게 돼요. 그동안 적은 내용은 앱에 그대로 남아요.', yes: '끝내기', copy: withOthers() ? '지금까지의 내용이 담긴 사본을 주기' : ''});
+    if (answer) await change('end', {copy: answer.copy === true}, '같이 쓰기를 끝냈어요.');
+    return;
+  }
+  const answer = await ask({title: '이 앱에서 나갈까요?', text: `더는 이 앱을 볼 수 없어요. 내가 적은 내용은 앱에 남아요.${share.copyOk ? '' : ` 사본이 필요하면 ${share.owner}님에게 부탁해 주세요.`}`, yes: '나가기', copy: share.copyOk ? '지금까지의 내용을 사본으로 가져가기' : ''});
+  if (!answer) return;
+  await open?.saved();
+  const result = await change('leave', {copy: answer.copy === true});
+  if (result) location.replace(result.copy ? `/hunbis/mini/?${new URLSearchParams({app: result.copy})}` : '/hunbis/?panel');
+});
+
 $('menu-delete').addEventListener('click', async () => {
-  if (!await ask({title: `'${app.name}' 앱을 지울까요?`, text: '화면과 적어 둔 내용이 모두 사라지고 되돌릴 수 없어요.', yes: '지우기'})) return;
+  if (!await ask({title: `'${app.name}' 앱을 지울까요?`, text: `화면과 적어 둔 내용이 모두 사라지고 되돌릴 수 없어요.${withOthers() ? ` 같이 쓰는 ${withOthers()}명에게서도 없어져요.` : ''}`, yes: '지우기'})) return;
   try {
     await postJson('/api/mini/delete', {id});
     open?.close();

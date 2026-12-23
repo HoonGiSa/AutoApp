@@ -1,6 +1,6 @@
 import {newId} from './db.mjs';
 
-// 미니앱 저장소: mini_apps·mini_versions 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
+// 미니앱 저장소: mini_apps·mini_versions·mini_members 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
 
 // 종류별로 남기는 되돌리기 수 (하루가 내용을 자주 써도 앱을 고치기 전 것이 밀려나지 않게 따로 셈)
 const KEEP = {edit: 10, write: 5, restore: 3};
@@ -10,7 +10,8 @@ export function createMiniStore(db) {
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   const parse = text => { try { return JSON.parse(text); } catch { return null; } };
-  const meta = row => ({id: row.id, userId: row.user_id, name: row.name, about: row.about, emoji: row.emoji, hue: row.hue, guide: row.guide, rev: row.rev, createdAt: row.created_at, updatedAt: row.updated_at});
+  const meta = row => ({id: row.id, userId: row.user_id, name: row.name, about: row.about, emoji: row.emoji, hue: row.hue, guide: row.guide, rev: row.rev, copyOk: Boolean(row.copy_ok), createdAt: row.created_at, updatedAt: row.updated_at});
+  const JOINED = "SELECT app_id FROM mini_members WHERE user_id = ? AND status = 'joined'";
 
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -25,9 +26,11 @@ export function createMiniStore(db) {
   }
 
   return {
-    list: userId => all('SELECT id, user_id, name, about, emoji, hue, guide, rev, created_at, updated_at FROM mini_apps WHERE user_id = ? ORDER BY updated_at DESC', userId).map(meta),
+    // 내가 만든 앱과 함께 쓰는 앱
+    list: userId => all(`SELECT id, user_id, name, about, emoji, hue, guide, rev, copy_ok, created_at, updated_at FROM mini_apps WHERE user_id = ? OR id IN (${JOINED}) ORDER BY updated_at DESC`, userId, userId).map(meta),
+    // 만들었거나 함께 쓰는 사람만 (만든 사람만 할 수 있는 일은 부르는 쪽이 app.userId로 검사)
     get(id, userId) {
-      const row = one('SELECT * FROM mini_apps WHERE id = ? AND user_id = ?', String(id || ''), userId);
+      const row = one(`SELECT * FROM mini_apps WHERE id = ? AND (user_id = ? OR id IN (${JOINED}))`, String(id || ''), userId, userId);
       return row ? {...meta(row), html: row.html, data: parse(row.data)} : null;
     },
     count: userId => one('SELECT count(*) n FROM mini_apps WHERE user_id = ?', userId).n,
@@ -66,7 +69,23 @@ export function createMiniStore(db) {
       });
     },
     remove: id => run('DELETE FROM mini_apps WHERE id = ?', id).changes > 0,
+
+    // ── 같이 쓰기 ──
+    members: id => all('SELECT user_id, status, created_at, joined_at FROM mini_members WHERE app_id = ? ORDER BY joined_at = 0, joined_at, created_at', id)
+      .map(row => ({userId: row.user_id, status: row.status, createdAt: row.created_at, joinedAt: row.joined_at})),
+    invites: userId => all("SELECT a.* FROM mini_apps a JOIN mini_members m ON m.app_id = a.id WHERE m.user_id = ? AND m.status = 'invited' ORDER BY m.created_at", userId).map(meta),
+    addMember(id, userId, now) { run("INSERT INTO mini_members (app_id, user_id, status, created_at) VALUES (?, ?, 'invited', ?)", id, userId, now); },
+    joinMember(id, userId, now) { run("UPDATE mini_members SET status = 'joined', joined_at = ? WHERE app_id = ? AND user_id = ? AND status = 'invited'", now, id, userId); },
+    removeMember: (id, userId) => run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId).changes > 0,
+    setCopyOk(id, yes) { run('UPDATE mini_apps SET copy_ok = ? WHERE id = ?', yes ? 1 : 0, id); },
+    handOver(id, userId) {
+      run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId);
+      run('UPDATE mini_apps SET user_id = ? WHERE id = ?', userId, id);
+    },
     // 계정 완전 삭제 (이미 트랜잭션 안에서 불림)
-    removeUser(userId) { run('DELETE FROM mini_apps WHERE user_id = ?', userId); },
+    removeUser(userId) {
+      run('DELETE FROM mini_members WHERE user_id = ?', userId);
+      run('DELETE FROM mini_apps WHERE user_id = ?', userId);
+    },
   };
 }

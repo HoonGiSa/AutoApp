@@ -16,6 +16,13 @@ body.mini-body .tabbar, body.mini-body .brand-mark { display: none; } /* 앱 화
 .mini-view { position: absolute; border: 0; border-radius: 14px; background: var(--card); }
 .mini-broken { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; background: var(--butter-soft); color: var(--butter-ink); font-size: 14px; }
 .mini-broken[hidden] { display: none; }
+.mini-people { display: flex; align-items: center; width: 100%; margin: 6px 0 8px; padding: 12px 14px; border: 0; color: var(--text); font: inherit; text-align: left; background: var(--fill); }
+.mini-people[hidden] { display: none; }
+.mini-people::after { content: ''; flex: none; width: 8px; height: 8px; margin-left: 10px; border-top: 2px solid var(--text-3); border-right: 2px solid var(--text-3); transform: rotate(45deg); }
+.mini-check { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 15px; }
+.mini-check[hidden] { display: none; }
+.mini-check input { width: 22px; height: 22px; accent-color: var(--accent); }
+#share-people, #share-others { margin-bottom: 12px; }
 .mini-wide { width: 100%; margin: 6px 0 4px; }
 .mini-note { margin: 0 4px 8px; font-size: 13px; color: var(--text-2); }
 .mini-versions { max-height: 34dvh; overflow-y: auto; }

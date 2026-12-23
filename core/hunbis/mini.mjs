@@ -4,9 +4,10 @@ import {ApiError} from '../errors.mjs';
 import {createMiniStore} from '../mini-store.mjs';
 import {askHunbis, GatewayError, gatewaySettings} from './gateway.mjs';
 import {checkCode, editPrompt, fixPrompt, lookPrompt, lookupPrompt, makePrompt, NOTES_MAX, parseBuild} from './mini-build.mjs';
-import {applyChanges, forReading, merge} from './mini-data.mjs';
+import {applyChanges, forReading, merge, readySums, summarize} from './mini-data.mjs';
 import {createMiniFonts, FONT_PATH} from './mini-fonts.mjs';
 import {frameHeaders, framePage} from './mini-frame.mjs';
+import {createSharing} from './mini-share.mjs';
 import {miniIdFor} from './names.mjs';
 import {contextText, WORK_SAY} from './work.mjs';
 
@@ -33,16 +34,22 @@ export const openMark = id => `[미니앱 열기: ${id}]`; // 화면이 여는 �
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…(뒤는 줄임)` : text);
 
-export function createMini({db, env = process.env, work, messenger, tester = null, fonts = createMiniFonts(), fetchImpl = fetch, forgetSession = () => {}, now = Date.now, log = console.log}) {
+// accounts {get(id), list()}: 쓰는 중인 계정 찾기(같이 쓰기) · notify(userId, 알림): 초대·해제 알림
+export function createMini({db, env = process.env, accounts = {get: () => null, list: () => []}, notify = null, work, messenger, tester = null, fonts = createMiniFonts(), fetchImpl = fetch, forgetSession = () => {}, now = Date.now, log = console.log}) {
   const store = createMiniStore(db);
   const settings = gatewaySettings(env);
   const busy = new Set(); // 지금 고치는 중인 앱 id
 
-  const mine = (account, id) => {
+  const sharing = createSharing({store, accounts, notify, appsMax: APPS_MAX, busy, now, log});
+
+  // 내가 만든 앱이거나 함께 쓰는 앱
+  const ours = (account, id) => {
     const app = account && store.get(id, account.id);
-    if (!app) throw new ApiError(404, '그 미니앱을 찾지 못했어요.');
+    if (!app) throw new ApiError(404, '그 미니앱을 찾지 못했어요. 지웠거나 이제 같이 쓰지 않는 앱이에요.');
     return app;
   };
+  // 만든 사람만 할 수 있는 일 (고치기·되돌리기·지우기)
+  const mine = (account, id) => { const app = ours(account, id); sharing.ownerOnly(account, app); return app; };
   // 하루가 부르는 이름이나 id로 찾기
   const named = (account, key) => {
     const wanted = String(key || '').trim();
@@ -51,7 +58,7 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
     if (!found) throw new ApiError(404, list.length ? `그 이름의 미니앱이 없어요. 있는 앱: ${list.map(app => app.name).join(', ')}` : '아직 만든 미니앱이 없어요.');
     return store.get(found.id, account.id);
   };
-  const publicMeta = app => ({id: app.id, name: app.name, about: app.about, emoji: app.emoji, hue: app.hue, rev: app.rev, createdAt: app.createdAt, updatedAt: app.updatedAt});
+  const publicMeta = (app, account) => ({own: app.userId === account.id, ...(app.userId === account.id ? {} : {owner: sharing.nameOf(app.userId)}), shared: sharing.peopleOf(app).length - 1, id: app.id, name: app.name, about: app.about, emoji: app.emoji, hue: app.hue, rev: app.rev, createdAt: app.createdAt, updatedAt: app.updatedAt});
   const checkSize = value => {
     if (value === undefined) throw new ApiError(400, '저장할 내용이 없어요.');
     if (Buffer.byteLength(JSON.stringify(value)) > DATA_MAX) throw new ApiError(413, `이 앱에 저장할 수 있는 양(${DATA_MAX / 1024}KB)을 넘었어요. 사진이나 오래된 내용을 지워 주세요.`);
@@ -138,6 +145,7 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
   function edit(account, {app: key, request: given, lookup: wanted}, talk) {
     talkNow(talk);
     const app = named(account, key);
+    sharing.ownerOnly(account, app);
     const request = textOf(given, '설명', REQUEST_MAX);
     if (!request) throw new ApiError(400, '무엇을 고칠지 request에 적어 주세요.');
     const lookup = textOf(wanted, '찾을 것', 1000);
@@ -162,7 +170,7 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
   // 화면에서 저장: 그사이 하루나 다른 화면이 바꾼 것과 합침
   function saveFromScreen(account, {id, base, value, rev}) {
     checkSize(value);
-    const app = mine(account, id);
+    const app = ours(account, id);
     const next = Number(rev) === app.rev ? value : merge(base ?? null, value, app.data);
     checkSize(next);
     if (JSON.stringify(next) === JSON.stringify(app.data)) return {rev: app.rev, value: next};
@@ -175,7 +183,7 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
   const tools = [
     {
       name: 'app_make',
-      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것: 저장, 사진 고르기·찍기, 소리, 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 아직 안 되는 것: 앱 안에서 알림 울리기, 실시간 인터넷 정보, 지도, 가족과 같이 쓰기, 날씨·일정 가져오기(알림·브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
+      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것: 저장, 가족과 같이 쓰기(만든 뒤 hunbis_app_share로 초대 — 누가 했는지 구분하는 앱도 됨), 사진 고르기·찍기, 소리, 그래프(막대·선·도넛·진행률·달력 색칠), 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 아직 안 되는 것: 앱 안에서 알림 울리기, 실시간 인터넷 정보, 지도, 날씨·일정 가져오기(알림·브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
       input: {type: 'object', properties: {
         request: {type: 'string', description: `만들 앱 설명: 누가 무엇에 쓰는지, 꼭 있어야 할 것, 대화에서 나온 조건과 넣을 내용, 사용자가 말한 스타일·분위기·글씨체 느낌(말하지 않았으면 적지 않음 — 앱에 어울리게 정해짐). 사용자가 방금 보낸 사진(참고할 화면 등)도 함께 넘어갑니다. 이 대화의 최근 글도 함께 넘어가니 길게 옮겨 적지 않아도 됩니다. ${REQUEST_MAX}자까지`},
         lookup: {type: 'string', description: '앱에 넣기 위해 웹에서 먼저 찾아야 할 자료(필요할 때만)'},
@@ -193,19 +201,22 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
       readOnly: true,
       description: '사용자의 미니앱 목록(이름·하는 일·마지막으로 바뀐 때)과, 답에 적으면 앱을 여는 단추로 보이는 표시(open)를 돌려줍니다.',
       input: {type: 'object', properties: {}, additionalProperties: false},
-      run: ({account}) => ({apps: store.list(account.id).map(app => ({name: app.name, about: app.about, changed: new Date(app.updatedAt).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'}), ...(busy.has(app.id) ? {state: '고치는 중'} : {}), open: openMark(app.id)})), max: APPS_MAX}),
+      run: ({account}) => ({apps: store.list(account.id).map(app => ({name: app.name, about: app.about, ...(app.userId === account.id ? {} : {madeBy: sharing.nameOf(app.userId)}), ...(sharing.peopleOf(app).length > 1 ? {sharedWith: sharing.peopleOf(app).filter(one => one.id !== sharing.person(account.id).id).map(one => one.name)} : {}), changed: new Date(app.updatedAt).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'}), ...(busy.has(app.id) ? {state: '고치는 중'} : {}), open: openMark(app.id)})), ...(sharing.invitesOf(account).length ? {invites: sharing.invitesOf(account).map(one => ({app: one.name, from: one.from}))} : {}), max: APPS_MAX}),
     },
     {
       name: 'app_read',
       readOnly: true,
-      description: '미니앱에 적혀 있는 내용(data)과 그 모양 설명(guide)을 읽습니다. 앱에 적힌 것을 묻거나("이번 달 얼마 썼어?"), 내용을 고치기 전에 봅니다. 길면 path로 일부만 볼 수 있습니다.',
-      input: {type: 'object', properties: {app: appKey, path: {type: 'array', items: {type: 'string'}, description: "일부만 볼 때: 예 ['items'] 또는 ['items', 'id:abc']"}}, required: ['app'], additionalProperties: false},
+      description: '미니앱에 적혀 있는 내용(data)과 그 모양 설명(guide)을 읽습니다. 앱에 적힌 것을 묻거나("이번 달 얼마 썼어?"), 내용을 고치기 전에 봅니다. 길면 path로 일부만 볼 수 있습니다. 합계·개수·평균은 목록을 보고 직접 세거나 더하지 말고, 함께 오는 sums(이번 달·지난달·분류별)를 쓰거나 sum으로 조건을 주어 하루 서버가 계산한 값을 쓰세요.',
+      input: {type: 'object', properties: {app: appKey, path: {type: 'array', items: {type: 'string'}, description: "일부만 볼 때: 예 ['items'] 또는 ['items', 'id:abc']"},
+        sum: {type: 'object', description: "목록의 합계·개수·평균·가장 큰 값을 계산: {list:['expenses'], value:'amount'(더할 칸, 없으면 개수만), by:'category'(나눌 칸) 또는 'day'·'month'·'year'·'weekday', from:'2026-12-01', to:'2026-12-31', where:{type:'expense'}}", properties: {list: {type: 'array', items: {type: 'string'}}, value: {type: 'string'}, by: {type: 'string'}, date: {type: 'string', description: '날짜 칸 이름(보통 저절로 찾음)'}, from: {type: 'string'}, to: {type: 'string'}, where: {type: 'object'}}, required: ['list']}}, required: ['app'], additionalProperties: false},
       run: ({args, account}) => {
         const app = named(account, args.app);
+        if (args.sum) return {app: app.name, sum: args.sum, result: summarize(app.data, args.sum)};
+        const sums = args.path?.length ? [] : readySums(app.data, new Date(now() + 9 * 3600000).toISOString().slice(0, 10));
         let value = forReading(app.data);
         for (const key of Array.isArray(args.path) ? args.path.map(String) : []) value = (key.startsWith('id:') && Array.isArray(value) ? value.find(item => String(item?.id) === key.slice(3)) : value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined) ?? null;
         const text = JSON.stringify(value);
-        return {app: app.name, guide: app.guide, open: openMark(app.id), ...(text.length > READ_MAX ? {data: `${text.slice(0, READ_MAX)}…`, note: '길어서 앞부분만이에요. path로 나눠 보세요.', ...(Array.isArray(value) ? {length: value.length} : {})} : {data: value}), ...(app.data === null ? {note: '아직 아무것도 적혀 있지 않아요. guide의 모양대로 hunbis_app_write에 whole로 넣을 수 있어요.'} : {})};
+        return {app: app.name, guide: app.guide, open: openMark(app.id), ...(sums.length ? {sums} : {}), ...(text.length > READ_MAX ? {data: `${text.slice(0, READ_MAX)}…`, note: '길어서 앞부분만이에요. path로 나눠 보세요.', ...(Array.isArray(value) ? {length: value.length} : {})} : {data: value}), ...(app.data === null ? {note: '아직 아무것도 적혀 있지 않아요. guide의 모양대로 hunbis_app_write에 whole로 넣을 수 있어요.'} : {})};
       },
       // 앱 이름이 나온 말이면 그 앱의 내용을 먼저 붙임
       prefetch: ({text, account}) => {
@@ -234,20 +245,47 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
       input: {type: 'object', properties: {app: appKey, version: {type: 'string', description: '되돌릴 때의 id (목록의 version)'}}, required: ['app'], additionalProperties: false},
       run: ({args, account}) => {
         const app = named(account, args.app);
+        sharing.ownerOnly(account, app);
         if (!args.version) return {app: app.name, versions: store.versions(app.id).map(v => ({version: v.id, before: v.kind === 'restore' ? '되돌리기 전' : `'${v.note}' 하기 전`, when: new Date(v.createdAt).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'})}))};
         return {ok: true, ...restore(account, app.id, args.version), open: openMark(app.id)};
       },
     },
     {
       name: 'app_delete',
-      description: '미니앱을 지웁니다. 화면과 적어 둔 내용이 모두 사라지고 되돌릴 수 없으니, 사용자가 그 앱을 지워 달라고 분명히 말했을 때만 confirm: true로 부릅니다.',
+      description: '미니앱을 지웁니다. 화면과 적어 둔 내용이 모두 사라지고 되돌릴 수 없으며 같이 쓰던 사람에게서도 없어지니, 사용자가 그 앱을 지워 달라고 분명히 말했을 때만 confirm: true로 부릅니다.',
       input: {type: 'object', properties: {app: appKey, confirm: {type: 'boolean'}}, required: ['app', 'confirm'], additionalProperties: false},
       run: ({args, account, talk}) => {
         talkNow(talk);
         const app = named(account, args.app);
+        sharing.ownerOnly(account, app);
         if (args.confirm !== true) throw new ApiError(400, '지우면 되돌릴 수 없어요. 사용자에게 확인한 뒤 confirm: true로 불러 주세요.');
         remove(account, app.id);
         return {ok: true, deleted: app.name};
+      },
+    },
+    {
+      name: 'app_share',
+      description: '미니앱을 가족과 같이 쓰게 하거나 그만둡니다. 하루를 쓸 수 있는 가족만 되고, 초대받은 사람이 수락해야 시작됩니다(그 사람 하루 탭의 왼쪽 패널이나 하루에게 말로). 함께 쓰면 모두 같은 내용을 보고 고칩니다. 앱을 고치거나 지우는 것은 만든 사람만 합니다. what: people(누가 함께 쓰는지·초대할 수 있는 사람 보기) · invite(person 초대) · accept·decline(받은 초대 수락·거절) · leave(함께 쓰던 앱에서 나가기) · remove(만든 사람이 person을 빼기, 초대 중이면 초대 취소) · end(만든 사람이 모두와 같이 쓰기를 끝내기) · allow_copy·deny_copy(나가는 사람이 사본을 가져가도 되는지). leave·remove·end는 먼저 사용자에게 확인한 뒤 confirm: true로. copy: true면 그때까지의 내용이 담긴 사본을 빠지는 사람에게 줍니다(leave는 만든 사람이 허락한 앱에서만). 빠져도 그동안 적은 내용은 앱에 남습니다.',
+      input: {type: 'object', properties: {app: appKey, what: {type: 'string', enum: ['people', 'invite', 'accept', 'decline', 'leave', 'remove', 'end', 'allow_copy', 'deny_copy']}, person: {type: 'string', description: '이름'}, copy: {type: 'boolean'}, confirm: {type: 'boolean'}}, required: ['app', 'what'], additionalProperties: false},
+      run: ({args, account, talk}) => {
+        const {what, person, copy = false} = args;
+        if (what !== 'people') talkNow(talk);
+        if (what === 'accept' || what === 'decline') {
+          const invites = sharing.invitesOf(account);
+          const found = invites.filter(one => one.id === args.app || one.name === args.app);
+          const pick = found.length === 1 ? found[0] : invites.length === 1 ? invites[0] : null;
+          if (!pick) throw new ApiError(404, invites.length ? `어느 초대인지 알 수 없어요. 받은 초대: ${invites.map(one => `${one.name}(${one.from})`).join(', ')}` : '받은 초대가 없어요.');
+          const result = sharing.answer(account, pick.id, what === 'accept');
+          return {ok: true, ...result, ...(result.joined ? {open: openMark(pick.id)} : {})};
+        }
+        const app = named(account, args.app);
+        if (what === 'people') { const state = sharing.stateOf(account, app); return {app: app.name, madeBy: state.owner, together: state.people.map(one => one.name), ...(state.own ? {invited: state.members.filter(one => one.status === 'invited').map(one => one.name), canInvite: state.others.map(one => one.name)} : {}), copyAllowed: state.copyOk}; }
+        if (['leave', 'remove', 'end'].includes(what) && args.confirm !== true) throw new ApiError(400, '먼저 사용자에게 정말 그만둘지 확인한 뒤 confirm: true로 불러 주세요.');
+        if (what === 'invite') return {ok: true, ...sharing.invite(account, app, person)};
+        if (what === 'leave') return {ok: true, ...sharing.leave(account, app, {copy})};
+        if (what === 'remove') return {ok: true, ...sharing.removePerson(account, app, person, {copy})};
+        if (what === 'end') return {ok: true, ...sharing.end(account, app, {copy})};
+        return {ok: true, ...sharing.allowCopy(account, app, what === 'allow_copy')};
       },
     },
   ];
@@ -256,11 +294,12 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
     const app = mine(account, id);
     if (busy.has(app.id)) throw new ApiError(409, '지금 고치는 중이라 되돌릴 수 없어요. 끝난 뒤 다시 해 주세요.');
     if (!store.restore(app.id, version, now())) throw new ApiError(404, '그때의 모습이 남아 있지 않아요. 목록을 다시 확인해 주세요.');
-    return publicMeta(mine(account, id));
+    return publicMeta(mine(account, id), account);
   }
   function remove(account, id) {
     const app = mine(account, id);
     if (busy.has(app.id)) throw new ApiError(409, '지금 고치는 중이라 지울 수 없어요. 끝난 뒤 다시 해 주세요.');
+    sharing.gone(account, app);
     store.remove(app.id);
     return {ok: true};
   }
@@ -269,10 +308,10 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
   const access = `feature:${HUNBIS}`;
   const idOf = url => url.searchParams.get('id');
   const routes = [
-    {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app), busy: busy.has(app.id)})) : [], max: APPS_MAX})},
-    {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = mine(account, idOf(url)); return {app: {...publicMeta(app), busy: busy.has(app.id)}, versions: store.versions(app.id)}; }},
+    {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app, account), busy: busy.has(app.id)})) : [], invites: account ? sharing.invitesOf(account) : [], max: APPS_MAX})},
+    {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = ours(account, idOf(url)); return {app: {...publicMeta(app, account), busy: busy.has(app.id)}, versions: app.userId === account.id ? store.versions(app.id) : [], share: sharing.stateOf(account, app)}; }},
     {method: 'GET', path: '/api/mini/frame', ownResponse: true, handle: async ({url, account, req, res}) => {
-      const app = mine(account, idOf(url));
+      const app = ours(account, idOf(url));
       const host = req?.headers?.host || '';
       res.writeHead(200, frameHeaders(host));
       res.end(framePage(app.html, {theme: url.searchParams.get('theme'), hue: app.hue, head: fonts.css(app.html, `//${host}`)}));
@@ -280,13 +319,24 @@ export function createMini({db, env = process.env, work, messenger, tester = nul
     // 가둔 틀은 출처가 없어 쿠키 없이 받으러 옴 → 공개 글꼴 파일만 누구나
     {method: 'GET', path: FONT_PATH, access: 'public', ownResponse: true, handle: fonts.serve},
     // rev를 주면 바뀌었을 때만 내용을 줌 (열어 둔 화면이 몇 초마다 물음). edited: 화면 자체가 바뀌었는지 보게 마지막으로 고친 때
-    {method: 'GET', path: '/api/mini/data', handle: ({url, account}) => { const app = mine(account, idOf(url)); return Number(url.searchParams.get('rev')) === app.rev ? {rev: app.rev, same: true} : {rev: app.rev, value: app.data, look: lookOf(app)}; }},
+    {method: 'GET', path: '/api/mini/data', handle: ({url, account}) => { const app = ours(account, idOf(url)); return Number(url.searchParams.get('rev')) === app.rev ? {rev: app.rev, same: true} : {rev: app.rev, value: app.data, look: lookOf(app)}; }},
     {method: 'POST', path: '/api/mini/data', handle: ({body, account}) => saveFromScreen(account, body || {})},
     {method: 'POST', path: '/api/mini/restore', handle: ({body, account}) => ({app: restore(account, body?.id, body?.version)})},
+    // 같이 쓰기: 바꾼 뒤의 모습을 돌려줌 (나가면 null)
+    {method: 'POST', path: '/api/mini/share', handle: ({body, account}) => {
+      const {id, what, person, copy = false} = body || {};
+      if (what === 'accept' || what === 'decline') return sharing.answer(account, String(id || ''), what === 'accept');
+      const app = ours(account, id);
+      const act = {invite: () => sharing.invite(account, app, person), remove: () => sharing.removePerson(account, app, person, {copy: copy === true}), end: () => sharing.end(account, app, {copy: copy === true}), leave: () => sharing.leave(account, app, {copy: copy === true}), copy: () => sharing.allowCopy(account, app, body.yes)};
+      if (!Object.hasOwn(act, String(what))) throw new ApiError(400, '할 수 없는 일이에요.');
+      const result = act[what]();
+      const after = store.get(id, account.id);
+      return {...result, share: after ? sharing.stateOf(account, after) : null};
+    }},
     {method: 'POST', path: '/api/mini/delete', handle: ({body, account}) => remove(account, body?.id)},
   ];
   // 화면 코드가 바뀌었는지 알아보는 짧은 표시
   const lookOf = app => `${app.html.length}-${app.name}-${app.hue}-${[...app.html].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) | 0, 7)}`;
 
-  return {store, make, edit, routes: routes.map(route => ({access, core: true, ...route})), toolModule: {id: HUNBIS, tools}, removeUser: store.removeUser};
+  return {store, make, edit, routes: routes.map(route => ({access, core: true, ...route})), toolModule: {id: HUNBIS, tools}, removeUser: sharing.removeUser};
 }

@@ -448,6 +448,15 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .conv-emoji { flex: none; width: 16px; margin-right: 6px; font-size: 17px; line-height: 1; text-align: center; display: grid; place-items: center; }
 .conv-note { flex: none; margin-left: auto; padding-right: 6px; font-size: 12px; color: var(--text-3); }
 .conv-news { flex: none; width: 8px; height: 8px; margin: 0 8px 0 auto; border-radius: 50%; background: var(--brand-2); }
+.conv-people { flex: none; display: grid; margin-left: 6px; color: var(--text-3); }
+.conv-people svg { width: 15px; height: 15px; }
+.conv-invite { margin: 6px 0; padding: 12px; border-radius: 14px; background: var(--butter-soft); }
+.conv-invite p { margin: 0 0 10px; font-size: 14px; color: var(--butter-ink); }
+.conv-invite-buttons { display: flex; gap: 8px; }
+.conv-invite-buttons button { flex: 1; min-height: 40px; padding: 8px; font-size: 14px; }
+.conv-invite-buttons .secondary { border: 0; border-radius: 12px; background: var(--card); color: var(--text); font-weight: 600; }
+#open-panel { position: relative; }
+#open-panel.has-news::after { content: ''; position: absolute; top: 7px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); }
 .conv-row.add .conv-open, .conv-row.add .conv-pin { color: var(--text-2); }
 
 /* 여러 대화 고르기: 줄 앞 동그라미(고르면 채워짐), 아래 고정·지우기 줄. 하루 비서 대화는 못 고름 */

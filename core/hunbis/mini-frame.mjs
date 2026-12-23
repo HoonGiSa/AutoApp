@@ -1,3 +1,4 @@
+import {chartKit} from './mini-chart.mjs';
 import {FONT_PATH} from './mini-fonts.mjs';
 
 // 미니앱이 도는 틀: 보안 정책, 기본 모양(하루의 색·글자), 하루와 이야기하는 창구(window.haru). 규칙은 mini.mjs 맨 위.
@@ -115,9 +116,11 @@ const BRIDGE = `<script>
   const today = () => { const at = new Date(Date.now() + 9 * 3600000).toISOString(), date = at.slice(0, 10); return {date, time: at.slice(11, 16), weekday: weekday(date), weekdayName: '일월화수목금토'[weekday(date)]}; };
   const addDays = (date, days) => new Date(ms(date) + days * 86400000).toISOString().slice(0, 10);
   const daysBetween = (from, to) => Math.round((ms(to) - ms(from)) / 86400000);
+  const {chart} = (${chartKit})();
   window.haru = Object.freeze({
+    chart,
     today, weekday, addDays, daysBetween,
-    load: () => call('load'), save: value => call('save', {value, stamp}), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
+    load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
     open: url => call('open', String(url)), vibrate: ms => call('vibrate', ms), awake: on => call('awake', on !== false),
     sound, video, videoId,

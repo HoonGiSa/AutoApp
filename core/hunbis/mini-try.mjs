@@ -20,6 +20,8 @@ const host = data => `<script>(() => {
     if (m?.haru !== 1 || !m.call || !m.id) return;
     let answer = true;
     if (m.call === 'load') answer = value;
+    if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
+    if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
     if (m.call === 'save') { value = m.arg?.value; window.__saves.push(JSON.stringify(value ?? null).length); }
     setTimeout(() => postMessage({haru: 1, id: m.id, ok: true, value: answer}, '*'), 5);
   });

@@ -9,7 +9,8 @@ import {PAGE_EXTRA} from '../core/app.mjs';
 import {openDb} from '../core/db.mjs';
 import {APPS_MAX, createMini, DATA_MAX, openMark} from '../core/hunbis/mini.mjs';
 import {checkCode, parseBuild} from '../core/hunbis/mini-build.mjs';
-import {applyChanges, forReading, merge} from '../core/hunbis/mini-data.mjs';
+import {chartKit} from '../core/hunbis/mini-chart.mjs';
+import {applyChanges, forReading, merge, readySums, summarize} from '../core/hunbis/mini-data.mjs';
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
 import {createSync} from '../public/hunbis/mini/sync.js';
@@ -21,6 +22,7 @@ import {plainText} from '../public/hunbis/voice-rules.js';
 const HTML = '<style>p{color:var(--text)}</style><body><p id="p">안녕</p><script>haru.load().then(v => { p.textContent = v ? v.text : "처음"; }); haru.onChange(() => {});</script></body>';
 const answer = ({name = '장보기', html = HTML, note = '처음 만듦', hue = 'mint'} = {}) => `\`\`\`json\n${JSON.stringify({name, about: '살 것을 적어요', emoji: '🛒', hue, guide: 'items: 살 것 목록', note})}\n\`\`\`\n\`\`\`html\n${html}\n\`\`\``;
 
+const people = ({accounts}) => ({get: id => accounts.getAccount(id), list: () => accounts.listAccounts().filter(one => one.status === 'active')});
 function setup({answers = [answer()], problems = [], found = {ok: true, text: '찾은 자료'}} = {}) {
   const db = openDb(':memory:');
   const accounts = createAccountStore(db);
@@ -48,14 +50,15 @@ function setup({answers = [answer()], problems = [], found = {ok: true, text: '�
   const messenger = {store: {listMessages: () => ({messages: []})}, sayNow: (userId, text) => said.push(text)};
   const tester = {check: async (html, options) => { checked.push(options); return problems.shift() ?? []; }};
   let clock = 1000;
-  const mini = createMini({db, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 1000, log: () => {}});
+  const notices = [];
+  const mini = createMini({db, accounts: people({accounts}), notify: async (userId, notice) => { notices.push([userId, notice.title, notice.body]); }, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 1000, log: () => {}});
   const talk = {conversationId: 'c', back: false};
   const tool = (name, args, account = me, info = talk) => mini.toolModule.tools.find(t => t.name === name).run({args, account, talk: info});
   const get = (path, query, account = me) => mini.routes.find(r => r.method === 'GET' && r.path === path).handle({url: new URL(`http://x/?${new URLSearchParams(query)}`), account});
   const post = (path, body, account = me) => mini.routes.find(r => r.method === 'POST' && r.path === path).handle({body, account});
   const me = make('a@example.com', 'g0');
   const other = make('b@example.com', 'g1');
-  return {db, mini, tool, get, post, me, other, asked, jobs, steps, said, checked, accounts};
+  return {db, mini, tool, get, post, me, other, asked, jobs, steps, said, checked, accounts, notices, make};
 }
 const settle = async t => (await Promise.all(t.jobs.map(job => job.done))).at(-1);
 
@@ -172,6 +175,113 @@ test('only the owner gets in; background runs cannot make or delete apps; limits
   assert.deepEqual(t.mini.toolModule.tools.filter(tool => tool.readOnly).map(tool => tool.name), ['app_list', 'app_read']);
   t.mini.removeUser(t.me.id);
   assert.equal(t.db.prepare('SELECT count(*) n FROM mini_versions').get().n + t.mini.store.count(t.me.id), 0);
+});
+
+test('sharing: invited, accepted, written together; only the maker changes the app itself', async () => {
+  const t = setup();
+  await t.tool('app_make', {request: '앱'});
+  await settle(t);
+  const {id} = t.mini.store.list(t.me.id)[0];
+  const share = (account, what, extra = {}) => t.post('/api/mini/share', {id, what, ...extra}, account);
+  assert.deepEqual(t.get('/api/mini/app', {id}).share.others.map(one => one.name), ['b'], '하루를 쓸 수 있는 다른 계정만');
+  share(t.me, 'invite', {person: 'b'});
+  assert.equal(t.get('/api/mini/apps', {}, t.other).apps.length, 0, '수락 전에는 안 보임');
+  assert.throws(() => t.get('/api/mini/data', {id}, t.other), {status: 404});
+  assert.deepEqual(t.get('/api/mini/apps', {}, t.other).invites.map(one => [one.name, one.from]), [['장보기', 'a']]);
+  t.tool('app_share', {app: '장보기', what: 'accept'}, t.other);
+  // 둘이 동시에 적어도 둘 다 남음
+  t.post('/api/mini/data', {id, base: null, rev: 1, value: {items: [{id: '1', name: '우유'}]}});
+  const first = t.get('/api/mini/data', {id}, t.other);
+  t.post('/api/mini/data', {id, base: first.value, rev: first.rev, value: {items: [...first.value.items, {id: '2', name: '빵'}]}}, t.other);
+  t.post('/api/mini/data', {id, base: first.value, rev: first.rev, value: {items: [{id: '1', name: '우유', done: true}]}});
+  assert.deepEqual(t.get('/api/mini/data', {id}).value.items.map(item => [item.name, item.done]), [['우유', true], ['빵', undefined]]);
+  t.tool('app_write', {app: '장보기', changes: [{op: 'add', path: ['items'], value: {name: '달걀'}}]}, t.other);
+  // 앱 자체는 만든 사람만
+  const {versions, share: state} = t.get('/api/mini/app', {id}, t.other);
+  assert.deepEqual([versions, state.own, state.others, state.people.map(one => one.name)], [[], false, undefined, ['a', 'b']]);
+  assert.ok(!JSON.stringify(state).includes(t.me.id), '계정 ID는 앱에 안 알려 줌');
+  const before = t.get('/api/mini/app', {id}).versions[0].id;
+  for (const act of [() => t.tool('app_edit', {app: '장보기', request: '고쳐'}, t.other), () => t.tool('app_undo', {app: '장보기'}, t.other), () => t.post('/api/mini/restore', {id, version: before}, t.other), () => t.post('/api/mini/delete', {id}, t.other), () => share(t.other, 'invite', {person: 'a'}), () => share(t.other, 'copy', {yes: true})]) assert.throws(act, {status: 403});
+  assert.deepEqual(t.notices.map(([userId, title]) => [userId === t.me.id ? 'a' : 'b', title]), [['b', '미니앱 초대'], ['a', '미니앱 같이 쓰기']]);
+});
+
+test('sharing ends from either side; what was written stays; copies only when the maker allows', async () => {
+  const t = setup();
+  await t.tool('app_make', {request: '앱'});
+  await settle(t);
+  const {id} = t.mini.store.list(t.me.id)[0];
+  t.tool('app_write', {app: '장보기', whole: {items: [{id: '1', name: '우유'}]}});
+  const share = (account, what, extra = {}) => t.post('/api/mini/share', {id, what, ...extra}, account);
+  const join = () => { share(t.me, 'invite', {person: 'b'}); share(t.other, 'accept'); };
+  const names = account => t.get('/api/mini/apps', {}, account).apps.map(app => app.name);
+  // 초대 취소
+  share(t.me, 'invite', {person: 'b'});
+  share(t.me, 'remove', {person: 'b'});
+  assert.throws(() => share(t.other, 'accept'), {status: 404});
+  // 나가기: 허락 없이는 사본 없음
+  join();
+  assert.throws(() => share(t.other, 'leave', {copy: true}), {status: 403});
+  assert.deepEqual(names(t.other), ['장보기'], '거절되면 그대로 함께 씀');
+  share(t.me, 'copy', {yes: true});
+  const {copy, share: after} = share(t.other, 'leave', {copy: true});
+  assert.equal(after, null);
+  assert.deepEqual(names(t.other), ['장보기 사본']);
+  assert.throws(() => t.get('/api/mini/data', {id}, t.other), {status: 404}, '나가면 더는 못 봄');
+  // 사본은 따로인 앱
+  t.post('/api/mini/data', {id: copy, base: null, rev: 0, value: {items: []}}, t.other);
+  assert.equal(t.mini.store.get(id, t.me.id).data.items.length, 1);
+  // 만든 사람이 빼기(확인 뒤) · 모두 끝내기
+  join();
+  assert.throws(() => t.tool('app_share', {app: '장보기', what: 'remove', person: 'b'}), {status: 400});
+  t.tool('app_share', {app: '장보기', what: 'remove', person: 'b', confirm: true});
+  assert.deepEqual(names(t.other), ['장보기 사본']);
+  join();
+  share(t.me, 'end', {copy: true});
+  assert.equal(names(t.other).filter(name => name === '장보기 사본').length, 2);
+  assert.equal(t.get('/api/mini/app', {id}).share.members.length, 0);
+  // 만든 사람의 계정이 없어지면 함께 쓰던 사람이 이어받음
+  join();
+  t.mini.removeUser(t.me.id);
+  assert.equal(t.mini.store.get(id, t.other.id).userId, t.other.id);
+  assert.equal(t.db.prepare('SELECT count(*) n FROM mini_members').get().n, 0);
+});
+
+test('sums are counted by the server, not by the AI', async () => {
+  const expenses = [
+    {id: '1', date: '2026-12-01', amount: 48000, category: '식비'}, {id: '2', date: '2026-12-31', amount: 32500.5, category: '교통'}, {id: '3', date: '2026-11-30', amount: 1000, category: '식비'},
+    {id: '4', date: '2026-12-15', amount: '91,000', category: '장보기'}, {id: '5', date: '2026-12-15', amount: null, category: '식비'},
+  ];
+  const all = summarize({expenses}, {list: ['expenses'], value: 'amount', by: 'category', from: '2026-12-01', to: '2026-12-31'});
+  assert.deepEqual([all.count, all.total, all.most, all.withoutNumber], [4, 171500.5, 91000, 1]);
+  assert.deepEqual(all.groups, [{key: '장보기', count: 1, total: 91000}, {key: '식비', count: 2, total: 48000}, {key: '교통', count: 1, total: 32500.5}]);
+  assert.deepEqual(summarize({expenses}, {list: ['expenses'], value: 'amount', by: 'month'}).groups.map(group => group.key), ['2026-11', '2026-12']);
+  assert.deepEqual(summarize({expenses}, {list: ['expenses'], where: {category: '식비'}}), {count: 3});
+  assert.equal(summarize({expenses}, {list: ['expenses'], by: 'weekday', where: {id: 1}}).groups[0].key, '화');
+  for (const bad of [{list: ['none']}, {list: ['expenses'], from: '12월'}]) assert.throws(() => summarize({expenses}, bad), {status: 400});
+  const [ready] = readySums({expenses: expenses.slice(0, 3)}, '2026-12-23');
+  assert.deepEqual([ready.value, ready.thisMonth.total, ready.lastMonth, ready.thisMonthBy.category], ['amount', 80500.5, {month: '2026-11', count: 1, total: 1000}, [['식비', 48000], ['교통', 32500.5]]]);
+  assert.equal(readySums({expenses: expenses.slice(0, 3)}, '2027-01-02')[0].lastMonth.month, '2026-12');
+  assert.deepEqual(readySums({items: [{id: '1', name: '우유'}, {id: '2', name: '빵'}]}, '2026-12-23'), []);
+  // 도구로
+  const t = setup();
+  await t.tool('app_make', {request: '앱'});
+  await settle(t);
+  t.tool('app_write', {app: '장보기', whole: {expenses}});
+  assert.equal(t.tool('app_read', {app: '장보기', sum: {list: ['expenses'], value: 'amount'}}).result.total, 172500.5);
+});
+
+test('charts: clean ticks, shares that add up, readable numbers', () => {
+  const kit = chartKit();
+  assert.deepEqual(kit.ticksOf(0, 171500), [0, 50000, 100000, 150000, 200000]);
+  assert.deepEqual(kit.ticksOf(0, 0), [0, 0.25, 0.5, 0.75, 1]);
+  assert.deepEqual([kit.ticksOf(0, 2, 4, true), kit.ticksOf(0, 9, 4, true)], [[0, 1, 2], [0, 5, 10]], '횟수는 정수 눈금');
+  for (const [low, high] of [[0, 1], [0, 97], [60.2, 63.8], [-20, 5], [5, 5]]) { const ticks = kit.ticksOf(low, high); assert.ok(ticks[0] <= low && ticks.at(-1) >= high && ticks.length <= 7, `${low}~${high}: ${ticks}`); }
+  assert.deepEqual([kit.short(9999), kit.short(123456), kit.short(350000000), kit.short(63.25), kit.short(-20000)], ['9,999', '12.3만', '3.5억', '63.3', '-2만']);
+  assert.deepEqual([kit.full(1234567, '원'), kit.full(95, '분'), kit.full(120, '분'), kit.full(null)], ['1,234,567원', '1시간 35분', '2시간', '기록 없음']);
+  assert.equal(kit.shares([1, 1, 1]).reduce((a, b) => a + b, 0), 100);
+  const parts = kit.partsOf({data: Array.from({length: 10}, (_, i) => ({label: `${i}`, value: i + 1}))});
+  assert.deepEqual([parts.length, parts.at(-1).label, parts.reduce((sum, part) => sum + part.value, 0)], [7, '그 밖', 55]);
+  assert.deepEqual(kit.normal({labels: ['a', 'b'], series: [{name: 'x', values: [1, '']}]}).series[0].values, [1, null], '빈 값은 0이 아님');
 });
 
 test('two sides changing at once are merged, item by item', () => {
