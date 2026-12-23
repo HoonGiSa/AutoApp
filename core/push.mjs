@@ -93,12 +93,22 @@ export function pushSubject(env) {
   return `https://${host || 'localhost'}`;
 }
 
+// 기기에 보낼 내용. 아이폰(애플)에는 '선언형 웹 푸시'(iOS 18.4+, webkit.org/blog/16535)를 함께 담음:
+// 아이폰이 하루의 서비스 워커(sw.js)를 깨우지 않고 알림을 직접 띄움. 2026-12-24 출근 알림이 폰에는 닿았는데 워커가 멈춰 다음 알림이 올 때에야 같이 뜬 것 때문.
+// web_push: 8030은 그 형식이라는 표시, navigate는 누르면 갈 곳(전체 주소라야 함). 더 옛 아이폰과 안드로이드는 지금처럼 워커가 title·body·url·tag를 읽음.
+export function pushPayload(message, {endpoint, origin}) {
+  if (!new URL(endpoint).hostname.endsWith('.push.apple.com')) return JSON.stringify(message);
+  const {title, body = '', url = '/', tag} = message;
+  return JSON.stringify({...message, web_push: 8030, notification: {title: title || '하루', body, navigate: new URL(url, origin).href, lang: 'ko', ...(tag ? {tag} : {})}});
+}
+
 // keys: 테스트에서 넣는 서버 키. 없으면 env.HARU_PUSH_KEYS_FILE(기본 data/push-keys.json)에서 처음 쓸 때 읽음.
 export function createPush({db, env = process.env, keys = null, fetchImpl = fetch, now = Date.now, log = console}) {
   const store = createPushStore(db);
   let vapid = keys;
   const getKeys = () => (vapid ||= loadVapidKeys(env.HARU_PUSH_KEYS_FILE || DEFAULT_KEYS_FILE));
   const subject = pushSubject(env);
+  const origin = `https://${(env.ALLOWED_HOSTS || '').split(',').map(h => h.trim()).find(Boolean) || 'localhost'}`; // 폰이 여는 하루 주소
 
   // 한 기기에 보내기 → 푸시 서버의 응답 코드
   async function sendOne(subscription, message) {
@@ -112,7 +122,7 @@ export function createPush({db, env = process.env, keys = null, fetchImpl = fetc
         'Content-Encoding': 'aes128gcm',
         Authorization: `vapid t=${vapidToken({endpoint: subscription.endpoint, subject, privateKey, now: now()})}, k=${publicKey}`,
       },
-      body: encryptPayload(JSON.stringify(message), subscription),
+      body: encryptPayload(pushPayload(message, {endpoint: subscription.endpoint, origin}), subscription),
       signal: AbortSignal.timeout(15_000),
     });
     return response.status;

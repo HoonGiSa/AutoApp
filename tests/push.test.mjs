@@ -4,6 +4,7 @@ import {createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, ve
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {runInNewContext} from 'node:vm';
 import {createAccountStore} from '../core/account-store.mjs';
 import {openDb} from '../core/db.mjs';
 import {createPush, encryptPayload, generateVapidJwk, isPushEndpoint, loadVapidKeys, vapidFromJwk, vapidToken} from '../core/push.mjs';
@@ -109,13 +110,29 @@ test('subscribe, notify every device, and drop devices the push service has forg
   const toPhone = t.sent.find(s => s.url.endsWith('/phone'));
   assert.equal(toPhone.options.headers['Content-Encoding'], 'aes128gcm');
   assert.match(toPhone.options.headers.Authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
-  assert.deepEqual(JSON.parse(phone.decrypt(toPhone.options.body).text), {title: '하루', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'});
+  // 아이폰에는 워커 없이 아이폰이 직접 띄우는 형식도 함께 (누르면 갈 곳은 전체 주소)
+  assert.deepEqual(JSON.parse(phone.decrypt(toPhone.options.body).text), {title: '하루', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1', web_push: 8030,
+    notification: {title: '하루', body: '답이 왔어요', navigate: 'https://haru.example/hunbis/?c=1', lang: 'ko', tag: '1'}});
+  assert.deepEqual(JSON.parse(laptop.decrypt(t.sent.find(s => s.url.includes('gone')).options.body).text), {title: '하루', body: '답이 왔어요', url: '/hunbis/?c=1', tag: '1'}, '안드로이드·크롬은 그대로');
   assert.deepEqual(t.push.store.listFor(t.user.id).map(s => s.endpoint), ['https://web.push.apple.com/phone'], '410 기기는 지움');
   assert.ok(t.push.store.listFor(t.user.id)[0].lastSentAt);
   assert.ok(t.logs.every(line => !line.includes('/gone')), '로그에 구독 주소 전체를 남기지 않음');
 
   t.route('POST', '/api/push/unsubscribe')({account: t.account, body: {endpoint: 'https://web.push.apple.com/phone'}});
   await assert.rejects(t.route('POST', '/api/push/test')({account: t.account}), /기기가 없어요/);
+});
+
+test('the worker shows notices without fetching anything from Haru on Apple devices', () => {
+  const show = userAgent => {
+    const handlers = {};
+    const shown = [];
+    runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), {self: {navigator: {userAgent}, addEventListener: (name, fn) => { handlers[name] = fn; }, registration: {showNotification: (title, options) => { shown.push({title, ...options}); }}}});
+    handlers.push({data: {json: () => ({title: '출근', body: '버스', url: '/transit/', tag: 't'})}, waitUntil: () => {}});
+    return shown[0];
+  };
+  const phone = show('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)');
+  assert.deepEqual([phone.title, phone.body, phone.data.url, phone.icon, phone.badge], ['출근', '버스', '/transit/', undefined, undefined]);
+  assert.equal(show('Mozilla/5.0 (Linux; Android 10; K)').icon, '/icons/icon-192.png');
 });
 
 test('removing an account removes its push subscriptions', () => {
