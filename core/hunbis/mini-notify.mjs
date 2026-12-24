@@ -7,15 +7,15 @@ import {summarize} from './mini-data.mjs';
 import {personId} from './mini-share.mjs';
 
 // 미니앱 알림 두 가지. AI를 거치지 않고 하루 서버가 보냄. 사람마다 앱마다 따로 끌 수 있음(mini_quiet).
-// ① 같이 쓰는 사람이 내용을 바꿨을 때: 바뀐 항목을 견줘 '누가 무엇을 넣었어요'로. 잠잠해지면(2분) 모아서 한 번, 이미 화면으로 본 사람에게는 안 보냄.
+// ① 같이 쓰는 사람이 내용을 바꿨을 때: 바뀐 항목을 견줘 '누가 무엇을 넣었어요'로 바로(사용자 결정 2026-12-24), 이미 화면으로 본 사람에게는 안 보냄.
+//    여럿이 함께 적는 내용(앱의 together)만 — 물 마시기처럼 각자 자기 기록을 쓰는 앱은 서로의 변경을 알리지 않음.
 // ② 앱이 정해 둔 때: 앱 코드가 haru.alarms.set(목록)으로 맡김. each로 '이 목록의 항목마다 적힌 시각에'라고 맡기면 내용이 바뀔 때(하루가 말로 바꿔도) 때도 따라감. '오늘 덜 했을 때만' 같은 조건과 남은 수는 울리는 순간에 서버가 계산.
 
 export const ALARMS_MAX = 20;            // 한 앱에서 한 사람(또는 모두의 것)
 const EACH_MAX = 60;                     // each 하나가 풀리는 항목 수
 const NEVER = Date.parse('2999-01-01T00:00:00Z'); // 지금은 울릴 것이 없음
-const QUIET_MS = 2 * MINUTE;             // 마지막으로 바뀐 뒤 이만큼 잠잠하면 보냄
-const WAIT_MAX_MS = 10 * MINUTE;         // 계속 바뀌어도 이만큼 지나면 보냄
-const GAP_MS = 10 * MINUTE;              // 같은 앱의 '바뀌었어요'는 이 간격보다 자주 안 보냄
+const QUIET_MS = 5000;                   // 바로 보내되 잇달아 누른 것만 묶음. 열어 둔 화면이 새 내용을 받아 가는 간격(4초)보다 길어야 '이미 봤는지'를 앎
+const WAIT_MAX_MS = 20 * 1000;           // 계속 바뀌어도 이만큼 지나면 보냄
 
 // ── ① 무엇이 바뀌었나 ─────────────────────────
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -57,6 +57,8 @@ export function changesOf(before, after) {
   walk(before, after, '');
   return out;
 }
+// 여럿이 함께 적는 내용의 이름들 (null: 전부). 표시가 없는 옛 앱은 기록마다 주인(personId)을 두면 각자 쓰는 앱으로 봄
+export const togetherOf = app => (Array.isArray(app.together) ? app.together : /\bpersonId\b/.test(app.html || '') ? [] : null);
 // 잇달아 바뀐 것을 하나로: 넣었다 지운 것은 없던 일, 넣고 고친 것은 넣은 것
 export function joinChanges(old, fresh) {
   const all = new Map(old.map(one => [one.key, one]));
@@ -182,7 +184,6 @@ export function fillAlarm(spec, data, at) {
 export function createMiniNotices({store, accounts, notify = null, people, nameOf, devices = () => 1, paused = () => false, now = Date.now, log = console.log}) {
   const waiting = new Map(); // '<앱> <받을 사람>' → {appId, userId, first, last, rev, by: Map(누가 → 바뀐 것)}  (서버를 다시 켜면 사라짐 — 패널의 파란 점은 남음)
   const seen = new Map();    // '<앱> <사람>' → 화면으로 마지막에 본 rev
-  const sentAt = new Map();
   const urlOf = id => `/hunbis/mini/?app=${id}`;
   const usable = userId => { const account = accounts.get(userId); return Boolean(account && account.status === 'active' && canUse(account, HUNBIS)); };
   const send = (userId, message) => Promise.resolve(notify?.(userId, message)).catch(error => log(`미니앱 알림 실패: ${error.message}`));
@@ -191,8 +192,9 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
   // 내용이 바뀜: 바꾼 사람 말고 함께 쓰는 사람에게 모아 둠 (app: 바뀌기 전 모습)
   function changed(byId, app, after, rev) {
     const others = people(app).filter(userId => userId !== byId);
-    if (!others.length) return;
-    const fresh = changesOf(app.data, after);
+    const names = togetherOf(app);
+    if (!others.length || names?.length === 0) return;
+    const fresh = changesOf(app.data, after).filter(one => !names || names.includes(one.key.split('/')[1]));
     if (!fresh.length) return;
     const t = now();
     for (const userId of others) {
@@ -202,6 +204,14 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
       Object.assign(one, {last: t, rev});
       waiting.set(key, one);
     }
+    flushSoon();
+  }
+  // 20초마다 보는 확인을 기다리지 않고 보냄
+  let flushing = null;
+  function flushSoon() {
+    if (flushing || !waiting.size) return;
+    flushing = setTimeout(() => { flushing = null; try { flush(now()); } catch (error) { log(`미니앱 알림 실패: ${error.message}`); } flushSoon(); }, 1000);
+    flushing.unref?.();
   }
   function saw(appId, userId, rev) {
     const key = `${appId} ${userId}`;
@@ -211,13 +221,11 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
   function flush(t) {
     for (const [key, one] of waiting) {
       if (t - one.last < QUIET_MS && t - one.first < WAIT_MAX_MS) continue;
-      if (t - (sentAt.get(key) || 0) < GAP_MS) continue;
       waiting.delete(key);
       const app = store.get(one.appId, one.userId); // 그사이 지웠거나 나갔으면 없음
       if (!app || !usable(one.userId) || store.quiet(app.id, one.userId).changes) continue;
       const lines = [...one.by].filter(([, list]) => list.length).map(([byId, list]) => `${nameOf(byId)}님이 ${sayChanges(list)}`);
       if (!lines.length) { log('미니앱 바뀜 알림: 안 보냄(바꿨다가 되돌려 달라진 것이 없음)'); continue; }
-      sentAt.set(key, t);
       log('미니앱 바뀜 알림: 보냄'); // 앱 이름·내용은 안 남김
       send(one.userId, {title: `${app.emoji ? `${app.emoji} ` : ''}${app.name}`, body: cut(lines.join('\n'), 200), url: urlOf(app.id), tag: `haru-mini-change-${app.id}-${t}`});
     }
@@ -287,7 +295,7 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
     const mine = personId(account.id);
     const list = [null, account.id].flatMap(owner => store.alarms(app.id, owner)).flatMap(one => timesOf(JSON.parse(one.spec), app.data, t).map(time => ({...time, everyone: !one.userId})))
       .filter(({item}) => !item.to || item.to.includes(mine)).sort((a, b) => a.nextAt - b.nextAt);
-    return {changes: !quiet.changes, alarms: !quiet.alarms, devices: devices(account.id), paused: paused(account.id),
+    return {together: togetherOf(app)?.length !== 0, changes: !quiet.changes, alarms: !quiet.alarms, devices: devices(account.id), paused: paused(account.id),
       list: list.map(({item, repeat, nextAt, everyone}) => ({text: item.text.replaceAll('{count}', '○').replaceAll('{left}', '○'), when: repeat ? repeatText(repeat) : whenText(nextAt, t), everyone: everyone && !item.to}))};
   }
   function setQuiet(account, app, {changes, alarms}) {

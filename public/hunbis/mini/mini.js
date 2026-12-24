@@ -112,10 +112,11 @@ function drawMenu(versions) {
 const LIST_MAX = 4;
 function drawNotice() {
   const shared = withOthers() > 0;
+  const tells = shared && notice?.together !== false; // 각자 자기 기록을 쓰는 앱은 서로의 변경을 안 알림
   const list = notice?.list || [];
-  $('menu-notice').hidden = !notice || (!shared && !list.length);
+  $('menu-notice').hidden = !notice || (!tells && !list.length);
   if (!notice) return;
-  $('notice-changes-row').hidden = !shared;
+  $('notice-changes-row').hidden = !tells;
   $('notice-alarms-row').hidden = !list.length;
   $('notice-off').hidden = notice.devices > 0;
   $('notice-changes').checked = notice.changes;

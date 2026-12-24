@@ -189,7 +189,7 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
   const tools = [
     {
       name: 'app_make',
-      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것: 저장, 가족과 같이 쓰기(만든 뒤 hunbis_app_share로 초대 — 누가 했는지 구분하는 앱도 됨), 사진 고르기·찍기, 소리, 그래프(막대·선·도넛·진행률·달력 색칠), 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 앱이 정해 둔 때에 휴대폰 알림 울리기(약 먹을 시간, 오늘 덜 마신 물처럼 조건이 있는 것도 됨 — 화면 없이 알림만 필요하면 schedule_add가 더 간단함), 같이 쓰는 사람이 내용을 바꾸면 저절로 알림. 아직 안 되는 것: 실시간 인터넷 정보, 지도, 날씨·일정 가져오기(브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
+      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것: 저장, 가족과 같이 쓰기(만든 뒤 hunbis_app_share로 초대 — 누가 했는지 구분하는 앱도 됨), 사진 고르기·찍기, 소리, 그래프(막대·선·도넛·진행률·달력 색칠), 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 앱이 정해 둔 때에 휴대폰 알림 울리기(약 먹을 시간, 오늘 덜 마신 물처럼 조건이 있는 것도 됨 — 화면 없이 알림만 필요하면 schedule_add가 더 간단함), 함께 적는 앱이면 같이 쓰는 사람이 바꿀 때 저절로 알림. 아직 안 되는 것: 실시간 인터넷 정보, 지도, 날씨·일정 가져오기(브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
       input: {type: 'object', properties: {
         request: {type: 'string', description: `만들 앱 설명: 누가 무엇에 쓰는지, 꼭 있어야 할 것, 대화에서 나온 조건과 넣을 내용, 사용자가 말한 스타일·분위기·글씨체 느낌(말하지 않았으면 적지 않음 — 앱에 어울리게 정해짐). 사용자가 방금 보낸 사진(참고할 화면 등)도 함께 넘어갑니다. 이 대화의 최근 글도 함께 넘어가니 길게 옮겨 적지 않아도 됩니다. ${REQUEST_MAX}자까지`},
         lookup: {type: 'string', description: '앱에 넣기 위해 웹에서 먼저 찾아야 할 자료(필요할 때만)'},
@@ -272,7 +272,7 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
     },
     {
       name: 'app_notice',
-      description: '미니앱이 보내는 휴대폰 알림을 보거나 끄고 켭니다(부탁한 사람에게만 적용). changes: 같이 쓰는 사람이 내용을 바꿨을 때, alarms: 앱이 정해 둔 때. 둘 다 안 주면 지금 상태와 걸려 있는 알림 목록만 돌려줍니다. 알림의 시각은 보통 앱에 적힌 내용을 따라가니 hunbis_app_write로 바꾸면 함께 바뀌고(바꾼 뒤 이 도구로 확인할 수 있음), 앱 화면에서 정하거나 hunbis_app_edit로 바꿉니다.',
+      description: '미니앱이 보내는 휴대폰 알림을 보거나 끄고 켭니다(부탁한 사람에게만 적용). changes: 같이 쓰는 사람이 내용을 바꿨을 때(함께 적는 앱만 — 결과의 together가 false면 각자 자기 기록을 쓰는 앱이라 원래 안 옴. 그래도 받고 싶어 하면 hunbis_app_edit로 함께 적는 앱이라고 알려 고침), alarms: 앱이 정해 둔 때. 둘 다 안 주면 지금 상태와 걸려 있는 알림 목록만 돌려줍니다. 알림의 시각은 보통 앱에 적힌 내용을 따라가니 hunbis_app_write로 바꾸면 함께 바뀌고(바꾼 뒤 이 도구로 확인할 수 있음), 앱 화면에서 정하거나 hunbis_app_edit로 바꿉니다.',
       input: {type: 'object', properties: {app: appKey, changes: {type: 'boolean'}, alarms: {type: 'boolean'}}, required: ['app'], additionalProperties: false},
       run: ({args, account}) => { const app = named(account, args.app); return {app: app.name, ...(args.changes === undefined && args.alarms === undefined ? notices.stateOf(account, app) : notices.setQuiet(account, app, args))}; },
     },

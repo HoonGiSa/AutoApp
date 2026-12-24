@@ -76,7 +76,7 @@ export function createSharing({store, accounts, notify = null, appsMax, busy, no
   // 그때까지의 내용이 담긴 앱을 그 사람 것으로
   function copyTo(userId, app) {
     if (store.count(userId) >= appsMax) throw new ApiError(409, `${nameOf(userId)}님의 미니앱이 ${appsMax}개라 사본을 만들 수 없어요.`);
-    return store.create({userId, name: copyName(app.name, store.list(userId).map(one => one.name)), about: app.about, emoji: app.emoji, hue: app.hue, guide: app.guide, html: app.html, data: app.data, now: now()});
+    return store.create({userId, name: copyName(app.name, store.list(userId).map(one => one.name)), about: app.about, emoji: app.emoji, hue: app.hue, guide: app.guide, html: app.html, together: app.together, data: app.data, now: now()});
   }
   function drop(account, app, member, copy) {
     if (copy && member.status === 'joined') copyTo(member.userId, app);

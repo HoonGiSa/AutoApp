@@ -232,18 +232,15 @@ async function shared() {
   return {t, id, write};
 }
 
-test('others hear about changes once, after it goes quiet — unless they saw it or turned it off', async () => {
+test('others hear about changes right away and once — unless they saw it or turned it off', async () => {
   const {t, id, write} = await shared();
   write(t.other, {items: [{id: '1', name: '우유'}]});
-  assert.deepEqual(await t.pass(1), [], '아직 바뀌는 중일 수 있음');
+  assert.deepEqual(await t.pass(2 / 60), [], '잇달아 누르는 중일 수 있음');
   write(t.other, {items: [{id: '1', name: '우유'}, {id: '2', name: '빵'}]});
-  assert.deepEqual(await t.pass(1.5), []);
-  assert.deepEqual(await t.pass(1), [['a', '🛒 장보기', "b님이 '우유', '빵'을 넣었어요"]], '바꾼 사람에게는 안 감');
+  assert.deepEqual(await t.pass(6 / 60), [['a', '🛒 장보기', "b님이 '우유', '빵'을 넣었어요"]], '몇 초 안에, 바꾼 사람 말고');
   assert.deepEqual(await t.pass(5), [], '한 번만');
-  // 잇달아 바꿔도 10분 간격
   t.tool('app_write', {app: '장보기', changes: [{op: 'remove', path: ['items', 'id:1']}]}, t.other);
-  assert.deepEqual(await t.pass(3), []);
-  assert.deepEqual(await t.pass(5), [['a', '🛒 장보기', "b님이 '우유'를 지웠어요"]], '하루에게 말로 바꾼 것도');
+  assert.deepEqual(await t.pass(6 / 60), [['a', '🛒 장보기', "b님이 '우유'를 지웠어요"]], '하루에게 말로 바꾼 것도, 바로 이어서도');
   // 화면을 열어 본 사람에게는 안 보냄
   write(t.other, {items: []});
   t.get('/api/mini/data', {id});
@@ -257,6 +254,37 @@ test('others hear about changes once, after it goes quiet — unless they saw it
   write(t.me, {items: []});
   t.post('/api/mini/share', {id, what: 'leave'}, t.other);
   assert.deepEqual(await t.pass(30), []);
+});
+
+test('only what people write together is told; everyone keeping their own record hears nothing', async () => {
+  const run = async (html, together) => {
+    const t = setup({answers: [answer({html}).replace('"note"', `${together ? `"together":${JSON.stringify(together)},` : ''}"note"`)]});
+    await t.tool('app_make', {request: '앱'});
+    await settle(t);
+    const {id} = t.mini.store.list(t.me.id)[0];
+    t.post('/api/mini/share', {id, what: 'invite', person: 'b'});
+    t.post('/api/mini/share', {id, what: 'accept'}, t.other);
+    const save = value => { const now = t.mini.store.get(id, t.other.id); t.post('/api/mini/data', {id, base: now.data, rev: now.rev, value}, t.other); };
+    save({cups: [{id: '1', name: '물'}]});
+    const personal = await t.pass(1);
+    save({cups: [{id: '1', name: '물'}], items: [{id: '2', name: '우유'}]});
+    return {t, id, told: [personal.length, (await t.pass(1)).length], shows: t.get('/api/mini/app', {id}).notice.together};
+  };
+  const mixed = await run(HTML, ['items']);
+  assert.deepEqual([mixed.told, mixed.shows], [[0, 1], true], '한 앱 안에서도 함께 적는 것만');
+  const own = await run(HTML, []);
+  assert.deepEqual([own.told, own.shows], [[0, 0], false]);
+  // 사본과 되돌리기도 표시를 이어받음
+  mixed.t.post('/api/mini/share', {id: mixed.id, what: 'end', copy: true});
+  assert.deepEqual(mixed.t.mini.store.list(mixed.t.other.id)[0].together, ['items']);
+  await mixed.t.tool('app_edit', {app: '장보기', request: '고쳐'});
+  await settle(mixed.t);
+  assert.equal(mixed.t.mini.store.get(mixed.id, mixed.t.me.id).together, null);
+  mixed.t.post('/api/mini/restore', {id: mixed.id, version: mixed.t.get('/api/mini/app', {id: mixed.id}).versions[0].id});
+  assert.deepEqual(mixed.t.mini.store.get(mixed.id, mixed.t.me.id).together, ['items']);
+  // 표시가 없는 옛 앱: 기록마다 주인을 두면 각자 쓰는 앱으로 봄
+  assert.deepEqual((await run(HTML.replace('안녕', '안녕<script>const mine = one => one.personId</script>'))).told, [0, 0]);
+  assert.deepEqual((await run(HTML)).told, [1, 1]);
 });
 
 test('an app can leave alarms: rung by the server, once per time, with the numbers of that moment', async () => {
