@@ -352,6 +352,11 @@ test('wrong alarms are refused with a reason and change nothing', async () => {
   assert.equal(fillAlarm(spec, {log: [{date: '2026-12-21', by: {id: 'me'}}, {date: '2026-12-20', by: {id: 'me'}}, {date: '2026-12-22', by: {id: 'you'}}]}, at), '1번');
 });
 
+test('apps never tell people to add a plugin for sound', () => {
+  assert.match(checkCode('<body><p>효과음을 넣으려면 Sound 플러그인을 추가해 주세요.</p><script>haru.load()</script></body>')[0], /haru\.sound/);
+  assert.deepEqual(checkCode('<body><button onclick="haru.sound(\'good\')">마셨어요</button><script>haru.load()</script></body>'), []);
+});
+
 test('copies are numbered so they can be told apart', () => {
   assert.equal(copyName('장보기', []), '장보기 사본');
   assert.equal(copyName('장보기', ['장보기 사본', '장보기 사본 (2)']), '장보기 사본 (3)');

@@ -34,7 +34,7 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
     - 함께 쓸 수 있는 것: color(한 가지 색), height(px), max, empty(기록이 없을 때의 말). 값이 없는 날은 0이 아니라 null.
   - haru.id() → 새 항목에 붙일 짧은 id(바로 돌려줌).
   - haru.copy(글), haru.share(글), haru.saveFile('이름.csv', 글 또는 data: 주소), haru.open('https://…')(사용자가 누른 링크를 브라우저로 엶), haru.vibrate(ms)(아이폰은 안 됨 — 실패해도 되게), haru.awake(true/false)(화면 켜 두기).
-  - haru.sound('tap'|'good'|'bad'|'win'|'tick') 또는 haru.sound([[높이Hz, 길이ms], …]). 웹 오디오(AudioContext)는 아이폰에서 안 들리니 이것을 쓰세요. haru.video(칸, 유튜브 주소)는 그 칸 자리에 재생기를 보여 줍니다.
+  - haru.sound('tap'|'good'|'bad'|'win'|'tick') 또는 haru.sound([[높이Hz, 길이ms], …]) → 효과음. 하루에 이미 들어 있는 짧은 신호음을 울리는 함수라, 소리 파일을 만들거나 오디오를 생성하는 일이 아니고 플러그인도 필요 없습니다(하루의 미니앱에는 플러그인이 없음). 부탁에 효과음·소리가 있으면 이것으로 넣으세요. 웹 오디오(AudioContext)는 아이폰에서 안 들리니 이것을 쓰세요. 누른 그 자리에서 바로 부르세요(haru.save 같은 것을 기다린 뒤에 부르면 휴대폰이 소리를 막을 수 있음). haru.video(칸, 유튜브 주소)는 그 칸 자리에 재생기를 보여 줍니다.
 - 사진·파일 고르기는 <input type="file">이 됩니다.
 
 [디자인]
@@ -106,6 +106,7 @@ const BANNED = [
   [/(?<![\w.$])(?:window\s*\.\s*)?(alert|confirm|prompt)\s*\(/, m => `${m[1]}()은 막혀 있어요. 확인은 화면 안에 그리세요.`],
   [/\bimport\s*\(|<script\b[^>]*\bsrc\b/i, () => '다른 스크립트를 불러올 수 없어요.'],
   [/\beval\s*\(|\bnew\s+Function\s*\(/, () => 'eval·new Function은 쓸 수 없어요.'],
+  [/플러그인을?\s*(?:추가|설치)|Sound\s*플러그인/i, () => '하루의 미니앱에는 플러그인이 없어요. 플러그인 안내를 지우고, 효과음은 이미 들어 있는 haru.sound(\'good\') 같은 부름으로 넣으세요.'],
   [/\b(AudioContext|webkitAudioContext)\b/, () => '웹 오디오는 아이폰에서 안 들려요. haru.sound를 쓰세요.'],
 ];
 export function checkCode(html) {

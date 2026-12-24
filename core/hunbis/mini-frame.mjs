@@ -94,7 +94,8 @@ const BRIDGE = `<script>
 
   // 소리: 아이폰에서 웹 오디오가 안 들려서(2026-12-23 시험) 소리 파일을 만들어 틂. 이름 또는 [[높이Hz, 길이ms], …] (높이 0은 쉼)
   const TUNES = {tap: [[660, 50]], good: [[659, 90], [988, 160]], bad: [[220, 120], [165, 220]], win: [[523, 110], [659, 110], [784, 110], [1047, 260]], tick: [[1200, 25]]};
-  const made = new Map();
+  const made = new Map(), players = [];
+  let turn = 0;
   const sound = tune => {
     const notes = (Array.isArray(tune) ? tune : TUNES[tune] || TUNES.tap).slice(0, 64).map(([hz, ms]) => [Math.min(Math.max(+hz || 0, 0), 4000), Math.min(Math.max(+ms || 0, 10), 2000)]);
     const key = JSON.stringify(notes);
@@ -107,7 +108,10 @@ const BRIDGE = `<script>
       notes.forEach(([hz], k) => { for (let i = 0; i < counts[k]; i++, at += 2) view.setInt16(at, hz ? Math.sin(i * 2 * Math.PI * hz / rate) * 9000 * Math.min(1, i / 60, (counts[k] - i) / (counts[k] * 0.6)) : 0, true); });
       made.set(key, URL.createObjectURL(new Blob([view], {type: 'audio/wav'})));
     }
-    return new Audio(made.get(key)).play().then(() => true, () => false);
+    // 재생기 셋을 돌려 씀: 아이폰은 한 번 눌러서 소리를 낸 재생기라야 나중에 저절로 울리는 소리(타이머 끝)도 낼 수 있음
+    const player = players[turn = (turn + 1) % 3] ||= new Audio();
+    player.src = made.get(key);
+    return player.play().then(() => true, () => false);
   };
   const id = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 12);
   // 날짜 계산은 여기서 (만드는 비서가 직접 짜다 요일을 틀림 2026-12-23). 한국 시간, 날짜는 'YYYY-MM-DD', 요일은 0(일)~6(토)
