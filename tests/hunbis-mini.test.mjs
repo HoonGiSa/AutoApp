@@ -218,6 +218,7 @@ test('what changed is told by item, not by raw data', () => {
   assert.equal(sayChanges(changesOf({a: 1}, {a: 2})), '내용을 바꿨어요');
   assert.equal(sayChanges(changesOf(null, {items: ['가', '나', '다', '라', '마'].map((name, i) => ({id: i, name}))})), "'가', '나', '다' 외 2개를 넣었어요");
   assert.equal(sayChanges(changesOf({log: []}, {log: [{id: 'a', at: 1}]})), '1개를 넣었어요');
+  assert.equal(sayChanges(changesOf({r: [{id: 'a', date: '2026-12-24', brushing: false}]}, {r: [{id: 'a', date: '2026-12-24', brushing: true}]})), "'12월 24일 기록'을 체크했어요");
 });
 
 async function shared() {
@@ -346,6 +347,12 @@ test('sharing ends from either side; what was written stays; copies only when th
   share(t.me, 'invite', {person: 'b'});
   share(t.me, 'remove', {person: 'b'});
   assert.throws(() => share(t.other, 'accept'), {status: 404});
+  // 거절하면 초대한 사람에게 알림
+  share(t.me, 'invite', {person: 'b'});
+  t.notices.length = 0;
+  share(t.other, 'decline');
+  assert.deepEqual(t.notices.map(([userId, title, body]) => [userId === t.me.id, title, body]), [[true, '미니앱 초대 거절', "b님이 '장보기' 앱을 같이 쓰자는 초대를 거절했어요."]]);
+  assert.equal(t.get('/api/mini/app', {id}).share.members.length, 0, '다시 초대할 수 있음');
   // 나가기: 허락 없이는 사본 없음
   join();
   assert.throws(() => share(t.other, 'leave', {copy: true}), {status: 403});

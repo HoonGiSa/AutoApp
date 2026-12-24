@@ -70,7 +70,7 @@ export function createSharing({store, accounts, notify = null, appsMax, busy, no
     const invited = store.invites(account.id).find(one => one.id === id);
     if (!invited) throw new ApiError(404, '초대가 없어졌어요. 만든 사람이 거뒀을 수 있어요.');
     if (yes) { store.joinMember(id, account.id, now()); tell(invited.userId, '미니앱 같이 쓰기', `${account.name}님이 '${invited.name}' 앱을 같이 쓰기 시작했어요.`, `/hunbis/mini/?app=${id}`); }
-    else store.removeMember(id, account.id);
+    else { store.removeMember(id, account.id); tell(invited.userId, '미니앱 초대 거절', `${account.name}님이 '${invited.name}' 앱을 같이 쓰자는 초대를 거절했어요.`, `/hunbis/mini/?app=${id}`); }
     return {joined: yes, name: invited.name};
   }
   // 그때까지의 내용이 담긴 앱을 그 사람 것으로

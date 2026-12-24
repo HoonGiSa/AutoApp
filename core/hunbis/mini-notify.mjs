@@ -26,7 +26,9 @@ const LABELS = ['title', 'name', 'text', 'label', 'item', 'content', 'what', 'me
 function labelOf(item) {
   const good = value => typeof value === 'string' && value.trim() && !value.startsWith('data:');
   const key = isObject(item) && (LABELS.find(name => good(item[name])) || Object.keys(item).find(name => /(title|name|text)$/i.test(name) && good(item[name])));
-  const text = key ? item[key].replace(/\s+/g, ' ').trim() : '';
+  // 이름이 없는 날마다의 기록(스티커·습관)은 날짜로
+  const day = !key && isObject(item) && Object.values(item).find(value => typeof value === 'string' && isDate(value.slice(0, 10)));
+  const text = key ? item[key].replace(/\s+/g, ' ').trim() : day ? `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일 기록` : '';
   return text.length > 20 ? `${text.slice(0, 19)}…` : text;
 }
 // 두 내용의 다른 점 [{key, kind: add|edit|check|uncheck|remove, label}] (목록 항목은 id로 견줌, 그 밖은 '그 밖의 내용')
@@ -204,7 +206,7 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
   function saw(appId, userId, rev) {
     const key = `${appId} ${userId}`;
     seen.set(key, rev);
-    if (waiting.get(key)?.rev <= rev) waiting.delete(key); // 화면으로 봤으니 알릴 것이 없음
+    if (waiting.get(key)?.rev <= rev) { waiting.delete(key); log('미니앱 바뀜 알림: 안 보냄(받을 사람이 화면으로 봄)'); } // 화면으로 봤으니 알릴 것이 없음
   }
   function flush(t) {
     for (const [key, one] of waiting) {
@@ -214,8 +216,9 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
       const app = store.get(one.appId, one.userId); // 그사이 지웠거나 나갔으면 없음
       if (!app || !usable(one.userId) || store.quiet(app.id, one.userId).changes) continue;
       const lines = [...one.by].filter(([, list]) => list.length).map(([byId, list]) => `${nameOf(byId)}님이 ${sayChanges(list)}`);
-      if (!lines.length) continue;
+      if (!lines.length) { log('미니앱 바뀜 알림: 안 보냄(바꿨다가 되돌려 달라진 것이 없음)'); continue; }
       sentAt.set(key, t);
+      log('미니앱 바뀜 알림: 보냄'); // 앱 이름·내용은 안 남김
       send(one.userId, {title: `${app.emoji ? `${app.emoji} ` : ''}${app.name}`, body: cut(lines.join('\n'), 200), url: urlOf(app.id), tag: `haru-mini-change-${app.id}-${t}`});
     }
   }
@@ -272,6 +275,7 @@ export function createMiniNotices({store, accounts, notify = null, people, nameO
       }
     }
     await Promise.all(jobs);
+    if (jobs.length) log(`미니앱 정한 때 알림: ${jobs.length}건 보냄`);
     return jobs.length;
   }
   async function tick() { const t = now(); flush(t); return ring(t); }
