@@ -117,10 +117,10 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
     return got.value;
   }
   // 앱 안의 AI: 사용자가 누른 바로 뒤에만. 쓸 때마다 남은 횟수를 화면에 알림
-  async function ai({text, like, tapped} = {}) {
+  async function ai({text, like, photos, tapped} = {}) {
     if (!tapped && !navigator.userActivation?.isActive) throw new Error('단추를 눌렀을 때만 AI에게 부탁할 수 있어요. 다시 눌러 주세요.');
     try {
-      const got = await postJson('/api/mini/ai', {id, text, like});
+      const got = await postJson('/api/mini/ai', {id, text, like, ...(photos ? {photos} : {})});
       onAi(got.ai);
       return got.value;
     } catch (error) {

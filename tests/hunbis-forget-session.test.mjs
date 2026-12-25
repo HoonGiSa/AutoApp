@@ -34,6 +34,15 @@ test('deletes the OpenClaw session of a deleted conversation, one at a time', as
   assert.match(logs[1], /실패/);
 });
 
+test('one-off agents also lose the records kept outside OpenClaw; the conversation agent keeps its own', async () => {
+  const {spawnImpl} = fakeSpawn([0, 0]);
+  const wiped = [];
+  const forget = createSessionForget({env: {}, spawnImpl, log: () => {}, available: true, wiper: {wipe: async agent => { wiped.push(agent); return {left: 0}; }}});
+  await forget.forget('hunbis-aaaaaaaaaa', 'haru-c-1');
+  await forget.forget('haru-ask-aaaaaaaaaa', 'haru-ask-1');
+  assert.deepEqual(wiped, ['haru-ask-aaaaaaaaaa']);
+});
+
 test('does nothing where OpenClaw is not installed', async () => {
   const {calls, spawnImpl} = fakeSpawn([]);
   const forget = createSessionForget({env: {}, spawnImpl, available: false});

@@ -39,6 +39,7 @@ const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; co
 export const PAGE_EXTRA = {'/hunbis/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"};
 
 // routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
+//   bodyMax: JSON 본문 크기 제한 (기본 1MB)
 //   rawBody: 본문을 JSON으로 읽지 않고 처리 함수가 req에서 직접 읽음 (파일 올리기)
 //   ownResponse: 처리 함수가 res에 직접 응답을 씀 (파일 보내기, 답을 조금씩 흘려보내기)
 // passthrough: 주소 앞부분(prefix)이 맞는 요청을 통째로 넘겨받는 곳 [{prefix, handle(req, res, {url, account}), upgrade?(req, socket, head, {url, account})}]
@@ -48,8 +49,8 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
   const knownPaths = new Set();
   const loginOn = Boolean(auth?.enabled);
 
-  function register(method, path, handle, {access = 'public', core = false, rawBody = false, ownResponse = false} = {}) {
-    routes.set(`${method} ${path}`, {handle, access, core, rawBody, ownResponse});
+  function register(method, path, handle, {access = 'public', core = false, rawBody = false, ownResponse = false, bodyMax = BODY_LIMIT} = {}) {
+    routes.set(`${method} ${path}`, {handle, access, core, rawBody, ownResponse, bodyMax});
     knownPaths.add(path);
   }
 
@@ -114,7 +115,7 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
       if (url.pathname.startsWith('/api/')) {
         const route = findRoute(req.method, url.pathname);
         allow(route, who.account);
-        const body = req.method === 'POST' && !route.rawBody ? await readJsonBody(req) : undefined;
+        const body = req.method === 'POST' && !route.rawBody ? await readJsonBody(req, route.bodyMax) : undefined;
         const result = await route.handle({url, body, req, res, ...who});
         if (route.ownResponse) return;
         return result instanceof Reply ? sendReply(res, result) : sendJson(res, 200, result);
@@ -164,19 +165,19 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, limit = BODY_LIMIT) {
   if (req.headers['sec-fetch-site'] === 'cross-site') throw new ApiError(403, '같은 사이트에서 요청하세요.');
   if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
     throw new ApiError(415, 'JSON 요청이 필요합니다.');
   }
   const tooLarge = new ApiError(413, '요청 데이터가 너무 큽니다.');
-  if (Number(req.headers['content-length']) > BODY_LIMIT) throw tooLarge;
+  if (Number(req.headers['content-length']) > limit) throw tooLarge;
 
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += Buffer.byteLength(chunk);
-    if (size > BODY_LIMIT) throw tooLarge;
+    if (size > limit) throw tooLarge;
     chunks.push(Buffer.from(chunk));
   }
   const raw = Buffer.concat(chunks).toString();

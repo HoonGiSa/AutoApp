@@ -10,7 +10,7 @@ import {openDb} from '../core/db.mjs';
 import {APPS_MAX, createMini, DATA_MAX, openMark} from '../core/hunbis/mini.mjs';
 import {checkCode, parseBuild} from '../core/hunbis/mini-build.mjs';
 import {chartKit} from '../core/hunbis/mini-chart.mjs';
-import {AI_ALL_MAX, AI_APP_MAX, readJson, sameShape, usesAi} from '../core/hunbis/mini-ai.mjs';
+import {AI_ALL_MAX, AI_APP_MAX, photoParts, readJson, sameShape, usesAi} from '../core/hunbis/mini-ai.mjs';
 import {applyChanges, forReading, merge, readySums, summarize} from '../core/hunbis/mini-data.mjs';
 import {changesOf, cleanAlarms, expandAlarm, fillAlarm, joinChanges, sayChanges} from '../core/hunbis/mini-notify.mjs';
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
@@ -40,7 +40,7 @@ function setup({modules = [], answers = [answer()], problems = [], found = {ok: 
   const checked = [];
   const fetchImpl = async (url, {body}) => {
     const {model, user, input} = JSON.parse(body);
-    asked.push({model, user, text: input[0].content[0].text});
+    asked.push({model, user, text: input[0].content[0].text, parts: input[0].content.slice(1)});
     const text = answers.shift() ?? answer();
     if (text === '실패') return new Response('', {status: 500});
     return new Response(`event: response.output_text.delta\ndata: ${JSON.stringify({type: 'response.output_text.delta', delta: text})}\n\ndata: [DONE]\n\n`);
@@ -504,7 +504,26 @@ test('AI inside an app: answered by an agent without tools, counted per person, 
   // 화면에 횟수를 보일 앱: AI를 쓰는 앱만
   assert.equal(t.get('/api/mini/app', {id}).ai.left, AI_APP_MAX);
   assert.equal(t.get('/api/mini/app', {id: t.mini.store.create({userId: t.me.id, name: '계산기', about: '', emoji: '', hue: 'mint', guide: '', html: HTML})}).ai, undefined);
-  assert.equal(usesAi('const {ai} = haru;') && usesAi('haru?.ai("x")') && !usesAi('haru.alarms.set([])'), true);
+  assert.equal(usesAi('const {ai} = haru;') && usesAi('haru?.ai("x")') && usesAi('const h = window.haru; h.ai("x", {})') && !usesAi('haru.alarms.set([])'), true);
+});
+
+test('photos go to the AI once and are kept nowhere; unreadable values may be empty', async () => {
+  const t = setup();
+  const id = t.mini.store.create({userId: t.me.id, name: '가계부', about: '', emoji: '', hue: 'mint', guide: '', html: HTML});
+  const photo = `data:image/jpeg;base64,${Buffer.from('사진 사진 사진').toString('base64')}`;
+  t.answersNext('{"store": "행복마트", "total": null}');
+  const {value, ai} = await t.post('/api/mini/ai', {id, text: '영수증', like: {store: '가게', total: 1000}, photos: [photo]});
+  assert.deepEqual([value, ai.used], [{store: '행복마트', total: null}, 1]);
+  assert.deepEqual(t.asked[0].parts, [{type: 'input_image', source: {type: 'base64', media_type: 'image/jpeg', data: photo.split(',')[1]}}]);
+  assert.match(t.asked[0].text, /짐작해서 채우지 말고/);
+  for (const {name} of t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) assert.ok(!JSON.stringify(t.db.prepare(`SELECT * FROM ${name}`).all()).includes(photo.slice(30)), name);
+  for (const wrong of ['https://example.com/a.jpg', 'data:text/html;base64,AAAA', 'data:image/svg+xml;base64,AAAA', 7]) assert.throws(() => photoParts([wrong]), {status: 400});
+  assert.throws(() => photoParts(Array(5).fill(photo)), {status: 400});
+  assert.throws(() => photoParts([`data:image/png;base64,${'A'.repeat(4 * 1024 * 1024)}`]), {status: 400});
+  assert.deepEqual(photoParts(undefined), []);
+  // 사진이 들어가도록 이 주소만 큰 본문을 받음
+  const sizes = t.mini.routes.filter(route => route.bodyMax).map(route => route.path);
+  assert.deepEqual(sizes, ['/api/mini/ai']);
 });
 
 test('pressing many times cannot slip past the AI limit', async () => {

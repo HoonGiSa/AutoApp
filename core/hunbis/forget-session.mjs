@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {sessionKeyFor} from './gateway.mjs';
+import {createTraceWipe, ONE_OFF} from './wipe-traces.mjs';
 
 // 하루에서 대화를 지우면 오픈클로 쪽 그 대화(세션)도 지웁니다 (미니서버에서만, 뒤에서 하나씩).
 //   openclaw sessions delete <키> --agent <비서> --yes --json
@@ -11,7 +12,7 @@ import {sessionKeyFor} from './gateway.mjs';
 
 const openclawEntry = env => env.OPENCLAW_ENTRY || join(env.APPDATA || '', 'npm', 'node_modules', 'openclaw', 'openclaw.mjs');
 
-export function createSessionForget({env = process.env, spawnImpl = spawn, log = console.log, available} = {}) {
+export function createSessionForget({env = process.env, spawnImpl = spawn, log = console.log, available, wiper = createTraceWipe({log})} = {}) {
   const entry = openclawEntry(env);
   const enabled = available ?? existsSync(entry);
   let queue = Promise.resolve();
@@ -25,6 +26,12 @@ export function createSessionForget({env = process.env, spawnImpl = spawn, log =
     child.on('close', code => resolve({ok: code === 0, out}));
   });
 
+  // 아직 쓰는 중이라 남은 것이 있으면 30초·5분 뒤에 다시 (다음에 쓸 때까지 사진이 남아 있지 않게)
+  async function wipe(agentId, again = [30_000, 300_000]) {
+    const {left} = await wiper.wipe(agentId).catch(error => { log(`미니앱 AI 기록 지우기 실패: ${error.message}`); return {left: 1}; });
+    if (left && again.length) setTimeout(() => { queue = queue.then(() => wipe(agentId, again.slice(1))); }, again[0]).unref();
+  }
+
   function forget(agentId, session) {
     if (!enabled) return Promise.resolve(false);
     const key = sessionKeyFor(agentId, session);
@@ -33,6 +40,8 @@ export function createSessionForget({env = process.env, spawnImpl = spawn, log =
       log(ok
         ? `하루 대화 삭제: ${agentId} ${session}`
         : `하루 대화 삭제 실패(답을 받기 전에 지운 대화면 정상): ${agentId} ${session}: ${out.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
+      // 한 번 쓰고 버리는 비서는 코덱스·클로드 쪽에 남은 기록(사진까지)도 지움
+      if (ONE_OFF.test(agentId)) await wipe(agentId);
       return ok;
     });
     return queue;

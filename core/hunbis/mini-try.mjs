@@ -29,6 +29,7 @@ const host = (data, deny = false) => `<script>(() => {
     if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
     if (m.call === 'ai') {
       const like = m.arg?.like; window.__ai.push(typeof m.arg?.text === 'string' && m.arg.text.trim() ? '' : '부탁할 글(첫 값)이 비어 있어요.');
+      if (m.arg?.photos !== undefined && !(Array.isArray(m.arg.photos) && m.arg.photos.length <= 4 && m.arg.photos.every(p => /^data:image/.test(p)))) window.__ai.push('photos는 고른 사진 파일의 목록(4장까지)이에요.');
       if (deny) { setTimeout(() => postMessage({haru: 1, id: m.id, ok: false, error: '오늘 이 앱에서 쓸 수 있는 AI 20번을 다 썼어요. 밤 12시에 다시 채워져요.'}, '*'), 5); return; }
       answer = like === undefined ? '시험으로 넣은 AI의 답이에요. 두부와 애호박으로 된장찌개를 끓여 보세요. 20분이면 충분해요.' : like;
     }
@@ -46,6 +47,15 @@ const POKE = `(async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const seen = new Set();
   const shown = n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !n.disabled; };
+  // 사진 고르기도 해 봄 (작은 시험 그림)
+  const pick = async () => { for (const n of document.querySelectorAll('input[type=file]')) {
+    if (n.dataset.tried || (n.accept && !/image/.test(n.accept))) continue;
+    n.dataset.tried = '1';
+    const c = Object.assign(document.createElement('canvas'), {width: 60, height: 80}); c.getContext('2d').fillRect(5, 5, 40, 50);
+    const box = new DataTransfer(); box.items.add(new File([await new Promise(r => c.toBlob(r, 'image/jpeg'))], '시험.jpg', {type: 'image/jpeg'}));
+    n.files = box.files; n.dispatchEvent(new Event('input', {bubbles: true})); n.dispatchEvent(new Event('change', {bubbles: true}));
+    await wait(500);
+  } };
   const fill = () => { for (const n of document.querySelectorAll('input, textarea, select')) {
     if (!shown(n) || n.value) continue;
     const text = {number: '3', date: '2026-01-02', time: '09:30', month: '2026-01', color: '#336699', url: 'https://example.com', email: 'a@example.com', tel: '010-0000-0000'}[n.type] || '시험';
@@ -54,6 +64,7 @@ const POKE = `(async () => {
     n.dispatchEvent(new Event('input', {bubbles: true})); n.dispatchEvent(new Event('change', {bubbles: true}));
   } };
   for (let i = 0; i < 25; i++) {
+    await pick();
     fill();
     const next = [...document.querySelectorAll('button, input[type=checkbox], [role=button]')].filter(shown).find(n => !seen.has((n.id || '') + (n.className || '') + (n.textContent || n.name || '').trim()));
     if (!next) break;

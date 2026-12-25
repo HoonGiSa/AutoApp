@@ -122,12 +122,34 @@ const BRIDGE = `<script>
   const daysBetween = (from, to) => Math.round((ms(to) - ms(from)) / 86400000);
   // 몇 분 뒤가 한국 시간으로 언제인지 (haru.alarms에 넣을 때). 분 단위라 올림
   const after = minutes => { const at = new Date(Math.ceil((Date.now() + minutes * 60000) / 60000) * 60000 + 9 * 3600000).toISOString(); return {date: at.slice(0, 10), time: at.slice(11, 16)}; };
+  // 사진 줄이기: 고른 파일(File)이나 data: 주소 → 작은 JPEG의 data: 주소. 긴 쪽 max(px)
+  const shrink = async (file, {max = 1600, quality = .82} = {}) => {
+    const url = typeof file === 'string' ? file : URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('읽을 수 없는 사진이에요. 다른 사진으로 해 주세요.')); image.src = url; });
+      const scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const pen = canvas.getContext('2d'); pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', quality);
+    } finally { if (typeof file !== 'string') URL.revokeObjectURL(url); }
+  };
+  // 사진을 고르거나 찍고 돌아온 것도 '사용자가 방금 한 일'로 봄 (고르는 동안 누른 지 오래된 것으로 바뀜). 한 번 고르면 AI 한 번
+  let picked = 0;
+  addEventListener('change', event => { if (event.isTrusted && event.target?.type === 'file' && event.target.files?.length) picked = Date.now(); }, true);
+  const ai = async (text, {like, photos} = {}) => {
+    const tapped = navigator.userActivation?.isActive !== false || Date.now() - picked < 60000;
+    picked = 0;
+    const small = photos === undefined || photos === null ? undefined : await Promise.all([photos].flat().map(photo => shrink(photo)));
+    return call('ai', {text, like, photos: small, tapped});
+  };
   const alarms = Object.freeze({set: (items, options) => call('alarms', {items, everyone: options?.everyone === true}), get: options => call('alarms', {everyone: options?.everyone === true})});
   const {chart} = (${chartKit})();
   window.haru = Object.freeze({
     chart,
     today, weekday, addDays, daysBetween, after, alarms,
-    ai: (text, options) => call('ai', {text, like: options?.like, tapped: navigator.userActivation?.isActive !== false}), // tapped: 사용자가 방금 눌렀는지 (저절로 부르는 것은 하루 화면이 거절)
+    ai, shrink,
     weather: options => call('source', {what: 'weather', args: options || {}}), events: options => call('source', {what: 'events', args: options || {}}), trips: () => call('source', {what: 'trips', args: {}}), arrivals: trip => call('source', {what: 'arrivals', args: {trip}}),
     load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
