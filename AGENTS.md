@@ -33,7 +33,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/usage.mjs      나의 하루: 연결된 AI의 사용량 한도(/api/hunbis/usage) — GPT는 게이트웨이 usage.status, 클로드는 Claude Code의 /usage 명령
   hunbis/recall.mjs     지난 대화 찾아보기: 하루 도구 hunbis_talk_search·hunbis_talk_read (하루 DB의 그 계정 대화 전체, 보기만)
   hunbis/mini.mjs       미니앱: 하루에게 말로 만드는 작은 앱(/api/mini/..., 하루 도구 hunbis_app_*). 아래 '미니앱 규칙'. 만들기 mini-build.mjs(만드는 비서에게 줄 글·코드 검사)·mini-try.mjs(엣지로 열어 눌러 봄),
-                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기·합계 mini-data.mjs, 같이 쓰기 mini-share.mjs, 알림 mini-notify.mjs, 그래프 부품 mini-chart.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(seen.js 어디까지 봤는지 · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
+                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기·합계 mini-data.mjs, 같이 쓰기 mini-share.mjs, 알림 mini-notify.mjs, 하루 자료 보기 mini-sources.mjs, 그래프 부품 mini-chart.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(seen.js 어디까지 봤는지 · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
   hunbis/progress.mjs   뒤 작업의 진행 단계: 게이트웨이 WebSocket(읽기 권한만)에서 일꾼이 쓰는 도구 이름을 받아 작업 카드의 말로('브라우저로 보는 중')
   office.mjs            워드(.docx)·엑셀(.xlsx)·파워포인트(.pptx) 파일 만들기와 PDF용 HTML (마크다운·표 → 파일, ZIP 묶기 직접 구현) · pdf.mjs  PDF 만들기(엣지 'PDF로 인쇄'). 뒤 작업의 결과 파일에 씀
   hunbis/browser-view.mjs  설정 › 사이트 로그인: 그 계정 일꾼의 격리 브라우저 화면을 중계(/api/browser/sites·open, /browser-view/ 파일·웹소켓 — core/app.mjs의 passthrough·upgrade). 아래 '로그인해서 대신 하기'
@@ -329,6 +329,9 @@ docs/개발기록.md         작업 기록 (작업 후 갱신)
     **여럿이 함께 적는 내용만**(사용자 결정): 앱의 `together`(만드는 비서가 정하는 저장 이름 목록)가 바뀔 때만 — 물 마시기처럼 각자 자기 기록을 쓰는 앱은 []라 안 알림. 표시가 없는 옛 앱은 togetherOf가 짐작(personId가 있으면 각자).
     ② 앱이 정해 둔 때(haru.alarms.set — 부를 때마다 목록을 통째로 바꿈, 사람마다 또는 모두의 것). each로 맡기면 목록 항목의 시각·사람을 따라가 내용이 바뀔 때 때도 다시 계산(refresh — **내용을 저장하는 길을 새로 만들면 notices.changed와 refresh를 함께 부를 것**). 조건(when)과 남은 수는 울리는 순간에 서버가 셈.
     끄기는 사람마다 앱마다(mini_quiet, ⋯ 메뉴나 app_notice). ②는 예약의 '전부 멈춤'도 따름. 알림을 안 쓰는 화면으로 고치거나 되돌리면 맡긴 알림도 지움(dropAlarms).
+  **하루 자료**(mini-sources.mjs, 2026-12-25, 보기만): haru.weather·events·trips·arrivals. 앱을 연 사람 자신의 것만, 일정·길은 사람마다 앱마다 처음에 허락(mini_grants, ⋯ 메뉴에서 바꿈), 그 기능 권한이 없는 계정은 403.
+    기능 모듈의 도구·서비스를 그대로 부름(새 길을 만들지 않음). 일정의 메모·좌표는 안 줌. 길은 **저장한 것만**(아무 곳이나 찾게 하면 ODsay 30회를 다 씀). 같은 물음은 잠시 기억(KEEP_MS).
+    같이 쓰는 앱에 내 일정·길의 글이 저장되려 하면 화면이 먼저 물음(host.js guard, leaks.js). 새 자료를 더할 때는 SOURCES·NEEDS·sampleSources(시험용, 진짜와 같은 모양 — 테스트가 견줌)·만들기 안내를 함께 고칠 것.
   앱 이름이 나온 말에는 그 앱의 내용을 미리 붙임(prefetch). 뒤 실행(브리핑 등)에서는 만들기·고치기·지우기 안 됨.
 - **둘러보기**(core/hunbis/explore.mjs, 2026-12-15 사용자 결정 — 피클처럼 하루가 해 줄 수 있는 일을 쉽게 보이게): 업무 9가지(알림 설정·브리핑·모니터링·메일 정리 및 요약·문서 작성 및 수정·물건 구매·일정 관리·대중교통 길 안내·날씨 안내)를 한 곳(SERVICES)에 적어 두고 세 군데서 씀 — ① 화면: 대화 목록의 하루 비서 바로 아래 '둘러보기'를 누르면 대화 자리에 업무 카드가 대신 뜸(public/hunbis/explore.js, /api/hunbis/explore — 카드를 펼치면 설명·준비할 것·예시, 예시는 새 대화 입력칸에 채우고 '하루와 시작하기'는 새 대화에서 startText를 대신 보냄), ② 하루 도구 hunbis_services(보기만): 업무 목록과 이 계정의 준비 상태·준비 방법, ③ 미리 챙기기: 무엇을 할 수 있는지 묻거나 둘러보기에서 고른 말에 먼저 붙임.
   **준비됐는지는 코드가 확인**(기능 권한, 메일 연결 수, 알림 켠 기기 수, 저장한 길·날씨 지역, 길 안내 켬 — needs = 꼭 필요, nice = 있으면 좋음), 어떻게 이끌지는 하루가 판단(setup에는 사실만). **새 업무를 만들면 SERVICES에 한 항목을 더할 것**(화면·도구에 함께 나옴).

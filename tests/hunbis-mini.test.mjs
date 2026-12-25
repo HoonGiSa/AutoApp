@@ -15,6 +15,8 @@ import {changesOf, cleanAlarms, expandAlarm, fillAlarm, joinChanges, sayChanges}
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
 import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
+import {sampleSources} from '../core/hunbis/mini-sources.mjs';
+import {leaks, wordsOf} from '../public/hunbis/mini/leaks.js';
 import {createSync} from '../public/hunbis/mini/sync.js';
 import {renderMarkdown} from '../public/hunbis/markdown.js';
 import {plainText} from '../public/hunbis/voice-rules.js';
@@ -25,7 +27,7 @@ const HTML = '<style>p{color:var(--text)}</style><body><p id="p">안녕</p><scri
 const answer = ({name = '장보기', html = HTML, note = '처음 만듦', hue = 'mint'} = {}) => `\`\`\`json\n${JSON.stringify({name, about: '살 것을 적어요', emoji: '🛒', hue, guide: 'items: 살 것 목록', note})}\n\`\`\`\n\`\`\`html\n${html}\n\`\`\``;
 
 const people = ({accounts}) => ({get: id => accounts.getAccount(id), list: () => accounts.listAccounts().filter(one => one.status === 'active')});
-function setup({answers = [answer()], problems = [], found = {ok: true, text: '찾은 자료'}} = {}) {
+function setup({modules = [], answers = [answer()], problems = [], found = {ok: true, text: '찾은 자료'}} = {}) {
   const db = openDb(':memory:');
   const accounts = createAccountStore(db);
   const make = (email, subject) => accounts.createAccount({email, name: email[0], role: 'admin', features: [], provider: 'google', subject});
@@ -54,7 +56,7 @@ function setup({answers = [answer()], problems = [], found = {ok: true, text: '�
   let clock = Date.parse('2026-12-23T09:00:00+09:00');
   const notices = [];
   const stopped = new Set();
-  const mini = createMini({db, accounts: people({accounts}), notify: async (userId, notice) => { notices.push([userId, notice.title, notice.body]); }, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 10, devices: () => 1, paused: userId => stopped.has(userId), log: () => {}});
+  const mini = createMini({db, accounts: people({accounts}), notify: async (userId, notice) => { notices.push([userId, notice.title, notice.body]); }, env: {OPENCLAW_GATEWAY_TOKEN: 't'}, work, messenger, tester, fetchImpl, now: () => clock += 10, modules, userData: userId => key => ({owner: userId, key}), devices: () => 1, paused: userId => stopped.has(userId), log: () => {}});
   const talk = {conversationId: 'c', back: false};
   const tool = (name, args, account = me, info = talk) => mini.toolModule.tools.find(t => t.name === name).run({args, account, talk: info});
   const get = (path, query, account = me) => mini.routes.find(r => r.method === 'GET' && r.path === path).handle({url: new URL(`http://x/?${new URLSearchParams(query)}`), account});
@@ -350,6 +352,87 @@ test('wrong alarms are refused with a reason and change nothing', async () => {
   const at = Date.parse('2026-12-23T08:00:00+09:00');
   assert.equal(fillAlarm(spec, null, at), '0번');
   assert.equal(fillAlarm(spec, {log: [{date: '2026-12-21', by: {id: 'me'}}, {date: '2026-12-20', by: {id: 'me'}}, {date: '2026-12-22', by: {id: 'you'}}]}, at), '1번');
+});
+
+// 기능 모듈 흉내: 진짜 모듈이 주는 모양 그대로
+function fakeHaru() {
+  const calls = [];
+  const at = text => Date.parse(`${text}+09:00`);
+  return {calls, modules: [
+    {id: 'weather', tools: [{name: 'weather', run: async ({args}) => { calls.push(['weather', args]); return {place: '서울 중구', source: '기상청', now: {temp: 1, humidity: 48, wind: 3, rain1h: 0, condition: 'clear', label: '맑음', mood: 'clear'}, today: {min: -8, max: 2, pop: 20}, hourly: [{date: '2026-12-25', time: '12:00', temp: 1, condition: 'clear', label: '맑음', pop: 0, humidity: 40}], daily: [{date: '2026-12-25', min: -8, max: 2, am: {condition: 'partly', label: '구름많음', pop: 30}, pm: {condition: 'clear', label: '맑음', pop: 20}}], sun: {sunrise: '07:45', sunset: '17:19'}, air: {station: '청계천로', pm10: 41, pm10Grade: '보통', pm25: 26, pm25Grade: '보통'}, uv: {value: 1, level: '낮음'}}; }}]},
+    {id: 'calendar', service: {
+      overview: account => ({calendars: [{id: 'c1', name: `${account.name} 캘린더`}, {id: 'c2', name: '숨긴 것', hidden: true}]}),
+      events: async (account, args) => { calls.push(['events', args]); return {events: [
+        {key: 'e@1', id: 'e', calendarId: 'c1', title: `${account.name} 치과`, allDay: false, start: at('2026-12-25T15:00'), end: at('2026-12-25T16:00'), place: '역 앞', memo: '비밀 메모'},
+        {key: 'f@1', id: 'f', calendarId: 'c1', title: '여행', allDay: true, start: at('2026-12-26T00:00'), end: at('2026-12-28T00:00'), place: '', memo: ''}], days: {'2026-12-25': {lunar: '11월 16일', holiday: '성탄절'}, '2026-12-26': {}}}; }}},
+    {id: 'transit', tools: [
+      {name: 'saved_trips', run: async () => ({trips: [{name: '출근', from: '집', to: '회사', via: '강남역'}]})},
+      {name: 'routes', run: async ({args}) => { calls.push(['routes', args]); return {from: '집', to: '회사', fetchedAt: 'x', best: {minutes: 45, fare: 1500, transfers: 1, walkMinutes: 8, steps: ['버스 5626: a → b']}, bestLiveArrivals: [{at: 'a', lines: [{line: '5626', status: 'ok', next: ['약 3분 후'], note: undefined}]}], others: []}; }}]},
+  ]};
+}
+
+test('an app sees weather freely, and its viewer\'s own events and trips only after a yes', async () => {
+  const haru = fakeHaru();
+  const t = setup({modules: haru.modules});
+  await t.tool('app_make', {request: '아침 현황판'});
+  await settle(t);
+  const {id} = t.mini.store.list(t.me.id)[0];
+  t.post('/api/mini/share', {id, what: 'invite', person: 'b'});
+  t.post('/api/mini/share', {id, what: 'accept'}, t.other);
+  const see = (what, args = {}, account = t.me) => t.post('/api/mini/source', {id, what, args}, account);
+  const allow = (what, yes, account = t.me) => t.post('/api/mini/allow', {id, what, yes}, account);
+  const weather = (await see('weather')).value;
+  assert.deepEqual([weather.now.temp, weather.now.mood, weather.source, weather.air.station], [1, undefined, undefined, undefined]);
+  assert.deepEqual(await see('events'), {ask: 'calendar'});
+  assert.deepEqual(await see('arrivals', {trip: '출근'}), {ask: 'transit'});
+  assert.equal(haru.calls.length, 1, '허락 전에는 아무것도 안 읽음');
+  allow('calendar', true);
+  const {events, holidays} = (await see('events', {from: '2026-12-25', to: '2026-12-27'})).value;
+  assert.deepEqual(events, [
+    {id: 'e@1', title: 'a 치과', date: '2026-12-25', endDate: '2026-12-25', allDay: false, time: '15:00', endTime: '16:00', place: '역 앞', calendar: 'a 캘린더'},
+    {id: 'f@1', title: '여행', date: '2026-12-26', endDate: '2026-12-27', allDay: true, calendar: 'a 캘린더'}], '메모는 안 줌');
+  assert.deepEqual(holidays, {'2026-12-25': '성탄절'});
+  assert.deepEqual(haru.calls.at(-1)[1].calendarIds, ['c1'], '숨긴 캘린더는 뺌');
+  // 같이 쓰는 사람은 따로 허락하고 자기 것만 봄
+  assert.deepEqual(await see('events', {}, t.other), {ask: 'calendar'});
+  allow('calendar', true, t.other);
+  assert.equal((await see('events', {}, t.other)).value.events[0].title, 'b 치과');
+  allow('calendar', false);
+  assert.deepEqual(await see('events'), {denied: '내 일정'});
+  assert.deepEqual(t.get('/api/mini/app', {id}).sources.asked, [{what: 'calendar', name: '내 일정', allowed: false}]);
+  // 저장한 길만, 자주 불러도 한 번만
+  allow('transit', true);
+  const before = haru.calls.length;
+  const [first] = await Promise.all([see('arrivals', {trip: '출근', from: '아무 데', to: '딴 데'}), see('arrivals', {trip: '출근', from: '아무 데', to: '딴 데'})]);
+  assert.deepEqual(haru.calls.slice(before), [['routes', {trip: '출근'}]]);
+  assert.deepEqual(first.value.stops, [{at: 'a', lines: [{line: '5626', next: ['약 3분 후']}]}]);
+  await assert.rejects(async () => see('mail'), {status: 400});
+  assert.throws(() => allow('mail', true), {status: 400});
+  // 시험용 자료는 진짜와 같은 모양
+  const shape = value => (Array.isArray(value) ? [shape(value[0])] : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, shape(value[key])])) : typeof value);
+  const sample = sampleSources();
+  assert.deepEqual(shape(sample.weather), shape(weather));
+  assert.deepEqual(shape(sample.events.events[0]), shape(events[0]));
+  assert.deepEqual(shape(sample.trips), shape((await see('trips')).value));
+  assert.deepEqual(shape(sample.arrivals), shape(first.value));
+  // 나가면 허락도 없어짐
+  t.post('/api/mini/share', {id, what: 'leave'}, t.other);
+  assert.deepEqual(t.mini.store.grants(id, t.other.id), {});
+});
+
+test('an account without the feature cannot see it through an app', async () => {
+  const t = setup({modules: fakeHaru().modules});
+  const kid = t.accounts.createAccount({email: 'k@example.com', name: 'k', role: 'member', features: ['hunbis'], provider: 'google', subject: 'k'});
+  const id = t.mini.store.create({userId: kid.id, name: '앱', about: '', emoji: '', hue: 'mint', guide: '', html: HTML});
+  await assert.rejects(async () => t.post('/api/mini/source', {id, what: 'weather'}, kid), {status: 403});
+});
+
+test('writing my events into a shared app is noticed, typing something else is not', () => {
+  const words = new Set([...wordsOf('events', {events: [{title: '치과', place: '역 앞'}, {title: 'X'}]}), ...wordsOf('trips', [{name: '출근', from: '우리 집', to: '회사'}])]);
+  assert.deepEqual([...words], ['치과', '역 앞', '우리 집', '회사']);
+  assert.equal(leaks(words, {items: []}, {items: [{text: '15시 치과 가기'}]}), true);
+  assert.equal(leaks(words, {items: [{text: '치과'}]}, {items: [{text: '치과'}, {text: '우유'}]}), false, '전부터 있던 것');
+  assert.equal(leaks(words, null, {items: [{id: 'e@1', done: true}]}), false);
 });
 
 test('apps never tell people to add a plugin for sound', () => {

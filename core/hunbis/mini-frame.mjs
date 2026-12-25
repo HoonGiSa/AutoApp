@@ -127,6 +127,7 @@ const BRIDGE = `<script>
   window.haru = Object.freeze({
     chart,
     today, weekday, addDays, daysBetween, after, alarms,
+    weather: options => call('source', {what: 'weather', args: options || {}}), events: options => call('source', {what: 'events', args: options || {}}), trips: () => call('source', {what: 'trips', args: {}}), arrivals: trip => call('source', {what: 'arrivals', args: {trip}}),
     load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
     open: url => call('open', String(url)), vibrate: ms => call('vibrate', ms), awake: on => call('awake', on !== false),

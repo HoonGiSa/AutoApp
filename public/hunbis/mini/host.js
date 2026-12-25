@@ -1,6 +1,7 @@
 // 미니앱을 가둬 돌리는 틀과 창구. 규칙은 core/hunbis/mini.mjs 맨 위, 미니앱 쪽 창구(window.haru)는 core/hunbis/mini-frame.mjs.
 // 미니앱은 이 창구로만 하루와 이야기합니다. 여기 없는 부름은 거절.
 import {getJson, postJson} from '/api.js';
+import {leaks, wordsOf} from '/hunbis/mini/leaks.js';
 import {createSync} from '/hunbis/mini/sync.js';
 
 const CALLS_PER_MINUTE = 240; // 고장 난 미니앱이 서버를 쉬지 않고 부르지 않게
@@ -47,8 +48,8 @@ const PHONE = {
   },
 };
 
-// options: share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기
-export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, openLink = () => false} = {}) {
+// options: onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기
+export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, openLink = () => false} = {}) {
   const query = extra => new URLSearchParams({id, ...extra});
   const frame = document.createElement('iframe');
   frame.className = 'mini-frame';
@@ -98,18 +99,43 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
     return node;
   }
 
+  // 하루 자료: 처음이면 허락을 물음(같은 것을 한꺼번에 여러 번 불러도 한 번만)
+  const given = new Set(); // 이 앱에 건넨 내 일정·길의 말
+  const asking = new Map();
+  let last = null;         // 앱이 마지막으로 받았거나 저장한 내용
+  let shareOk = false;
+  async function source({what, args} = {}) {
+    const get = () => postJson('/api/mini/source', {id, what, args});
+    let got = await get();
+    if (got.ask) {
+      if (!asking.has(got.ask)) asking.set(got.ask, onAllow(got.ask).finally(() => asking.delete(got.ask)));
+      if (!await asking.get(got.ask)) throw new Error('이 앱이 보는 것을 허락하지 않았어요. 위쪽 ⋯ 메뉴에서 바꿀 수 있어요.');
+      got = await get();
+    }
+    if (got.denied) throw new Error(`이 앱에는 ${got.denied} 보기를 허락하지 않았어요. 위쪽 ⋯ 메뉴에서 바꿀 수 있어요.`);
+    for (const word of wordsOf(what, got.value)) given.add(word);
+    return got.value;
+  }
+  async function guard(value) {
+    if (shareOk || (share()?.people?.length || 1) < 2 || !leaks(given, last, value)) return;
+    if (!await onLeak()) throw new Error('내 일정이 들어 있어 저장하지 않았어요.');
+    shareOk = true;
+  }
+
   const calls = {
     ...PHONE,
-    load: sync.load,
+    source,
+    load: async () => { last = await sync.load(); return last; },
     people: async () => share()?.people || [],
     me: async () => { const now = share(); return now?.people?.find(one => one.id === now.me) || null; },
     alarms: async ({items, everyone} = {}) => {
       if (items === undefined) return getJson(`/api/mini/alarms?${query(everyone ? {everyone: 1} : {})}`);
+      if (everyone) await guard(items);
       const result = await postJson('/api/mini/alarms', {id, items, everyone: everyone === true});
       if (result.count && !result.on) onNoPush(result);
       return result;
     },
-    save: arg => sync.save(arg).catch(error => { onError(error.message); throw error; }),
+    save: arg => guard(arg?.value).then(() => sync.save(arg)).then(done => { last = arg.value; return done; }).catch(error => { onError(error.message); throw error; }),
     open: async url => {
       let link = null;
       try { link = new URL(String(url)); } catch { /* 아래에서 거절 */ }

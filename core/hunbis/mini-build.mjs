@@ -27,6 +27,12 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
     - 울리는 순간의 내용을 보고 정하기: when:{list:['cups'], value:'ml'(더할 칸, 없으면 개수), where:{done:true}, within:'today'|'week'|'month'|'all', below:8} → 오늘 기록이 8보다 적을 때만 울림(atLeast면 그 이상일 때만). 이미 한 일은 안 울리게도 이것으로(예: when:{list:['doses'], where:{medicineId:'{id}'}, within:'today', below:1}). text의 {count}는 지금 값, {left}는 남은 값으로 바뀝니다. 그 목록의 항목에 날짜 칸이 있어야 합니다(within:'all'이면 없어도 됨).
     - 함께 쓰는 사람들에게 울릴 것은 haru.alarms.set(목록, {everyone:true})로 따로(이 목록은 앱에 하나). 그 안의 알림에 to:'사람 id'(또는 목록)를 적으면 그 사람에게만, 비어 있으면 모두에게. haru.alarms.get() → {items, count, on, next}. set도 {count, on, next}를 주는데 on이 false면 이 사람의 휴대폰 알림이 꺼져 있는 것입니다.
     - 알림은 사용자가 앱에서 켜거나 때를 정했을 때만 맡기고, 켜고 끄는 곳을 화면에 두세요. 함께 적는 내용(together)을 다른 사람이 바꾼 것은 하루가 저절로 알려 주니 앱이 따로 하지 않습니다.
+  - 하루 자료(보기만, 앱을 연 사람 자신의 것. 부탁에 어울릴 때만 쓰세요):
+    - haru.weather() 또는 haru.weather({place:'강릉'}) → {place, now:{temp, condition, label, humidity, wind, rain1h}, today:{min, max, pop(비 올 확률 %)}, hourly:[{date, time, temp, condition, label, pop}] 앞으로 12시간, daily:[{date, min, max, am:{condition,label,pop}, pm}] 7일, air:{pm10, pm10Grade, pm25, pm25Grade}, uv:{value, level}, sun:{sunrise, sunset}}. place를 안 주면 그 사람이 저장한 지역. condition은 clear·partly·cloudy·rain·sleet·snow 가운데 하나, label은 한국어. air·uv·sun과 값 하나하나는 없을 수 있습니다.
+    - haru.events({from:'YYYY-MM-DD', to:'YYYY-MM-DD'}) → {events:[{id, title, date, endDate, allDay, time, endTime, place, calendar}], holidays:{'YYYY-MM-DD':'성탄절'}} (안 주면 오늘, 62일까지. 여러 날 일정은 date~endDate)
+    - haru.trips() → 저장한 길 [{name:'출근', from, to}], haru.arrivals('출근') → {trip, from, to, minutes, transfers, steps:['버스 5626: …'], stops:[{at:'정류장', lines:[{line, next:['약 3분 후 · 2정류장 전', …]}]}]} 실시간이라 30초쯤마다 다시 부르면 됩니다(화면이 보일 때만).
+    - 일정과 길은 처음 부를 때 하루가 그 사람에게 허락을 물어봅니다. 허락하지 않거나 받지 못하면 Promise가 거절되니(이유는 error.message), 그 자리에 짧은 안내와 다시 받기 단추를 두고 앱의 나머지는 그대로 되게 하세요.
+    - 이 자료는 haru.save로 저장하지 말고 열 때마다 새로 부르세요(저장하면 낡고, 같이 쓰는 사람에게 내 일정이 보이게 됨). 어느 일정에 붙인 메모처럼 꼭 필요하면 일정의 id만 저장하세요.
   - haru.chart(칸, 설정): 그래프를 그려 줍니다(바로 그림, 기다리지 않음). 눈금·비율·합계 표시·눌렀을 때의 정확한 값까지 알아서 하니 직접 그리지 말고 이것을 쓰세요. 값이 바뀌면 같은 칸에 다시 부르면 됩니다. 칸은 화면에 보이는 폭이 있는 div, 높이는 저절로. 글자색·글씨체는 칸의 것을, 색은 앱의 --main을 따라갑니다(--main은 앱이 정할 수 있음).
     - 막대 {type:'bar', data:[{label:'식비', value:48000}], unit:'원'} (이름이 길면 저절로 가로 막대), 선 {type:'line', data:[{label:'12/1', value:63.2}], unit:'kg', goal:60}
     - 여럿을 견줄 때 {type:'bar' 또는 'line', labels:['10월','11월'], series:[{name:'식비', values:[1,2]}, …], unit}

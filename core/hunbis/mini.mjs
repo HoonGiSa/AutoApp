@@ -9,6 +9,7 @@ import {createMiniFonts, FONT_PATH} from './mini-fonts.mjs';
 import {frameHeaders, framePage} from './mini-frame.mjs';
 import {createMiniNotices} from './mini-notify.mjs';
 import {createSharing} from './mini-share.mjs';
+import {createMiniSources} from './mini-sources.mjs';
 import {miniIdFor} from './names.mjs';
 import {contextText, WORK_SAY} from './work.mjs';
 
@@ -35,14 +36,16 @@ export const openMark = id => `[미니앱 열기: ${id}]`; // 화면이 여는 �
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}…(뒤는 줄임)` : text);
 
-// accounts {get(id), list()}: 쓰는 중인 계정 찾기(같이 쓰기) · notify(userId, 알림) · devices(userId): 알림을 켠 기기 수 · paused(userId): 예약을 전부 멈췄는지
-export function createMini({db, env = process.env, accounts = {get: () => null, list: () => []}, notify = null, devices, paused, work, messenger, tester = null, fonts = createMiniFonts(), fetchImpl = fetch, forgetSession = () => {}, now = Date.now, log = console.log}) {
+// accounts {get(id), list()}: 쓰는 중인 계정 찾기(같이 쓰기) · notify(userId, 알림) · devices(userId): 알림을 켠 기기 수 · paused(userId): 예약을 전부 멈췄는지 · modules·userData: 앱이 보는 하루 자료(날씨·일정·길)
+export function createMini({db, env = process.env, accounts = {get: () => null, list: () => []}, notify = null, devices, paused, modules, userData, work, messenger, tester = null, fonts = createMiniFonts(), fetchImpl = fetch, forgetSession = () => {}, now = Date.now, log = console.log}) {
   const store = createMiniStore(db);
   const settings = gatewaySettings(env);
   const busy = new Set(); // 지금 고치는 중인 앱 id
 
   const sharing = createSharing({store, accounts, notify, appsMax: APPS_MAX, busy, now, log});
   const notices = createMiniNotices({store, accounts, notify, people: sharing.idsOf, nameOf: sharing.nameOf, devices, paused, now, log});
+
+  const sources = createMiniSources({store, modules, userData, now});
 
   // 내가 만든 앱이거나 함께 쓰는 앱
   const ours = (account, id) => {
@@ -189,7 +192,7 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
   const tools = [
     {
       name: 'app_make',
-      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것(모두 이미 들어 있어 플러그인이나 설치가 필요 없음): 저장, 가족과 같이 쓰기(만든 뒤 hunbis_app_share로 초대 — 누가 했는지 구분하는 앱도 됨), 사진 고르기·찍기, 효과음(누를 때·끝났을 때 나는 소리 — 하루에 이미 들어 있는 신호음을 울리는 것이라 오디오를 생성하는 일이 아님), 그래프(막대·선·도넛·진행률·달력 색칠), 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 앱이 정해 둔 때에 휴대폰 알림 울리기(약 먹을 시간, 오늘 덜 마신 물처럼 조건이 있는 것도 됨 — 화면 없이 알림만 필요하면 schedule_add가 더 간단함), 함께 적는 앱이면 같이 쓰는 사람이 바꿀 때 저절로 알림. 아직 안 되는 것: 실시간 인터넷 정보, 지도, 날씨·일정 가져오기(브리핑·날씨·교통은 하루의 다른 도구로 됨). 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
+      description: `사용자가 쓸 작은 앱(미니앱)을 새로 만듭니다: 기록·체크 목록·가계부·계산기·일정표·퀴즈·게임·모아 보기처럼 휴대폰에서 눌러 쓰는 화면. 만든 앱은 하루 안에서 열리고, 적은 내용은 계속 저장되며, 하루도 hunbis_app_read·hunbis_app_write로 그 내용을 읽고 고칠 수 있습니다. 뒤에서 1~5분쯤 걸려 만들어지고 끝나면 하루 서버가 이 대화로 알려 줍니다. 부른 뒤에는 say에 적힌 말로 답하세요. 할 수 있는 것(모두 이미 들어 있어 플러그인이나 설치가 필요 없음): 저장, 가족과 같이 쓰기(만든 뒤 hunbis_app_share로 초대 — 누가 했는지 구분하는 앱도 됨), 사진 고르기·찍기, 효과음(누를 때·끝났을 때 나는 소리 — 하루에 이미 들어 있는 신호음을 울리는 것이라 오디오를 생성하는 일이 아님), 그래프(막대·선·도넛·진행률·달력 색칠), 유튜브 영상 보여 주기, 복사·공유·파일로 저장, 링크 열기. 앱이 정해 둔 때에 휴대폰 알림 울리기(약 먹을 시간, 오늘 덜 마신 물처럼 조건이 있는 것도 됨 — 화면 없이 알림만 필요하면 schedule_add가 더 간단함), 함께 적는 앱이면 같이 쓰는 사람이 바꿀 때 저절로 알림, 하루 자료 보여 주기(오늘 날씨·예보·미세먼지, 앱을 연 사람의 캘린더 일정, 저장한 길의 실시간 도착 — 열 때마다 새로 받음, 보기만, 일정·길은 처음에 앱이 허락을 받음). 부탁한 앱에 이런 자료가 있으면 더 쓸모 있겠으면 request에 함께 적으세요. 아직 안 되는 것: 그 밖의 실시간 인터넷 정보, 지도, 앱에서 일정을 넣거나 고치기. 앱에 넣을 바깥 자료(가게 목록, 시험 범위, 규칙, 가격표 등)가 필요하면 lookup에 적으면 먼저 웹에서 찾아 넣습니다(${APPS_MAX}개까지 만들 수 있음).`,
       input: {type: 'object', properties: {
         request: {type: 'string', description: `만들 앱 설명: 사용자가 부탁한 기능은 하나도 빼지 않고 모두(되는지 확실하지 않은 것도 그대로 — 못 넣은 것이 있으면 결과 글에 나옴), 누가 무엇에 쓰는지, 꼭 있어야 할 것, 대화에서 나온 조건과 넣을 내용, 사용자가 말한 스타일·분위기·글씨체 느낌(말하지 않았으면 적지 않음 — 앱에 어울리게 정해짐). 사용자가 방금 보낸 사진(참고할 화면 등)도 함께 넘어갑니다. 이 대화의 최근 글도 함께 넘어가니 길게 옮겨 적지 않아도 됩니다. ${REQUEST_MAX}자까지`},
         lookup: {type: 'string', description: '앱에 넣기 위해 웹에서 먼저 찾아야 할 자료(필요할 때만)'},
@@ -327,7 +330,7 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
   const idOf = url => url.searchParams.get('id');
   const routes = [
     {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app, account), busy: busy.has(app.id)})) : [], invites: account ? sharing.invitesOf(account) : [], max: APPS_MAX})},
-    {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = ours(account, idOf(url)); return {app: {...publicMeta(app, account), busy: busy.has(app.id)}, versions: app.userId === account.id ? store.versions(app.id) : [], share: sharing.stateOf(account, app), notice: notices.stateOf(account, app)}; }},
+    {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = ours(account, idOf(url)); return {app: {...publicMeta(app, account), busy: busy.has(app.id)}, versions: app.userId === account.id ? store.versions(app.id) : [], share: sharing.stateOf(account, app), notice: notices.stateOf(account, app), sources: sources.stateOf(account, app)}; }},
     {method: 'GET', path: '/api/mini/frame', ownResponse: true, handle: async ({url, account, req, res}) => {
       const app = ours(account, idOf(url));
       const host = req?.headers?.host || '';
@@ -339,6 +342,9 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
     // rev를 주면 바뀌었을 때만 내용을 줌 (열어 둔 화면이 몇 초마다 물음). edited: 화면 자체가 바뀌었는지 보게 마지막으로 고친 때
     {method: 'GET', path: '/api/mini/data', handle: ({url, account}) => { const app = ours(account, idOf(url)); notices.saw(app.id, account.id, app.rev); return Number(url.searchParams.get('rev')) === app.rev ? {rev: app.rev, same: true} : {rev: app.rev, value: app.data, look: lookOf(app)}; }},
     {method: 'POST', path: '/api/mini/data', handle: ({body, account}) => saveFromScreen(account, body || {})},
+    // 앱이 보는 하루 자료(haru.weather·events·trips·arrivals)와 허락
+    {method: 'POST', path: '/api/mini/source', handle: ({body, account}) => sources.get(account, ours(account, body?.id), body?.what, body?.args && typeof body.args === 'object' ? body.args : {})},
+    {method: 'POST', path: '/api/mini/allow', handle: ({body, account}) => ({sources: sources.allow(account, ours(account, body?.id), body?.what, body?.yes)})},
     // 앱이 정해 둔 때의 알림(haru.alarms)과, 메뉴에서 끄고 켜기
     {method: 'GET', path: '/api/mini/alarms', handle: ({url, account}) => notices.getAlarms(account, ours(account, idOf(url)), url.searchParams.get('everyone') === '1')},
     {method: 'POST', path: '/api/mini/alarms', handle: ({body, account}) => notices.setAlarms(account, ours(account, body?.id), {items: body?.items, everyone: body?.everyone === true})},

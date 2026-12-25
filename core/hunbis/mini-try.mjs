@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {findBrowser} from '../pdf.mjs';
 import {framePage} from './mini-frame.mjs';
 import {cleanAlarms, expandAlarm} from './mini-notify.mjs';
+import {sampleSources} from './mini-sources.mjs';
 
 // 만든 미니앱을 사용자에게 주기 전에 미니서버의 엣지로 한 번 열어 봄(화면 없이, 임시 프로필, 인터넷 끊음):
 // 스크립트 오류, 빈 화면, 옆으로 넘침, 입력칸을 채우고 버튼을 눌렀을 때의 오류를 찾아 만드는 비서에게 돌려줌.
@@ -15,7 +16,9 @@ import {cleanAlarms, expandAlarm} from './mini-notify.mjs';
 const TIMEOUT_MS = 45 * 1000;
 const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">`;
 const inScript = value => JSON.stringify(value ?? null).replace(/</g, '\\u003c');
-const host = data => `<script>(() => {
+// deny: 하루 자료(날씨·일정·길)를 못 받을 때도 앱이 되는지
+const host = (data, deny = false) => `<script>(() => {
+  const samples = ${inScript(sampleSources())}, deny = ${deny};
   let value = ${inScript(data)}, bells = []; window.__saves = []; window.__alarms = []; window.__value = () => value ?? null;
   addEventListener('message', ({data: m}) => {
     if (m?.haru !== 1 || !m.call || !m.id) return;
@@ -24,6 +27,10 @@ const host = data => `<script>(() => {
     if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
     if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
     if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
+    if (m.call === 'source') {
+      if (deny || !samples[m.arg?.what]) { setTimeout(() => postMessage({haru: 1, id: m.id, ok: false, error: '내 일정을 보는 것을 허락하지 않았어요.'}, '*'), 5); return; }
+      answer = samples[m.arg.what];
+    }
     if (m.call === 'save') { value = m.arg?.value; window.__saves.push(JSON.stringify(value ?? null).length); }
     setTimeout(() => postMessage({haru: 1, id: m.id, ok: true, value: answer}, '*'), 5);
   });
@@ -87,9 +94,10 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
       await send('Runtime.enable');
       await send('Emulation.setDeviceMetricsOverride', {width: 375, height: 720, deviceScaleFactor: 1, mobile: true});
       const shoot = async when => { const {data} = await send('Page.captureScreenshot', {format: 'jpeg', quality: 80}); if (data) shots.push({when, data}); };
-      for (const [name, value] of datas) {
+      const single = datas.filter(([, , deny]) => !deny).length === 1;
+      for (const [name, value, deny] of datas) {
         const file = join(dir, 'app.html');
-        await writeFile(file, framePage(html, {hue, head: POLICY + host(value) + head}), 'utf8');
+        await writeFile(file, framePage(html, {hue, head: POLICY + host(value, deny) + head}), 'utf8');
         saw.clear();
         await send('Page.navigate', {url: pathToFileURL(file).href});
         await wait(900);
@@ -101,13 +109,13 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
           if (value === null && first.alarms.some(text => text !== '[]')) problems.add('처음 열기만 했는데 haru.alarms로 알림을 걸어요. 사용자가 켰을 때만 거세요.');
           if (first.saves.length) problems.add(`${name} 열기만 했는데 haru.save를 불러요. 사용자가 바꿨을 때만 저장하세요.`);
         }
-        if (value !== null || datas.length === 1) await shoot(`${name} 열었을 때`);
+        if (!deny && (value !== null || single)) await shoot(`${name} 열었을 때`);
         saw.clear();
         await run(POKE);
         await wait(300);
         for (const problem of wrongAlarms(JSON.parse(await run('JSON.stringify({given: window.__alarms, value: window.__value()})') || '{"given":[]}'))) problems.add(problem);
-        if (datas.length === 1) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
-        for (const error of saw) problems.add(`버튼을 눌러 보니 오류: ${error}`);
+        if (single && !deny) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
+        for (const error of saw) problems.add(`${deny ? `${name} ` : ''}버튼을 눌러 보니 오류: ${error}`);
       }
       return Object.assign([...problems].slice(0, 8), {shots});
     } finally {
@@ -121,7 +129,8 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
   // → 문제 목록(없으면 []), 목록의 shots에 찍은 화면. 브라우저가 없거나 시험 자체가 안 되면 null(시험 못 함 — 만든 앱은 그대로 씀)
   function check(html, {hue = 'mint', data = null, head = ''} = {}) {
     if (!browser) return Promise.resolve(null);
-    const datas = [['처음', null], ...(data === null ? [] : [['지금 내용으로', data]])];
+    const datas = [['처음', null], ...(data === null ? [] : [['지금 내용으로', data]]),
+      ...(/\.\s*(?:weather|events|trips|arrivals)\s*\(/.test(html) ? [['하루 자료(날씨·일정·길)를 받지 못할 때', data, true]] : [])];
     const work = queue.then(() => {
       let timer;
       return Promise.race([open(html, {hue, datas, head}), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), timeoutMs); })]).finally(() => clearTimeout(timer));

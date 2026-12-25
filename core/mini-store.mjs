@@ -1,6 +1,6 @@
 import {newId} from './db.mjs';
 
-// 미니앱 저장소: mini_apps·mini_versions·mini_members·mini_alarms·mini_quiet 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
+// 미니앱 저장소: mini_apps·mini_versions·mini_members·mini_alarms·mini_quiet·mini_grants 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
 
 // 종류별로 남기는 되돌리기 수 (하루가 내용을 자주 써도 앱을 고치기 전 것이 밀려나지 않게 따로 셈)
 const KEEP = {edit: 10, write: 5, restore: 3};
@@ -81,7 +81,7 @@ export function createMiniStore(db) {
     addMember(id, userId, now) { run("INSERT INTO mini_members (app_id, user_id, status, created_at) VALUES (?, ?, 'invited', ?)", id, userId, now); },
     joinMember(id, userId, now) { run("UPDATE mini_members SET status = 'joined', joined_at = ? WHERE app_id = ? AND user_id = ? AND status = 'invited'", now, id, userId); },
     removeMember(id, userId) {
-      for (const table of ['mini_alarms', 'mini_quiet']) run(`DELETE FROM ${table} WHERE app_id = ? AND user_id = ?`, id, userId);
+      for (const table of ['mini_alarms', 'mini_quiet', 'mini_grants']) run(`DELETE FROM ${table} WHERE app_id = ? AND user_id = ?`, id, userId);
       return run('DELETE FROM mini_members WHERE app_id = ? AND user_id = ?', id, userId).changes > 0;
     },
     setCopyOk(id, yes) { run('UPDATE mini_apps SET copy_ok = ? WHERE id = ?', yes ? 1 : 0, id); },
@@ -101,10 +101,14 @@ export function createMiniStore(db) {
     setQuiet(id, userId, {changes, alarms}) {
       run('INSERT INTO mini_quiet (app_id, user_id, changes, alarms) VALUES (?, ?, ?, ?) ON CONFLICT (app_id, user_id) DO UPDATE SET changes = excluded.changes, alarms = excluded.alarms', id, userId, changes ? 1 : 0, alarms ? 1 : 0);
     },
+    // ── 하루 자료를 봐도 되는지 {calendar?, transit?, share?} (없으면 아직 안 물음) ──
+    grants: (id, userId) => Object.fromEntries(all('SELECT what, allowed FROM mini_grants WHERE app_id = ? AND user_id = ?', id, userId).map(row => [row.what, Boolean(row.allowed)])),
+    setGrant(id, userId, what, allowed) { run('INSERT INTO mini_grants (app_id, user_id, what, allowed) VALUES (?, ?, ?, ?) ON CONFLICT (app_id, user_id, what) DO UPDATE SET allowed = excluded.allowed', id, userId, what, allowed ? 1 : 0); },
     // 계정 완전 삭제 (이미 트랜잭션 안에서 불림)
     removeUser(userId) {
       run('DELETE FROM mini_alarms WHERE user_id = ?', userId);
       run('DELETE FROM mini_quiet WHERE user_id = ?', userId);
+      run('DELETE FROM mini_grants WHERE user_id = ?', userId);
       run('DELETE FROM mini_members WHERE user_id = ?', userId);
       run('DELETE FROM mini_apps WHERE user_id = ?', userId);
     },

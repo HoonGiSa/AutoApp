@@ -11,6 +11,7 @@ const menu = $('menu-sheet');
 let app = null;
 let share = null;   // 같이 쓰기 {own, owner, me, people, members, others, copyOk}
 let notice = null;  // 알림 {changes, alarms, devices, paused, list}
+let sources = null; // 하루 자료를 봐도 되는지 {asked: [{what, name, allowed}], share}
 let open = null;
 let leaves = 0;
 let told = false;    // 알림이 꺼져 있다는 말은 한 번만
@@ -23,11 +24,14 @@ const say = text => { location.href = `/hunbis/?${new URLSearchParams({say: text
 const status = text => stage.replaceChildren(Object.assign(document.createElement('p'), {className: 'mini-status', textContent: text}));
 
 // 한 번 더 묻는 시트 → 눌렀으면 true. copy(글)를 주면 '사본' 고르기도 보이고, 눌렀을 때 {copy}를 돌려줌
-function ask({title, text, yes, copy = ''}) {
+let asked = Promise.resolve(); // 앱이 한꺼번에 여러 가지를 물어도 하나씩
+const ask = options => { asked = asked.then(() => askNow(options)); return asked; };
+function askNow({title, text, yes, no = '취소', copy = ''}) {
   const sheet = $('ask-sheet');
   $('ask-title').textContent = title;
   $('ask-text').textContent = text;
   $('ask-yes').textContent = yes;
+  $('ask-no').textContent = no;
   $('ask-copy-row').hidden = !copy;
   $('ask-copy-text').textContent = copy;
   $('ask-copy').checked = false;
@@ -67,6 +71,17 @@ function show() {
     },
     onEdited: () => { toast('앱이 새로 바뀌었어요.'); start(); },
     onError: text => toast(text),
+    onAllow: async what => {
+      const yes = await ask({title: `${SOURCE[what].name}을 보여 줄까요?`, text: `'${app.name}' 앱이 ${SOURCE[what].text} 보기만 하고 바꾸지는 못해요.${withOthers() ? ' 같이 쓰는 사람에게는 각자 자기 것이 보여요.' : ''} 나중에 ⋯ 메뉴에서 바꿀 수 있어요.`, yes: '보여 주기', no: '안 보여 주기'});
+      await allow(what, yes);
+      return yes;
+    },
+    onLeak: async () => {
+      if (sources?.share) return true;
+      const yes = await ask({title: '내 일정을 같이 쓰는 앱에 적을까요?', text: `앱이 내 일정이나 길에 있는 글을 저장하려고 해요. 저장하면 같이 쓰는 ${withOthers()}명도 볼 수 있어요.`, yes: '적기', no: '적지 않기'});
+      if (yes) await allow('share', true);
+      return yes;
+    },
     onNoPush: () => { if (!told) toast('알림은 걸었지만 지금은 울리지 않아요. ⋯ 메뉴의 알림을 확인해 주세요.'); told = true; },
     openLink: async href => {
       if (!await ask({title: '링크 열기', text: `${new URL(href).host} 을(를) 열까요?`, yes: '열기'})) return false;
@@ -128,10 +143,34 @@ for (const what of ['changes', 'alarms']) $(`notice-${what}`).addEventListener('
   drawNotice();
 });
 
+// 하루 자료(내 일정·저장한 길): 앱이 물어본 적 있는 것만 메뉴에서 켜고 끔
+const SOURCE = {
+  calendar: {name: '내 일정', text: '내 캘린더 일정(제목·시간·장소)을 보려고 해요.', hint: '제목·시간·장소를 봐요. 바꾸지는 못해요.'},
+  transit: {name: '저장한 길', text: '대중교통에 저장한 길과 도착 정보를 보려고 해요.', hint: '길 이름과 실시간 도착 정보를 봐요.'},
+  share: {hint: '끄면 앱이 내 일정을 저장하려 할 때 다시 물어봐요.'},
+};
+async function allow(what, yes) { ({sources} = await postJson('/api/mini/allow', {id, what, yes})); }
+function drawSources() {
+  const list = [...(sources?.asked || []), ...(sources?.share ? [{what: 'share', name: '내 일정을 이 앱에 적기', allowed: true}] : [])];
+  $('menu-sources').hidden = !list.length;
+  $('menu-sources').replaceChildren(...list.map(one => {
+    const row = Object.assign(document.createElement('label'), {className: 'row'});
+    const text = Object.assign(document.createElement('span'), {className: 'row-text'});
+    text.append(Object.assign(document.createElement('strong'), {textContent: one.what === 'share' ? one.name : `${one.name} 보기`}), Object.assign(document.createElement('small'), {textContent: SOURCE[one.what].hint}));
+    const box = Object.assign(document.createElement('input'), {type: 'checkbox', className: 'switch', checked: one.allowed});
+    box.addEventListener('change', async () => {
+      try { await allow(one.what, box.checked); show(); } catch (error) { toast(error.message); } // 앱을 다시 열어 바로 적용
+      drawSources();
+    });
+    row.append(text, box);
+    return row;
+  }));
+}
+
 const fetchApp = () => getJson(`/api/mini/app?${new URLSearchParams({id})}`);
 async function start() {
   try {
-    ({app, share = null} = await fetchApp());
+    ({app, share = null, sources = null} = await fetchApp());
     $('mini-name').textContent = app.name;
     document.title = `${app.name} · 하루`;
     $('mini-more').disabled = false;
@@ -148,7 +187,9 @@ $('mini-more').addEventListener('click', async () => {
     app = got.app;
     share = got.share || null;
     notice = got.notice || null;
+    sources = got.sources || null;
     drawNotice();
+    drawSources();
     drawMenu(got.versions);
     menu.showModal();
   } catch (error) { toast(error.message); }
@@ -180,7 +221,7 @@ async function change(what, extra = {}, done = '') {
 function drawShare() {
   const own = share.own;
   $('share-note').textContent = own
-    ? '초대한 가족이 수락하면 같은 내용을 함께 보고 고쳐요. 앱을 고치거나 지우는 것은 나만 할 수 있어요.'
+    ? `초대한 가족이 수락하면 같은 내용을 함께 보고 고쳐요. 앱을 고치거나 지우는 것은 나만 할 수 있어요.${sources?.asked?.some(one => one.allowed) ? ' 내 일정과 길은 나에게만 보이지만, 앱에 이미 적힌 내용은 모두 보여요.' : ''}`
     : `${share.owner}님이 만든 앱이에요. 같은 내용을 함께 보고 고쳐요.`;
   const rows = own
     ? share.members.map(one => personRow(one.name, one.status === 'invited' ? '수락을 기다리는 중' : '같이 쓰는 중', one.status === 'invited' ? '초대 취소' : '빼기', async () => {
