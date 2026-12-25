@@ -457,6 +457,12 @@ body.typing .composer { padding-bottom: 8px; } /* 키보드가 바로 아래라 
 .conv-invite-buttons .secondary { border: 0; border-radius: 12px; background: var(--card); color: var(--text); font-weight: 600; }
 #open-panel { position: relative; }
 #open-panel.has-news::after { content: ''; position: absolute; top: 7px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); }
+.conv-sort { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 2px; padding: 0 4px 0 10px; font-size: 13px; color: var(--text-3); }
+.conv-sort .text-button { min-height: 34px; padding: 4px 6px; font-size: 13px; }
+.conv-grip { flex: none; display: grid; place-items: center; width: 44px; height: 42px; border: 0; background: none; color: var(--text-3); cursor: grab; touch-action: none; }
+.conv-grip svg { width: 20px; height: 20px; }
+.conv-row.sorting { user-select: none; -webkit-user-select: none; }
+.conv-row.dragging { position: relative; z-index: 1; background: var(--card); box-shadow: var(--shadow); }
 .conv-row.add .conv-open, .conv-row.add .conv-pin { color: var(--text-2); }
 
 /* 여러 대화 고르기: 줄 앞 동그라미(고르면 채워짐), 아래 고정·지우기 줄. 하루 비서 대화는 못 고름 */

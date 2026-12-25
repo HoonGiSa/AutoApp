@@ -33,7 +33,7 @@ core/                   공통 기반: 라우팅·정적 파일·본문 검사·
   hunbis/usage.mjs      나의 하루: 연결된 AI의 사용량 한도(/api/hunbis/usage) — GPT는 게이트웨이 usage.status, 클로드는 Claude Code의 /usage 명령
   hunbis/recall.mjs     지난 대화 찾아보기: 하루 도구 hunbis_talk_search·hunbis_talk_read (하루 DB의 그 계정 대화 전체, 보기만)
   hunbis/mini.mjs       미니앱: 하루에게 말로 만드는 작은 앱(/api/mini/..., 하루 도구 hunbis_app_*). 아래 '미니앱 규칙'. 만들기 mini-build.mjs(만드는 비서에게 줄 글·코드 검사)·mini-try.mjs(엣지로 열어 눌러 봄),
-                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기·합계 mini-data.mjs, 같이 쓰기 mini-share.mjs, 알림 mini-notify.mjs, 하루 자료 보기 mini-sources.mjs, 그래프 부품 mini-chart.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(seen.js 어디까지 봤는지 · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
+                        돌리기 mini-frame.mjs(가둔 틀의 정책·기본 모양·창구 window.haru), 내용 합치기·일부 고치기·합계 mini-data.mjs, 같이 쓰기 mini-share.mjs, 알림 mini-notify.mjs, 하루 자료 보기 mini-sources.mjs, 그래프 부품 mini-chart.mjs, SQL은 mini-store.mjs. 화면 public/hunbis/mini/(seen.js 어디까지 봤는지 · order.js 왼쪽 패널의 순서: 만든 차례로 고정, '순서 바꾸기'로 옮긴 것은 계정에 저장(haru-mini-order-v1) · host.js 틀과 창구 · sync.js 저장 맞추기). 점검용 앱 tests/mini-check.html
   hunbis/progress.mjs   뒤 작업의 진행 단계: 게이트웨이 WebSocket(읽기 권한만)에서 일꾼이 쓰는 도구 이름을 받아 작업 카드의 말로('브라우저로 보는 중')
   office.mjs            워드(.docx)·엑셀(.xlsx)·파워포인트(.pptx) 파일 만들기와 PDF용 HTML (마크다운·표 → 파일, ZIP 묶기 직접 구현) · pdf.mjs  PDF 만들기(엣지 'PDF로 인쇄'). 뒤 작업의 결과 파일에 씀
   hunbis/browser-view.mjs  설정 › 사이트 로그인: 그 계정 일꾼의 격리 브라우저 화면을 중계(/api/browser/sites·open, /browser-view/ 파일·웹소켓 — core/app.mjs의 passthrough·upgrade). 아래 '로그인해서 대신 하기'

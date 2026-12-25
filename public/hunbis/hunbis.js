@@ -12,6 +12,7 @@ import {migrateOldPrefs, readPrefs, savePref} from '/hunbis/prefs.js';
 import {createFileOpener, isApple} from '/hunbis/open-file.js';
 import {exploreView, startText} from '/hunbis/explore.js';
 import {usageView} from '/hunbis/usage.js';
+import {makeSortable, readOrder, sortApps, writeOrder} from '/hunbis/mini/order.js';
 import {ASK_NEW, isNews} from '/hunbis/mini/seen.js';
 
 const log = document.getElementById('log');
@@ -1382,6 +1383,7 @@ function startConversation() {
 // ── 대화 자리에 대신 뜨는 화면: 둘러보기(하루가 해 줄 수 있는 업무) · 나의 하루(연결된 AI의 사용량 한도) ─────────────────
 const COMPASS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
 const PERSON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>';
+const GRIP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>';
 const PEOPLE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 13.6a6.5 6.5 0 0 1 3.5 5.9"/></svg>';
 const ADD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8.5v7M8.5 12h7"/></svg>';
 // 하루 비서 대화의 입력칸에 글을 채움 (고쳐서 보낼 수 있게 바로 보내지는 않음)
@@ -1473,20 +1475,38 @@ function panelRow({title, icon, current, className = '', onOpen}) {
   row.append(open);
   return row;
 }
+let sorting = false; // 미니앱 순서를 바꾸는 중
 function renderPanel() {
+  const apps = sortApps(state.apps, readOrder());
+  if (apps.length < 2) sorting = false;
+  const rows = apps.map(miniRow);
   convList.replaceChildren(
     panelRow({title: '하루 비서', icon: PIN_ICON, current: !state.board, className: ' fixed', onOpen: () => openConversation(roomId())}),
     ...Object.entries(BOARDS).map(([name, board]) => panelRow({title: board.title, icon: board.icon, current: state.board === name, onOpen: () => openBoard(name)})),
     ...state.invites.map(inviteRow),
-    ...state.apps.map(miniRow),
+    ...(apps.length > 1 ? [sortBar()] : []),
+    ...rows,
     panelRow({title: '새 미니앱 만들기', icon: ADD_ICON, className: ' add', onOpen: () => fillInput(ASK_NEW)}),
   );
+  if (sorting) makeSortable(rows, list => writeOrder(list.map(row => row.dataset.id)));
+}
+function sortBar() {
+  const bar = el('div', 'conv-sort');
+  const name = el('span');
+  name.textContent = sorting ? '손잡이를 끌어 옮기세요' : '미니앱';
+  const button = el('button', 'text-button');
+  button.type = 'button';
+  button.textContent = sorting ? '완료' : '순서 바꾸기';
+  button.addEventListener('click', () => { sorting = !sorting; renderPanel(); });
+  bar.append(name, button);
+  return bar;
 }
 // 하루에게 말로 만든 미니앱 한 줄: 그림·이름, 지난번에 연 뒤로 바뀐 것이 있으면 점
 function miniRow(app) {
-  const row = el('div', 'conv-row mini');
-  const link = el('a', 'conv-open');
-  link.href = `/hunbis/mini/?${new URLSearchParams({app: app.id})}`;
+  const row = el('div', `conv-row mini${sorting ? ' sorting' : ''}`);
+  row.dataset.id = app.id;
+  const link = el(sorting ? 'span' : 'a', 'conv-open'); // 옮기는 동안에는 눌러도 안 열림
+  if (!sorting) link.href = `/hunbis/mini/?${new URLSearchParams({app: app.id})}`;
   const mark = el('span', 'conv-emoji');
   mark.textContent = app.emoji || [...app.name][0];
   const name = el('span', 'conv-title');
@@ -1496,6 +1516,12 @@ function miniRow(app) {
   if (app.busy) { const note = el('span', 'conv-note'); note.textContent = '고치는 중'; link.append(note); }
   else if (isNews(app)) { const dot = el('span', 'conv-news'); dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', '새로 바뀜'); link.append(dot); }
   row.append(link);
+  if (sorting) {
+    const grip = el('button', 'conv-grip', GRIP_ICON);
+    grip.type = 'button';
+    grip.setAttribute('aria-label', `${app.name} 순서 옮기기 (위아래 화살표 키로도 돼요)`);
+    row.append(grip);
+  }
   return row;
 }
 // 같이 쓰자는 초대: 수락하면 바로 그 앱으로
@@ -1521,9 +1547,10 @@ function inviteRow(invite) {
   box.append(text, buttons);
   return box;
 }
-const refreshApps = () => api('/api/mini/apps').then(response => response.json()).then(({apps, invites = []}) => { state.apps = apps; state.invites = invites; document.getElementById('open-panel').classList.toggle('has-news', invites.length > 0); if (panel.open) renderPanel(); }).catch(() => {});
+const refreshApps = () => api('/api/mini/apps').then(response => response.json()).then(({apps, invites = []}) => { state.apps = apps; state.invites = invites; document.getElementById('open-panel').classList.toggle('has-news', invites.length > 0); if (panel.open && !sorting) renderPanel(); }).catch(() => {});
 const sidebar = sidePanel(panel); // 바깥 누르기·Esc·왼쪽으로 밀어 닫기는 공통
 function openPanel() {
+  sorting = false;
   renderPanel();
   sidebar.open();
   refreshConversations();

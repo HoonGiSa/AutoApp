@@ -329,7 +329,7 @@ export function createMini({db, env = process.env, accounts = {get: () => null, 
   const access = `feature:${HUNBIS}`;
   const idOf = url => url.searchParams.get('id');
   const routes = [
-    {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app, account), busy: busy.has(app.id)})) : [], invites: account ? sharing.invitesOf(account) : [], max: APPS_MAX})},
+    {method: 'GET', path: '/api/mini/apps', handle: ({account}) => ({apps: account ? store.list(account.id).map(app => ({...publicMeta(app, account), addedAt: app.userId === account.id ? app.createdAt : store.members(app.id).find(member => member.userId === account.id)?.joinedAt || app.createdAt, busy: busy.has(app.id)})) : [], invites: account ? sharing.invitesOf(account) : [], max: APPS_MAX})},
     {method: 'GET', path: '/api/mini/app', handle: ({url, account}) => { const app = ours(account, idOf(url)); return {app: {...publicMeta(app, account), busy: busy.has(app.id)}, versions: app.userId === account.id ? store.versions(app.id) : [], share: sharing.stateOf(account, app), notice: notices.stateOf(account, app), sources: sources.stateOf(account, app)}; }},
     {method: 'GET', path: '/api/mini/frame', ownResponse: true, handle: async ({url, account, req, res}) => {
       const app = ours(account, idOf(url));

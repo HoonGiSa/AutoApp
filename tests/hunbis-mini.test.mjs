@@ -16,6 +16,7 @@ import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
 import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
 import {sampleSources} from '../core/hunbis/mini-sources.mjs';
+import {ORDER_KEY, readOrder, sortApps, writeOrder} from '../public/hunbis/mini/order.js';
 import {leaks, wordsOf} from '../public/hunbis/mini/leaks.js';
 import {createSync} from '../public/hunbis/mini/sync.js';
 import {renderMarkdown} from '../public/hunbis/markdown.js';
@@ -433,6 +434,27 @@ test('writing my events into a shared app is noticed, typing something else is n
   assert.equal(leaks(words, {items: []}, {items: [{text: '15시 치과 가기'}]}), true);
   assert.equal(leaks(words, {items: [{text: '치과'}]}, {items: [{text: '치과'}, {text: '우유'}]}), false, '전부터 있던 것');
   assert.equal(leaks(words, null, {items: [{id: 'e@1', done: true}]}), false);
+});
+
+test('the panel keeps apps in the order they were made until the user moves them', async () => {
+  const t = setup({answers: [answer({name: '가'}), answer({name: '나'}), answer({name: '다'})]});
+  for (let i = 0; i < 3; i += 1) { await t.tool('app_make', {request: '앱'}); await settle(t); }
+  const list = () => t.get('/api/mini/apps', {}).apps;
+  const names = order => sortApps(list(), order).map(app => app.name).join('');
+  const id = name => list().find(app => app.name === name).id;
+  assert.equal(names(), '가나다');
+  t.post('/api/mini/data', {id: id('가'), base: null, rev: 1, value: {items: []}});
+  assert.equal(names(), '가나다', '내용을 고쳐도 그대로');
+  assert.equal(names([id('다'), id('가')]), '다가나', '옮긴 것 먼저, 새로 생긴 앱은 맨 아래');
+  // 같이 쓰는 앱은 수락한 때가 기준
+  const {addedAt} = (t.post('/api/mini/share', {id: id('가'), what: 'invite', person: 'b'}), t.post('/api/mini/share', {id: id('가'), what: 'accept'}, t.other), t.get('/api/mini/apps', {}, t.other).apps[0]);
+  assert.ok(addedAt > list().find(app => app.name === '다').createdAt);
+  const kept = new Map();
+  const storage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value)};
+  writeOrder([id('다'), id('다'), '이상한 값!', id('가')], storage);
+  assert.deepEqual(readOrder(storage), [id('다'), id('가')]);
+  storage.setItem(ORDER_KEY, '망가짐');
+  assert.deepEqual(readOrder(storage), []);
 });
 
 test('apps never tell people to add a plugin for sound', () => {
