@@ -1,4 +1,5 @@
 import {Script} from 'node:vm';
+import {AI_ALL_MAX, AI_APP_MAX} from './mini-ai.mjs';
 import {ALARMS_MAX} from './mini-notify.mjs';
 
 // 미니앱 만들기: 만드는 비서(오픈클로 haru-mini-<표시>, 도구가 하나도 없음)에게 줄 글, 받은 답 풀기, 코드 검사.
@@ -27,6 +28,11 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
     - 울리는 순간의 내용을 보고 정하기: when:{list:['cups'], value:'ml'(더할 칸, 없으면 개수), where:{done:true}, within:'today'|'week'|'month'|'all', below:8} → 오늘 기록이 8보다 적을 때만 울림(atLeast면 그 이상일 때만). 이미 한 일은 안 울리게도 이것으로(예: when:{list:['doses'], where:{medicineId:'{id}'}, within:'today', below:1}). text의 {count}는 지금 값, {left}는 남은 값으로 바뀝니다. 그 목록의 항목에 날짜 칸이 있어야 합니다(within:'all'이면 없어도 됨).
     - 함께 쓰는 사람들에게 울릴 것은 haru.alarms.set(목록, {everyone:true})로 따로(이 목록은 앱에 하나). 그 안의 알림에 to:'사람 id'(또는 목록)를 적으면 그 사람에게만, 비어 있으면 모두에게. haru.alarms.get() → {items, count, on, next}. set도 {count, on, next}를 주는데 on이 false면 이 사람의 휴대폰 알림이 꺼져 있는 것입니다.
     - 알림은 사용자가 앱에서 켜거나 때를 정했을 때만 맡기고, 켜고 끄는 곳을 화면에 두세요. 함께 적는 내용(together)을 다른 사람이 바꾼 것은 하루가 저절로 알려 주니 앱이 따로 하지 않습니다.
+  - haru.ai(부탁할 글) → 글, haru.ai(부탁할 글, {like: 예시}) → 예시와 같은 모양의 값. 하루의 AI가 답합니다(추천·요약·답장·문제 만들기·분류처럼 정해진 규칙으로 안 되는 일. 부탁에 어울릴 때만).
+    - 부탁할 글에 필요한 내용(적어 둔 재료·일기·조건)을 앱이 직접 넣어 주세요. AI는 앱에 적힌 것을 스스로 못 보고 인터넷도 못 봅니다. 예: haru.ai('냉장고 재료: 두부, 애호박. 30분 안에 되는 저녁 메뉴 3가지를 추천해 줘', {like:{menus:[{name:'두부조림', why:'한 줄 이유', minutes:20}]}}). like는 실제로 나올 만한 값으로 채운 예시(이름과 형식이 이것으로 정해짐).
+    - 5~20초쯤 걸리니 기다리는 동안의 모습을 보여 주고, 그동안 같은 단추를 막으세요. 한 번 누르면 한 번만 부르고, 받은 답은 haru.save로 저장해 다시 열어도 보이게 하세요(다시 부르지 않게).
+    - **사용자가 단추를 누른 바로 그때만** 됩니다. 앱을 열 때·저절로·타이머로 부르면 거절됩니다.
+    - 한 사람이 이 앱에서 하루 ${AI_APP_MAX}번(모든 앱을 합쳐 ${AI_ALL_MAX}번)까지입니다. 남은 횟수와 다 썼다는 안내는 하루가 화면 위쪽에 보여 주니 앱에 따로 만들지 마세요. 실패하면 Promise가 거절되니 error.message를 단추 가까이에 보여 주세요. AI 없이도 되는 기능은 그대로 되게 하고요.
   - 하루 자료(보기만, 앱을 연 사람 자신의 것. 부탁에 어울릴 때만 쓰세요):
     - haru.weather() 또는 haru.weather({place:'강릉'}) → {place, now:{temp, condition, label, humidity, wind, rain1h}, today:{min, max, pop(비 올 확률 %)}, hourly:[{date, time, temp, condition, label, pop}] 앞으로 12시간, daily:[{date, min, max, am:{condition,label,pop}, pm}] 7일, air:{pm10, pm10Grade, pm25, pm25Grade}, uv:{value, level}, sun:{sunrise, sunset}}. place를 안 주면 그 사람이 저장한 지역. condition은 clear·partly·cloudy·rain·sleet·snow 가운데 하나, label은 한국어. air·uv·sun과 값 하나하나는 없을 수 있습니다.
     - haru.events({from:'YYYY-MM-DD', to:'YYYY-MM-DD'}) → {events:[{id, title, date, endDate, allDay, time, endTime, place, calendar}], holidays:{'YYYY-MM-DD':'성탄절'}} (안 주면 오늘, 62일까지. 여러 날 일정은 date~endDate)

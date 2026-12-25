@@ -1,6 +1,6 @@
 import {newId} from './db.mjs';
 
-// 미니앱 저장소: mini_apps·mini_versions·mini_members·mini_alarms·mini_quiet·mini_grants 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
+// 미니앱 저장소: mini_apps·mini_versions·mini_members·mini_alarms·mini_quiet·mini_grants·mini_ai_uses 표의 SQL은 여기만. 규칙·권한 검사는 core/hunbis/mini.mjs가 합니다.
 
 // 종류별로 남기는 되돌리기 수 (하루가 내용을 자주 써도 앱을 고치기 전 것이 밀려나지 않게 따로 셈)
 const KEEP = {edit: 10, write: 5, restore: 3};
@@ -104,11 +104,18 @@ export function createMiniStore(db) {
     // ── 하루 자료를 봐도 되는지 {calendar?, transit?, share?} (없으면 아직 안 물음) ──
     grants: (id, userId) => Object.fromEntries(all('SELECT what, allowed FROM mini_grants WHERE app_id = ? AND user_id = ?', id, userId).map(row => [row.what, Boolean(row.allowed)])),
     setGrant(id, userId, what, allowed) { run('INSERT INTO mini_grants (app_id, user_id, what, allowed) VALUES (?, ?, ?, ?) ON CONFLICT (app_id, user_id, what) DO UPDATE SET allowed = excluded.allowed', id, userId, what, allowed ? 1 : 0); },
+    // ── 앱 안에서 AI를 쓴 횟수 ──
+    aiUses: (userId, day) => all('SELECT app_id, count FROM mini_ai_uses WHERE user_id = ? AND day = ?', userId, day).map(row => ({appId: row.app_id, count: row.count})),
+    addAiUse(userId, appId, day) {
+      run('DELETE FROM mini_ai_uses WHERE user_id = ? AND day < ?', userId, day);
+      run('INSERT INTO mini_ai_uses (user_id, app_id, day, count) VALUES (?, ?, ?, 1) ON CONFLICT (user_id, app_id, day) DO UPDATE SET count = count + 1', userId, appId, day);
+    },
     // 계정 완전 삭제 (이미 트랜잭션 안에서 불림)
     removeUser(userId) {
       run('DELETE FROM mini_alarms WHERE user_id = ?', userId);
       run('DELETE FROM mini_quiet WHERE user_id = ?', userId);
       run('DELETE FROM mini_grants WHERE user_id = ?', userId);
+      run('DELETE FROM mini_ai_uses WHERE user_id = ?', userId);
       run('DELETE FROM mini_members WHERE user_id = ?', userId);
       run('DELETE FROM mini_apps WHERE user_id = ?', userId);
     },

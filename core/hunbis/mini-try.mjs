@@ -19,7 +19,7 @@ const inScript = value => JSON.stringify(value ?? null).replace(/</g, '\\u003c')
 // deny: 하루 자료(날씨·일정·길)를 못 받을 때도 앱이 되는지
 const host = (data, deny = false) => `<script>(() => {
   const samples = ${inScript(sampleSources())}, deny = ${deny};
-  let value = ${inScript(data)}, bells = []; window.__saves = []; window.__alarms = []; window.__value = () => value ?? null;
+  let value = ${inScript(data)}, bells = []; window.__saves = []; window.__alarms = []; window.__ai = []; window.__value = () => value ?? null;
   addEventListener('message', ({data: m}) => {
     if (m?.haru !== 1 || !m.call || !m.id) return;
     let answer = true;
@@ -27,6 +27,11 @@ const host = (data, deny = false) => `<script>(() => {
     if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
     if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
     if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
+    if (m.call === 'ai') {
+      const like = m.arg?.like; window.__ai.push(typeof m.arg?.text === 'string' && m.arg.text.trim() ? '' : '부탁할 글(첫 값)이 비어 있어요.');
+      if (deny) { setTimeout(() => postMessage({haru: 1, id: m.id, ok: false, error: '오늘 이 앱에서 쓸 수 있는 AI 20번을 다 썼어요. 밤 12시에 다시 채워져요.'}, '*'), 5); return; }
+      answer = like === undefined ? '시험으로 넣은 AI의 답이에요. 두부와 애호박으로 된장찌개를 끓여 보세요. 20분이면 충분해요.' : like;
+    }
     if (m.call === 'source') {
       if (deny || !samples[m.arg?.what]) { setTimeout(() => postMessage({haru: 1, id: m.id, ok: false, error: '내 일정을 보는 것을 허락하지 않았어요.'}, '*'), 5); return; }
       answer = samples[m.arg.what];
@@ -58,7 +63,7 @@ const POKE = `(async () => {
   }
   return seen.size;
 })()`;
-const LOOK = `JSON.stringify({text: document.body.innerText.trim().length, draws: document.querySelectorAll('canvas, svg, img, input, button').length, wide: document.documentElement.scrollWidth, saves: window.__saves, alarms: window.__alarms})`;
+const LOOK = `JSON.stringify({text: document.body.innerText.trim().length, draws: document.querySelectorAll('canvas, svg, img, input, button').length, wide: document.documentElement.scrollWidth, saves: window.__saves, alarms: window.__alarms, ai: window.__ai.length})`;
 // 앱이 맡긴 알림이 서버의 규칙에 맞는지, 저장한 내용으로 풀어낼 수 있는지
 const wrongAlarms = ({given, value}) => [...new Set(given)].flatMap((text, i, all) => { try { const specs = cleanAlarms(JSON.parse(text)); return i < all.length - 1 ? [] : specs.flatMap(spec => expandAlarm(spec, value).wrong.slice(0, 1)); } catch (error) { return [error.message]; } });
 
@@ -107,6 +112,7 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
         else {
           if (first.wide > 385) problems.add(`화면이 옆으로 넘쳐요(폭 375px에서 ${first.wide}px).`);
           if (value === null && first.alarms.some(text => text !== '[]')) problems.add('처음 열기만 했는데 haru.alarms로 알림을 걸어요. 사용자가 켰을 때만 거세요.');
+          if (first.ai) problems.add(`${name} 열기만 했는데 haru.ai를 불러요. 사용자가 단추를 눌렀을 때만 부르세요(저절로 부르면 거절돼요).`);
           if (first.saves.length) problems.add(`${name} 열기만 했는데 haru.save를 불러요. 사용자가 바꿨을 때만 저장하세요.`);
         }
         if (!deny && (value !== null || single)) await shoot(`${name} 열었을 때`);
@@ -114,6 +120,7 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
         await run(POKE);
         await wait(300);
         for (const problem of wrongAlarms(JSON.parse(await run('JSON.stringify({given: window.__alarms, value: window.__value()})') || '{"given":[]}'))) problems.add(problem);
+        for (const problem of JSON.parse(await run('JSON.stringify(window.__ai)') || '[]')) if (problem) problems.add(`haru.ai: ${problem}`);
         if (single && !deny) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
         for (const error of saw) problems.add(`${deny ? `${name} ` : ''}버튼을 눌러 보니 오류: ${error}`);
       }
@@ -130,7 +137,7 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
   function check(html, {hue = 'mint', data = null, head = ''} = {}) {
     if (!browser) return Promise.resolve(null);
     const datas = [['처음', null], ...(data === null ? [] : [['지금 내용으로', data]]),
-      ...(/\.\s*(?:weather|events|trips|arrivals)\s*\(/.test(html) ? [['하루 자료(날씨·일정·길)를 받지 못할 때', data, true]] : [])];
+      ...(/\.\s*(?:weather|events|trips|arrivals|ai)\s*\(/.test(html) ? [['하루 자료나 AI의 답을 받지 못할 때', data, true]] : [])];
     const work = queue.then(() => {
       let timer;
       return Promise.race([open(html, {hue, datas, head}), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), timeoutMs); })]).finally(() => clearTimeout(timer));

@@ -12,5 +12,7 @@ export const backIdFor = userId => `haru-bg-${slugFor(userId)}`;
 export const backServerFor = backIdFor;
 // 미니앱을 만드는 비서 (core/hunbis/mini.mjs, 도구가 하나도 없음 — 글로 코드만 씀. 사용자에게는 보이지 않음)
 export const miniIdFor = userId => `haru-mini-${slugFor(userId)}`;
+// 미니앱 안에서 사용자가 누른 부탁에 답하는 비서 (core/hunbis/mini-ai.mjs, 도구가 하나도 없음)
+export const askIdFor = userId => `haru-ask-${slugFor(userId)}`;
 // 그 연결의 토큰 권한: 평소 하루 토큰(scopes 'hunbis')과 달라서, 도구 호출이 뒤 실행에서 온 것인지 하루 서버가 알 수 있음
 export const BACK_SCOPE = 'hunbis-back';

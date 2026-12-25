@@ -12,6 +12,7 @@ let app = null;
 let share = null;   // 같이 쓰기 {own, owner, me, people, members, others, copyOk}
 let notice = null;  // 알림 {changes, alarms, devices, paused, list}
 let sources = null; // 하루 자료를 봐도 되는지 {asked: [{what, name, allowed}], share}
+let ai = null;      // 앱 안의 AI를 오늘 쓴 횟수 {used, max, all, allMax, left, full} (AI를 쓰는 앱만)
 let open = null;
 let leaves = 0;
 let told = false;    // 알림이 꺼져 있다는 말은 한 번만
@@ -75,6 +76,13 @@ function show() {
       const yes = await ask({title: `${SOURCE[what].name}을 보여 줄까요?`, text: `'${app.name}' 앱이 ${SOURCE[what].text} 보기만 하고 바꾸지는 못해요.${withOthers() ? ' 같이 쓰는 사람에게는 각자 자기 것이 보여요.' : ''} 나중에 ⋯ 메뉴에서 바꿀 수 있어요.`, yes: '보여 주기', no: '안 보여 주기'});
       await allow(what, yes);
       return yes;
+    },
+    onAi: (left, full) => {
+      ai = left;
+      drawAi();
+      if (full) openAi(full);
+      else if (!ai.left) toast(`방금 것으로 ${ai.full === 'app' ? `이 앱의 오늘 AI ${ai.max}번` : `오늘 AI ${ai.allMax}번`}을 다 썼어요. 밤 12시에 다시 채워져요.`);
+      else if (ai.left <= 3) toast(`오늘 이 앱에서 AI를 ${ai.left}번 더 쓸 수 있어요.`);
     },
     onLeak: async () => {
       if (sources?.share) return true;
@@ -143,6 +151,32 @@ for (const what of ['changes', 'alarms']) $(`notice-${what}`).addEventListener('
   drawNotice();
 });
 
+// 앱 안의 AI: 남은 횟수를 위쪽 막대에 늘 보이고, 누르거나 다 쓰면 자세히
+function drawAi() {
+  const chip = $('mini-ai');
+  chip.hidden = !ai;
+  if (!ai) return;
+  chip.textContent = `AI ${ai.left}`;
+  chip.classList.toggle('low', ai.left <= 3);
+  chip.setAttribute('aria-label', `오늘 이 앱에서 AI를 ${ai.left}번 더 쓸 수 있어요. 자세히 보기`);
+}
+function openAi(full = '') {
+  $('ai-title').textContent = ai.left ? `오늘 AI를 ${ai.left}번 더 쓸 수 있어요` : '오늘 AI를 다 썼어요';
+  $('ai-text').textContent = full || (ai.left ? (ai.allMax - ai.all < ai.max - ai.used ? '이 앱은 더 남았지만, 모든 앱을 합친 횟수가 먼저 끝나요. 밤 12시에 다시 채워져요.' : '밤 12시에 다시 채워져요.') : ai.full === 'app' ? '이 앱의 오늘 횟수를 다 썼어요. 밤 12시에 다시 채워져요. 다른 앱에서는 더 쓸 수 있어요.' : '모든 앱을 합친 오늘 횟수를 다 썼어요. 밤 12시에 다시 채워져요.');
+  $('ai-bars').replaceChildren(...[['이 앱', ai.used, ai.max], ['모든 앱', ai.all, ai.allMax]].map(([name, used, max]) => {
+    const bar = Object.assign(document.createElement('div'), {className: 'ai-bar'});
+    const line = document.createElement('div');
+    line.append(Object.assign(document.createElement('span'), {textContent: name}), Object.assign(document.createElement('strong'), {textContent: `${used} / ${max}번 썼어요`}));
+    bar.append(line, Object.assign(document.createElement('progress'), {max, value: used, ariaLabel: `${name} ${max}번 가운데 ${used}번`}));
+    return bar;
+  }));
+  if (!$('ai-sheet').open) $('ai-sheet').showModal();
+}
+$('mini-ai').addEventListener('click', async () => {
+  try { ({ai = ai} = await fetchApp()); drawAi(); } catch { /* 아는 값으로 */ }
+  openAi();
+});
+
 // 하루 자료(내 일정·저장한 길): 앱이 물어본 적 있는 것만 메뉴에서 켜고 끔
 const SOURCE = {
   calendar: {name: '내 일정', text: '내 캘린더 일정(제목·시간·장소)을 보려고 해요.', hint: '제목·시간·장소를 봐요. 바꾸지는 못해요.'},
@@ -170,7 +204,8 @@ function drawSources() {
 const fetchApp = () => getJson(`/api/mini/app?${new URLSearchParams({id})}`);
 async function start() {
   try {
-    ({app, share = null, sources = null} = await fetchApp());
+    ({app, share = null, sources = null, ai = null} = await fetchApp());
+    drawAi();
     $('mini-name').textContent = app.name;
     document.title = `${app.name} · 하루`;
     $('mini-more').disabled = false;
@@ -188,6 +223,8 @@ $('mini-more').addEventListener('click', async () => {
     share = got.share || null;
     notice = got.notice || null;
     sources = got.sources || null;
+    ai = got.ai || null;
+    drawAi();
     drawNotice();
     drawSources();
     drawMenu(got.versions);

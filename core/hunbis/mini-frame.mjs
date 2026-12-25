@@ -127,6 +127,7 @@ const BRIDGE = `<script>
   window.haru = Object.freeze({
     chart,
     today, weekday, addDays, daysBetween, after, alarms,
+    ai: (text, options) => call('ai', {text, like: options?.like, tapped: navigator.userActivation?.isActive !== false}), // tapped: 사용자가 방금 눌렀는지 (저절로 부르는 것은 하루 화면이 거절)
     weather: options => call('source', {what: 'weather', args: options || {}}), events: options => call('source', {what: 'events', args: options || {}}), trips: () => call('source', {what: 'trips', args: {}}), arrivals: trip => call('source', {what: 'arrivals', args: {trip}}),
     load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),

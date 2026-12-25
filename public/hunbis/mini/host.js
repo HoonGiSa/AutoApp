@@ -48,8 +48,8 @@ const PHONE = {
   },
 };
 
-// options: onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기
-export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, openLink = () => false} = {}) {
+// options: onAi(남은 횟수, 다 썼다는 글) AI를 썼거나 한도에 걸림, onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기
+export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, onAi = () => {}, openLink = () => false} = {}) {
   const query = extra => new URLSearchParams({id, ...extra});
   const frame = document.createElement('iframe');
   frame.className = 'mini-frame';
@@ -116,6 +116,18 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
     for (const word of wordsOf(what, got.value)) given.add(word);
     return got.value;
   }
+  // 앱 안의 AI: 사용자가 누른 바로 뒤에만. 쓸 때마다 남은 횟수를 화면에 알림
+  async function ai({text, like, tapped} = {}) {
+    if (!tapped && !navigator.userActivation?.isActive) throw new Error('단추를 눌렀을 때만 AI에게 부탁할 수 있어요. 다시 눌러 주세요.');
+    try {
+      const got = await postJson('/api/mini/ai', {id, text, like});
+      onAi(got.ai);
+      return got.value;
+    } catch (error) {
+      if (error.status === 429) getJson(`/api/mini/ai?${query()}`).then(({ai: left}) => { if (left.full) onAi(left, error.message); }).catch(() => {});
+      throw error;
+    }
+  }
   async function guard(value) {
     if (shareOk || (share()?.people?.length || 1) < 2 || !leaks(given, last, value)) return;
     if (!await onLeak()) throw new Error('내 일정이 들어 있어 저장하지 않았어요.');
@@ -124,7 +136,7 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
 
   const calls = {
     ...PHONE,
-    source,
+    source, ai,
     load: async () => { last = await sync.load(); return last; },
     people: async () => share()?.people || [],
     me: async () => { const now = share(); return now?.people?.find(one => one.id === now.me) || null; },

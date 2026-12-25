@@ -21,6 +21,7 @@
     <header class="mini-head">
       <a class="back-link" href="/hunbis/">하루</a>
       <h1 id="mini-name"></h1>
+      <button type="button" id="mini-ai" class="mini-ai" hidden></button>
       <button type="button" id="mini-more" class="mini-more" aria-label="앱 메뉴" disabled>
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
       </button>
@@ -66,6 +67,15 @@
       </div>
     </div>
     <button type="button" id="share-end" class="text-button mini-delete"></button>
+  </dialog>
+
+  <!-- 앱 안의 AI를 오늘 몇 번 더 쓸 수 있는지 (위쪽 막대의 횟수를 누르거나, 다 썼을 때 저절로) -->
+  <dialog id="ai-sheet" class="sheet">
+    <div class="sheet-grip"></div>
+    <h2 id="ai-title" tabindex="-1" autofocus></h2>
+    <p id="ai-text"></p>
+    <div id="ai-bars"></div>
+    <p class="mini-note">답을 받지 못한 것은 세지 않고, 같이 쓰는 앱이라도 사람마다 따로 세요. 하루가 쓰는 AI 한도를 함께 써서 횟수를 정해 두었어요.</p>
   </dialog>
 
   <dialog id="ask-sheet" class="sheet">
