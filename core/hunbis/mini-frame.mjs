@@ -40,10 +40,11 @@ img,video,canvas,svg{max-width:100%}
 const BRIDGE = `<script>
 (() => {
   let n = 0, stamp = 0; // stamp: 앱이 마지막으로 받아 간 바깥 변경 (하루 화면이 저장을 합칠 때 씀)
-  const waiting = new Map(), changed = new Set();
+  const waiting = new Map(), changed = new Set(), mapEvents = new Map();
   const post = message => parent.postMessage({haru: 1, ...message}, '*');
   addEventListener('message', event => {
     if (event.source !== parent || event.data?.haru !== 1 || event.data.call) return;
+    if (event.data.map) { const on = mapEvents.get(event.data.map); if (event.data.pin !== undefined) on?.onPin?.(event.data.pin); else if (event.data.tap) on?.onTap?.(event.data.tap); return; }
     const {id, ok, value, error, change} = event.data;
     if (change) { if (changed.size) { stamp = change; for (const fn of changed) fn(value); } return; }
     const done = waiting.get(id);
@@ -72,10 +73,10 @@ const BRIDGE = `<script>
   const report = () => {
     due = false;
     const items = [];
-    for (const [box, id] of places) {
+    for (const [box, id, kind = maps.has(box) ? 'map' : 'youtube'] of places) {
       if (!box.isConnected) { places.delete(box); continue; }
       const r = box.getBoundingClientRect();
-      if (r.width && r.height) items.push({kind: 'youtube', id, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height});
+      if (r.width && r.height) items.push({kind, id, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height});
     }
     const arg = {items, height: Math.ceil(document.body.getBoundingClientRect().bottom + scrollY)};
     const now = JSON.stringify(arg);
@@ -90,6 +91,15 @@ const BRIDGE = `<script>
     addEventListener('resize', later);
   };
   const videoId = text => { text = String(text || '').trim(); return /^[\\w-]{11}$/.test(text) ? text : (/(?:youtu\\.be\\/|[?&]v=|\\/(?:shorts|embed|live)\\/)([\\w-]{11})(?![\\w-])/.exec(text) || [])[1] || null; };
+  // 지도: 자리는 유튜브와 같게 알리고, 핀·길은 따로 넘김. 같은 칸에 다시 부르면 바뀐 것만 다시 그림
+  const maps = new Map();
+  const map = (box, {pins = [], center, zoom, path, onPin, onTap} = {}) => {
+    if (!maps.has(box)) maps.set(box, 'm' + (maps.size + 1));
+    const key = maps.get(box);
+    mapEvents.set(key, {onPin, onTap});
+    post({id: 0, call: 'map', arg: {key, set: JSON.parse(JSON.stringify({pins, center, zoom, path, tap: Boolean(onTap)}))}});
+    places.set(box, key); watch(); later();
+  };
   const video = (box, what) => { const id = videoId(what); if (id) places.set(box, id); else places.delete(box); watch(); later(); return id; };
 
   // 소리: 아이폰에서 웹 오디오가 안 들려서(2026-12-23 시험) 소리 파일을 만들어 틂. 이름 또는 [[높이Hz, 길이ms], …] (높이 0은 쉼)
@@ -154,7 +164,7 @@ const BRIDGE = `<script>
     load: () => call('load'), save: value => call('save', {value, stamp}), me: () => call('me'), people: () => call('people'), onChange: fn => { changed.add(fn); return () => changed.delete(fn); }, id,
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
     open: url => call('open', String(url)), vibrate: ms => call('vibrate', ms), awake: on => call('awake', on !== false),
-    sound, video, videoId,
+    sound, video, videoId, map, places: (query, options) => call('places', {query, near: options?.near}),
   });
 })();
 </script>`;

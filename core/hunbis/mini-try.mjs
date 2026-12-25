@@ -21,12 +21,19 @@ const host = (data, deny = false) => `<script>(() => {
   const samples = ${inScript(sampleSources())}, deny = ${deny};
   let value = ${inScript(data)}, bells = []; window.__saves = []; window.__alarms = []; window.__ai = []; window.__value = () => value ?? null;
   addEventListener('message', ({data: m}) => {
+    // 유튜브·지도 자리: 진짜는 하루 화면이 얹으므로 여기서는 자리만 표시 (찍은 화면에서 비어 보이지 않게)
+    if (m?.haru === 1 && m.call === 'map') { const s = m.arg?.set || {}; window.__maps = {...window.__maps, [m.arg.key]: s}; for (const p of s.pins || []) if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lng)) window.__ai.push('haru.map의 핀에 lat·lng(숫자)가 없어요.'); }
+    if (m?.haru === 1 && m.call === 'place') {
+      document.querySelectorAll('.haru-try-place').forEach(n => n.remove());
+      for (const it of m.arg?.items || []) { const n = Object.assign(document.createElement('div'), {className: 'haru-try-place', textContent: it.kind === 'map' ? '🗺️ 카카오 지도 (핀 ' + (window.__maps?.[it.id]?.pins?.length || 0) + '개: ' + (window.__maps?.[it.id]?.pins || []).slice(0, 4).map(p => p.name || '').join(', ') + ')' : '▶ 유튜브'}); n.style.cssText = 'position:absolute;z-index:99999;display:grid;place-items:center;box-sizing:border-box;padding:8px;background:#dfe9dc;color:#456;font:14px sans-serif;text-align:center;left:' + it.x + 'px;top:' + it.y + 'px;width:' + it.w + 'px;height:' + it.h + 'px'; document.documentElement.append(n); }
+    }
     if (m?.haru !== 1 || !m.call || !m.id) return;
     let answer = true;
     if (m.call === 'load') answer = value;
     if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
     if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
     if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
+    if (m.call === 'places') answer = [{name: '시험 식당', address: '서울 중구 세종대로 1', lat: 37.5563, lng: 126.9723, phone: '02-000-0000', category: '음식점', url: 'https://place.map.kakao.com/1'}, {name: '시험 카페 이름이 조금 긴 곳', address: '서울 중구 남대문로 2', lat: 37.5601, lng: 126.9768, category: '카페', url: 'https://place.map.kakao.com/2'}];
     if (m.call === 'ai') {
       const like = m.arg?.like; window.__ai.push(typeof m.arg?.text === 'string' && m.arg.text.trim() ? '' : '부탁할 글(첫 값)이 비어 있어요.');
       if (m.arg?.photos !== undefined && !(Array.isArray(m.arg.photos) && m.arg.photos.length <= 4 && m.arg.photos.every(p => /^data:image/.test(p)))) window.__ai.push('photos는 고른 사진 파일의 목록(4장까지)이에요.');
@@ -131,7 +138,7 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
         await run(POKE);
         await wait(300);
         for (const problem of wrongAlarms(JSON.parse(await run('JSON.stringify({given: window.__alarms, value: window.__value()})') || '{"given":[]}'))) problems.add(problem);
-        for (const problem of JSON.parse(await run('JSON.stringify(window.__ai)') || '[]')) if (problem) problems.add(`haru.ai: ${problem}`);
+        for (const problem of JSON.parse(await run('JSON.stringify(window.__ai)') || '[]')) if (problem) problems.add(problem.startsWith('haru.') ? problem : `haru.ai: ${problem}`);
         if (single && !deny) await shoot('입력칸을 채우고 버튼들을 눌러 본 뒤');
         for (const error of saw) problems.add(`${deny ? `${name} ` : ''}버튼을 눌러 보니 오류: ${error}`);
       }

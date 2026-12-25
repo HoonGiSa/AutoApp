@@ -34,6 +34,10 @@ const buildGuide = fonts => `당신은 가족 앱 '하루' 안에서 도는 작�
     - 5~20초쯤 걸리니 기다리는 동안의 모습을 보여 주고, 그동안 같은 단추를 막으세요. 한 번 누르면 한 번만 부르고, 받은 답은 haru.save로 저장해 다시 열어도 보이게 하세요(다시 부르지 않게).
     - **사용자가 단추를 누른 바로 그때만** 됩니다. 앱을 열 때·저절로·타이머로 부르면 거절됩니다.
     - 한 사람이 이 앱에서 하루 ${AI_APP_MAX}번(모든 앱을 합쳐 ${AI_ALL_MAX}번)까지입니다. 남은 횟수와 다 썼다는 안내는 하루가 화면 위쪽에 보여 주니 앱에 따로 만들지 마세요. 실패하면 Promise가 거절되니 error.message를 단추 가까이에 보여 주세요. AI 없이도 되는 기능은 그대로 되게 하고요.
+  - 지도(카카오맵, 한국 지도만. 부탁에 어울릴 때만): haru.map(칸, {pins:[{id:'a', lat:37.55, lng:126.97, name:'국수집', icon:'🍜', color:'#ffe08a', on:true(고른 핀)}], path:true(핀을 차례로 잇는 선) 또는 [{lat,lng}], center:{lat,lng}, zoom:1~14(작을수록 가까이), onPin(id){…}, onTap({lat,lng}){…}}) → 그 칸 자리에 하루가 지도를 얹습니다(바로, 기다리지 않음). center를 안 주면 핀이 모두 보이게 맞춥니다. 값이 바뀌면 같은 칸에 다시 부르세요.
+    - 칸은 폭과 높이가 있는 빈 div(높이 260~380px쯤)로 두고 안에 아무것도 넣지 마세요. 지도 위에는 앱의 것을 겹칠 수 없으니(지도가 항상 위) 핀 설명이나 버튼은 지도 밖에 두고, 화면 가득 채우지 말고 위아래로 스크롤할 자리를 남기세요. 창이나 시트를 띄울 때는 지도 칸을 display:none으로 숨기세요.
+    - haru.places('성수동 카페') 또는 haru.places('약국', {near:{lat,lng}}) → [{name, address, lat, lng, phone, category, url(카카오맵 상세 주소)}] 12곳까지. 장소를 넣는 앱이면 좌표를 직접 적게 하지 말고 이것으로 찾아 고르게 하세요. 좌표를 짐작해서 지어내지 마세요.
+    - 길 찾기는 haru.open('https://map.kakao.com/link/to/' + encodeURIComponent(이름) + ',' + lat + ',' + lng)로 카카오맵을 열어 주세요.
   - 하루 자료(보기만, 앱을 연 사람 자신의 것. 부탁에 어울릴 때만 쓰세요):
     - haru.weather() 또는 haru.weather({place:'강릉'}) → {place, now:{temp, condition, label, humidity, wind, rain1h}, today:{min, max, pop(비 올 확률 %)}, hourly:[{date, time, temp, condition, label, pop}] 앞으로 12시간, daily:[{date, min, max, am:{condition,label,pop}, pm}] 7일, air:{pm10, pm10Grade, pm25, pm25Grade}, uv:{value, level}, sun:{sunrise, sunset}}. place를 안 주면 그 사람이 저장한 지역. condition은 clear·partly·cloudy·rain·sleet·snow 가운데 하나, label은 한국어. air·uv·sun과 값 하나하나는 없을 수 있습니다.
     - haru.events({from:'YYYY-MM-DD', to:'YYYY-MM-DD'}) → {events:[{id, title, date, endDate, allDay, time, endTime, place, calendar}], holidays:{'YYYY-MM-DD':'성탄절'}} (안 주면 오늘, 62일까지. 여러 날 일정은 date~endDate)

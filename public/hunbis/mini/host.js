@@ -11,6 +11,7 @@ const HEIGHT_MAX = 20000;
 
 // 하루가 미니앱 자리에 대신 띄워 주는 바깥 화면. 미니앱은 번호와 자리만 넘기고, 주소는 여기서 만듦
 const VIEWS = {
+  map: {ok: id => /^m\d{1,3}$/.test(id)},
   youtube: {ok: id => /^[\w-]{11}$/.test(id), src: id => `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0`, title: '유튜브 영상'},
 };
 const size = value => Math.min(Math.max(Math.round(Number(value) || 0), 0), HEIGHT_MAX);
@@ -48,8 +49,8 @@ const PHONE = {
   },
 };
 
-// options: onAi(남은 횟수, 다 썼다는 글) AI를 썼거나 한도에 걸림, onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기
-export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, onAi = () => {}, openLink = () => false} = {}) {
+// options: onAi(남은 횟수, 다 썼다는 글) AI를 썼거나 한도에 걸림, onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기, mapAt() 지도 화면을 띄울 하루의 다른 주소
+export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, onAi = () => {}, openLink = () => false, mapAt = () => null} = {}) {
   const query = extra => new URLSearchParams({id, ...extra});
   const frame = document.createElement('iframe');
   frame.className = 'mini-frame';
@@ -87,7 +88,36 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
     });
     for (const view of old) view.node.remove();
   }
+  // 지도: 하루의 다른 주소에 있는 지도 화면(카카오맵만 있음)을 얹고 핀을 넘김 (core/hunbis/mini-map.mjs)
+  const maps = new Map(); // key → {set, frame, ready}
+  function setMap({key, set} = {}) {
+    if (!/^m\d{1,3}$/.test(key) || typeof set !== 'object') return;
+    const one = maps.get(key) || {};
+    maps.set(key, Object.assign(one, {set}));
+    if (one.ready) one.frame.contentWindow?.postMessage({haruMap: 1, set}, mapAt());
+  }
+  function onMap(event) {
+    const [key, one] = [...maps].find(([, item]) => item.frame && item.frame.contentWindow === event.source) || [];
+    if (!key || event.origin !== mapAt() || event.data?.haruMap !== 1) return false;
+    const {ready, pin, tap} = event.data;
+    if (ready) { one.ready = true; one.frame.contentWindow.postMessage({haruMap: 1, set: one.set}, mapAt()); }
+    else if (typeof pin === 'string') tell({map: key, pin: pin.slice(0, 100)});
+    else if (Number.isFinite(tap?.lat) && Number.isFinite(tap?.lng)) tell({map: key, tap: {lat: tap.lat, lng: tap.lng}});
+    return true;
+  }
+  function makeMap(key) {
+    if (!mapAt()) return Object.assign(document.createElement('p'), {className: 'mini-view mini-nomap', textContent: '이 주소에서는 지도를 볼 수 없어요. 평소 쓰는 하루 앱에서 열어 주세요.'});
+    const node = document.createElement('iframe');
+    node.className = 'mini-view';
+    node.title = '지도';
+    node.setAttribute('sandbox', 'allow-scripts allow-same-origin'); // 다른 주소라 이 화면에는 못 닿음
+    node.setAttribute('allow', '');
+    node.src = `${mapAt()}/api/mini/map`;
+    maps.set(key, {...maps.get(key), frame: node, ready: false});
+    return node;
+  }
   function makeView({kind, id: what}) {
+    if (kind === 'map') { const node = makeMap(what); layer.append(node); return node; }
     const node = document.createElement('iframe');
     node.className = 'mini-view';
     node.title = VIEWS[kind].title;
@@ -137,6 +167,7 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
   const calls = {
     ...PHONE,
     source, ai,
+    places: async ({query, near} = {}) => (await postJson('/api/mini/places', {id, query, near})).places,
     load: async () => { last = await sync.load(); return last; },
     people: async () => share()?.people || [],
     me: async () => { const now = share(); return now?.people?.find(one => one.id === now.me) || null; },
@@ -157,9 +188,11 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
   };
   let times = [];
   async function onMessage(event) {
+    if (onMap(event)) return;
     if (event.source !== frame.contentWindow || event.data?.haru !== 1) return; // 이 틀에서 온 말만
     const {id: number, call, arg} = event.data;
     if (call === 'place') { put(arg); return; }
+    if (call === 'map') { setMap(arg); return; }
     if (call === 'tint') { if (/^rgba?\([\d., ]+\)$/.test(String(arg))) onTint(String(arg)); return; }
     if (call === 'broken') { onBroken(String(arg).slice(0, 300)); return; }
     if (typeof number !== 'number') return;

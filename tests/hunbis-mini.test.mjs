@@ -13,6 +13,7 @@ import {chartKit} from '../core/hunbis/mini-chart.mjs';
 import {AI_ALL_MAX, AI_APP_MAX, photoParts, readJson, sameShape, usesAi} from '../core/hunbis/mini-ai.mjs';
 import {applyChanges, forReading, merge, readySums, summarize} from '../core/hunbis/mini-data.mjs';
 import {changesOf, cleanAlarms, expandAlarm, fillAlarm, joinChanges, sayChanges} from '../core/hunbis/mini-notify.mjs';
+import {createPlaceFinder, mapOrigin, mapPage, mapParents} from '../core/hunbis/mini-map.mjs';
 import {createMiniFonts, FONT_PATH} from '../core/hunbis/mini-fonts.mjs';
 import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
@@ -164,7 +165,7 @@ test('Haru reads and changes what is written in an app, and the change can be un
 
 test('only the owner gets in; background runs cannot make or delete apps; limits hold', async () => {
   const t = setup();
-  assert.ok(t.mini.routes.every(route => route.core && route.access === (route.path === FONT_PATH ? 'public' : 'feature:hunbis')), '글꼴 파일만 누구나');
+  assert.ok(t.mini.routes.every(route => route.core && route.access === ([FONT_PATH, '/api/mini/map'].includes(route.path) ? 'public' : 'feature:hunbis')), '글꼴 파일과 빈 지도 화면만 누구나');
   await t.tool('app_make', {request: '앱'});
   await settle(t);
   const {id} = t.mini.store.list(t.me.id)[0];
@@ -537,6 +538,39 @@ test('pressing many times cannot slip past the AI limit', async () => {
   assert.deepEqual(readJson('답: [1, 2] 입니다'), [1, 2]);
   assert.equal(readJson('없음'), undefined);
   assert.equal(sameShape([{a: 1}], [{a: 2, b: 3}]) && !sameShape([{a: 1}], [{b: 1}]) && !sameShape({a: '글'}, {a: 1}) && sameShape([{a: 1}], []), true);
+});
+
+test('the map lives on another Haru address and can reach nothing but Kakao', () => {
+  const env = {ALLOWED_HOSTS: 'haru.tail1.ts.net, haru.tail1.ts.net:8443, 192.168.0.5:4317, localhost:4317', KAKAO_JS_KEY: 'k"<x>'};
+  assert.equal(mapOrigin('haru.tail1.ts.net', env), 'https://haru.tail1.ts.net:8443');
+  assert.equal(mapOrigin('haru.tail1.ts.net:8443', env), 'https://haru.tail1.ts.net');
+  for (const host of ['localhost:4317', '192.168.0.5:4317', 'evil.example', undefined]) assert.equal(mapOrigin(host, env), null);
+  assert.equal(mapOrigin('haru.tail1.ts.net', {...env, KAKAO_JS_KEY: ''}), null);
+  // 자기와 같은 주소의 화면에는 안 얹힘 (같은 주소면 카카오 스크립트가 하루 화면에 닿음)
+  assert.deepEqual(mapParents('haru.tail1.ts.net:8443', env), ['https://haru.tail1.ts.net']);
+  const {headers, body} = mapPage('haru.tail1.ts.net:8443', env);
+  const policy = Object.fromEntries(headers['Content-Security-Policy'].split('; ').map(line => { const [name, ...rest] = line.split(' '); return [name, rest.join(' ')]; }));
+  assert.equal(policy['frame-ancestors'], 'https://haru.tail1.ts.net');
+  assert.deepEqual([policy['default-src'], policy['connect-src'], policy['form-action'], policy.sandbox], ["'none'", "'none'", "'none'", 'allow-scripts allow-same-origin']);
+  assert.ok(!/unsafe|\*(?!\.kakaocdn|\.daumcdn)/.test(policy['script-src']) && !policy['script-src'].includes('self'));
+  assert.ok(!body.includes('k"<x>') && body.includes('k%22%3Cx%3E'));
+  assert.notEqual(mapPage('haru.tail1.ts.net:8443', env).headers['Content-Security-Policy'], headers['Content-Security-Policy'], '열 때마다 다른 표시');
+  assert.equal(mapPage('localhost:4317', env).headers['Content-Security-Policy'].includes("frame-ancestors 'none'"), true);
+});
+
+test('places are found by name, near a spot if given, and remembered for a while', async () => {
+  const calls = [];
+  let t = 0;
+  const find = createPlaceFinder({now: () => t, search: async options => { calls.push(options); return options.kind === 'address' ? [{name: '세종대로 1', address: '서울 중구 세종대로 1', x: '126.97', y: '37.56'}] : options.query === '없는 곳' ? [] : [{name: '약국', address: '서울', x: '127.1', y: '37.5', phone: '02', category: '약국', url: 'https://place.map.kakao.com/1'}, {name: '깨짐', x: 'a', y: 'b'}]; }});
+  assert.deepEqual(await find({query: ' 약국 ', near: {lat: 37.51234, lng: 127.09876}}), [{name: '약국', address: '서울', lat: 37.5, lng: 127.1, phone: '02', category: '약국', url: 'https://place.map.kakao.com/1'}]);
+  assert.deepEqual(calls[0].near, {x: '127.099', y: '37.512'});
+  await find({query: '약국', near: {lat: 37.5121, lng: 127.0991}});
+  assert.equal(calls.length, 1);
+  assert.equal((await find({query: '없는 곳'}))[0].name, '세종대로 1', '이름으로 없으면 주소로');
+  t = 2 * 3600e3;
+  await find({query: '약국'});
+  assert.equal(calls.length, 4);
+  await assert.rejects(find({query: '약'}), {status: 400});
 });
 
 test('apps never tell people to add a plugin for sound', () => {

@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {canUse, check} from './auth/access.mjs';
+import {mapOrigin} from './hunbis/mini-map.mjs';
 import {ApiError} from './errors.mjs';
 import {Reply} from './reply.mjs';
 
@@ -37,6 +38,8 @@ const BASE_HEADERS = {
 const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'";
 // 화면 하나에만 더 허락하는 것. 미니앱: 하루 화면이 유튜브 재생기를 대신 얹음 (규칙은 core/hunbis/mini.mjs)
 export const PAGE_EXTRA = {'/hunbis/mini/index.html': "; frame-src 'self' https://www.youtube-nocookie.com"};
+// 미니앱 화면이 얹는 지도: 하루의 다른 주소에 띄움 (core/hunbis/mini-map.mjs)
+const extraFor = (file, host, env) => (PAGE_EXTRA[file] ? PAGE_EXTRA[file] + [mapOrigin(host, env)].filter(Boolean).map(origin => ` ${origin}`).join('') : '');
 
 // routes: 그 밖의 공통 경로 (하루 MCP 서버·메신저 등, {method, path, handle, access, core, rawBody, ownResponse})
 //   bodyMax: JSON 본문 크기 제한 (기본 1MB)
@@ -125,7 +128,7 @@ export function createApp({modules, env = process.env, auth = null, routes: extr
       const isPage = url.pathname.endsWith('/') || url.pathname.endsWith('.html') || !extname(url.pathname);
       const goTo = isPage && auth ? auth.gatePage(url, who) : null;
       if (goTo) return sendReply(res, new Reply({status: 302, location: goTo}));
-      return await sendStatic(res, url.pathname);
+      return await sendStatic(res, url.pathname, file => extraFor(file, req.headers.host, env));
     } catch (error) {
       if (res.headersSent) return res.end(); // 이미 응답을 쓰기 시작한 경우
       const message = error.status ? error.message : '처리 중 오류가 발생했습니다. 설정과 외부 서비스 상태를 확인하세요.';
@@ -188,7 +191,7 @@ async function readJsonBody(req, limit = BODY_LIMIT) {
   }
 }
 
-async function sendStatic(res, pathname) {
+async function sendStatic(res, pathname, extra = () => '') {
   const notFound = new ApiError(404, '페이지를 찾지 못했습니다.');
   let relative;
   try {
@@ -217,7 +220,7 @@ async function sendStatic(res, pathname) {
     ...BASE_HEADERS,
     // 글자 파일에만 문자 인코딩을 붙입니다 (글꼴·그림 같은 이진 파일에는 붙이지 않음).
     'Content-Type': /^(text\/|application\/(json|manifest\+json)|image\/svg)/.test(type) ? `${type}; charset=utf-8` : type,
-    'Content-Security-Policy': PAGE_POLICY + (PAGE_EXTRA[relative] || ''),
+    'Content-Security-Policy': PAGE_POLICY + extra(relative),
     // 로고 글꼴은 바뀌지 않는 파일이라 기기에 30일 둠: 매번 새로 받으면 느린 폰에서 로고가 다른 글꼴로 먼저 보였다가 바뀜
     ...(type === 'font/woff2' ? {'Cache-Control': 'public, max-age=2592000'} : {}),
   });

@@ -13,6 +13,7 @@ let share = null;   // 같이 쓰기 {own, owner, me, people, members, others, c
 let notice = null;  // 알림 {changes, alarms, devices, paused, list}
 let sources = null; // 하루 자료를 봐도 되는지 {asked: [{what, name, allowed}], share}
 let ai = null;      // 앱 안의 AI를 오늘 쓴 횟수 {used, max, all, allMax, left, full} (AI를 쓰는 앱만)
+let mapAt = null;   // 지도 화면을 띄울 하루의 다른 주소
 let open = null;
 let leaves = 0;
 let told = false;    // 알림이 꺼져 있다는 말은 한 번만
@@ -60,6 +61,7 @@ function show() {
   open = openMini(stage, id, {
     onTint: tint,
     share: () => share,
+    mapAt: () => mapAt,
     onGone: () => { open?.close(); $('mini-more').disabled = true; for (const sheet of document.querySelectorAll('dialog[open]')) sheet.close(); status('이제 볼 수 없는 앱이에요. 같이 쓰기가 끝났거나 만든 사람이 지웠어요.'); },
     onSeen: rev => markSeen(id, rev),
     onBroken: text => { $('mini-broken').hidden = false; $('mini-fix').hidden = app.own === false; // 고치는 것은 만든 사람만
@@ -204,7 +206,7 @@ function drawSources() {
 const fetchApp = () => getJson(`/api/mini/app?${new URLSearchParams({id})}`);
 async function start() {
   try {
-    ({app, share = null, sources = null, ai = null} = await fetchApp());
+    ({app, share = null, sources = null, ai = null, mapAt = null} = await fetchApp());
     drawAi();
     $('mini-name').textContent = app.name;
     document.title = `${app.name} · 하루`;
