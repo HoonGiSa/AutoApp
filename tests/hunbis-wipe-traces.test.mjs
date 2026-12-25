@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -46,9 +47,48 @@ test('records left behind by one-off agents are erased; the ones in use wait for
   assert.ok(logs.every(line => !line.includes(id(2))));
 });
 
+test('for a conversation agent only the record its deleted session used is erased', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'haru-wipe-'));
+  t.after(() => rmSync(home, {recursive: true, force: true}));
+  const agent = 'hunbis-0123456789';
+  const key = `agent:${agent}:openresponses-user:haru-c-1`;
+  const day = join(home, '.openclaw', 'agents', agent, 'agent', 'codex-home', 'sessions');
+  mkdirSync(day, {recursive: true});
+  for (const n of [1, 2]) writeFileSync(join(day, `rollout-x-${id(n)}.jsonl`), 'x');
+  mkdirSync(join(home, '.openclaw', 'state'), {recursive: true});
+  const db = new DatabaseSync(join(home, '.openclaw', 'state', 'openclaw.sqlite'));
+  db.exec('CREATE TABLE plugin_state_entries (plugin_id TEXT, namespace TEXT, entry_key TEXT, value_json TEXT)');
+  db.prepare("INSERT INTO plugin_state_entries VALUES ('codex', 'app-server-thread-bindings', ?, ?)").run(`session-key:${agent}:${createHash('sha256').update(key).digest('base64url')}`, JSON.stringify({binding: {threadId: id(1)}}));
+  db.close();
+  const deleted = [];
+  const wiper = createTraceWipe({home, codex: () => 'codex', execImpl: (program, args, options, done) => { deleted.push(args[2]); done(null); }, log: () => {}});
+  assert.equal(wiper.threadOf(agent, key), id(1));
+  assert.equal(wiper.threadOf(agent, `${key}2`), null);
+  assert.equal(await wiper.remove(agent, id(1)), true);
+  assert.deepEqual(deleted, [id(1)]);
+  assert.equal(await wiper.remove(agent, id(9)), true, '기록이 없으면 지울 것도 없음');
+  await assert.rejects(wiper.remove(agent, '../x'), /올바르지/);
+  await assert.rejects(wiper.remove('main', id(1)), /올바르지/);
+  assert.deepEqual(deleted, [id(1)]);
+});
+
+test('a long job may still be writing: fresh records of the worker are left for later', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'haru-wipe-'));
+  t.after(() => rmSync(home, {recursive: true, force: true}));
+  const agent = 'haru-work-0123456789';
+  const day = join(home, '.openclaw', 'agents', agent, 'agent', 'codex-home', 'sessions');
+  mkdirSync(day, {recursive: true});
+  writeFileSync(join(day, `rollout-x-${id(1)}.jsonl`), 'x');
+  const deleted = [];
+  const at = ms => createTraceWipe({home, codex: () => 'codex', now: () => Date.now() + ms, execImpl: (program, args, options, done) => { deleted.push(args[2]); done(null); }, log: () => {}});
+  assert.deepEqual(await at(0).wipe(agent), {gone: 0, left: 0});
+  assert.deepEqual(await at(31 * 60000).wipe(agent), {gone: 1, left: 0});
+  assert.deepEqual(deleted, [id(1)]);
+});
+
 test('agents with a running conversation are never touched', async () => {
   const {wipe} = createTraceWipe({home: 'Z:/없음', codex: () => { throw new Error('부르면 안 됨'); }});
-  for (const agent of ['hunbis-0123456789', 'haru-bg-0123456789', 'haru-work-0123456789', 'haru-ask-../../x', 'main']) await assert.rejects(wipe(agent), /한 번 쓰고/);
+  for (const agent of ['hunbis-0123456789', 'haru-ask-../../x', 'main']) await assert.rejects(wipe(agent), /한 번 쓰고/);
   assert.ok(ONE_OFF.test('haru-mini-0123456789'));
   assert.deepEqual(await wipe(ASK), {gone: 0, left: 0}, '기록이 없으면 아무 일도 없음');
   assert.equal(findCodex('Z:/없음'), null);

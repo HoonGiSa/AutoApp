@@ -28,7 +28,7 @@ export function createSessionForget({env = process.env, spawnImpl = spawn, log =
 
   // 아직 쓰는 중이라 남은 것이 있으면 30초·5분 뒤에 다시 (다음에 쓸 때까지 사진이 남아 있지 않게)
   async function wipe(agentId, again = [30_000, 300_000]) {
-    const {left} = await wiper.wipe(agentId).catch(error => { log(`미니앱 AI 기록 지우기 실패: ${error.message}`); return {left: 1}; });
+    const {left} = await wiper.wipe(agentId).catch(error => { log(`남은 기록 지우기 실패: ${error.message}`); return {left: 1}; });
     if (left && again.length) setTimeout(() => { queue = queue.then(() => wipe(agentId, again.slice(1))); }, again[0]).unref();
   }
 
@@ -36,11 +36,13 @@ export function createSessionForget({env = process.env, spawnImpl = spawn, log =
     if (!enabled) return Promise.resolve(false);
     const key = sessionKeyFor(agentId, session);
     queue = queue.then(async () => {
+      const thread = wiper.threadOf(agentId, key); // 세션을 지우면 연결도 없어지므로 먼저 읽음
       const {ok, out} = await runCli(['sessions', 'delete', key, '--agent', agentId, '--yes', '--json']);
       log(ok
         ? `하루 대화 삭제: ${agentId} ${session}`
         : `하루 대화 삭제 실패(답을 받기 전에 지운 대화면 정상): ${agentId} ${session}: ${out.replace(/\s+/g, ' ').trim().slice(0, 200)}`);
-      // 한 번 쓰고 버리는 비서는 코덱스·클로드 쪽에 남은 기록(사진까지)도 지움
+      // 오픈클로 밖(코덱스·클로드)에 남은 기록(사진까지)도 지움: 이 세션의 것, 한 번 쓰고 버리는 비서면 남은 것 모두
+      if (ok && thread) await wiper.remove(agentId, thread).then(gone => { if (!gone) log(`남은 기록 지우기 실패: ${agentId}`); }, error => log(`남은 기록 지우기 실패: ${error.message}`));
       if (ONE_OFF.test(agentId)) await wipe(agentId);
       return ok;
     });
