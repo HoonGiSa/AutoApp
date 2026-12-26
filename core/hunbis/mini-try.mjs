@@ -33,6 +33,8 @@ const host = (data, deny = false) => `<script>(() => {
     if (m.call === 'me') answer = {id: 'me00000001', name: '나'};
     if (m.call === 'people') answer = [{id: 'me00000001', name: '나'}, {id: 'you0000002', name: '가족'}];
     if (m.call === 'alarms') { if (m.arg?.items !== undefined) { bells = m.arg.items; window.__alarms.push(JSON.stringify(bells ?? null)); } answer = {items: bells, count: bells?.length || 0, on: true, next: null}; }
+    if (m.call === 'here') { if (deny) { setTimeout(() => postMessage({haru: 1, id: m.id, ok: false, error: '위치를 알 수 없어요. 휴대폰 설정에서 하루의 위치 권한을 켜 주세요.'}, '*'), 5); return; } answer = {lat: 37.5665, lng: 126.978, accuracy: 25}; }
+    if (m.call === 'addressAt') answer = {address: '서울 중구 세종대로 110', name: '시험 건물'};
     if (m.call === 'places') answer = [{name: '시험 식당', address: '서울 중구 세종대로 1', lat: 37.5563, lng: 126.9723, phone: '02-000-0000', category: '음식점', url: 'https://place.map.kakao.com/1'}, {name: '시험 카페 이름이 조금 긴 곳', address: '서울 중구 남대문로 2', lat: 37.5601, lng: 126.9768, category: '카페', url: 'https://place.map.kakao.com/2'}];
     if (m.call === 'ai') {
       const like = m.arg?.like; window.__ai.push(typeof m.arg?.text === 'string' && m.arg.text.trim() ? '' : '부탁할 글(첫 값)이 비어 있어요.');
@@ -155,7 +157,7 @@ export function createMiniTry({env = process.env, browser = findBrowser(env), sp
   function check(html, {hue = 'mint', data = null, head = ''} = {}) {
     if (!browser) return Promise.resolve(null);
     const datas = [['처음', null], ...(data === null ? [] : [['지금 내용으로', data]]),
-      ...(/\.\s*(?:weather|events|trips|arrivals|ai)\s*\(/.test(html) ? [['하루 자료나 AI의 답을 받지 못할 때', data, true]] : [])];
+      ...(/\.\s*(?:weather|events|trips|arrivals|ai|here)\s*\(/.test(html) ? [['하루 자료나 AI의 답을 받지 못할 때', data, true]] : [])];
     const work = queue.then(() => {
       let timer;
       return Promise.race([open(html, {hue, datas, head}), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), timeoutMs); })]).finally(() => clearTimeout(timer));

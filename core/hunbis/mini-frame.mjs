@@ -93,11 +93,11 @@ const BRIDGE = `<script>
   const videoId = text => { text = String(text || '').trim(); return /^[\\w-]{11}$/.test(text) ? text : (/(?:youtu\\.be\\/|[?&]v=|\\/(?:shorts|embed|live)\\/)([\\w-]{11})(?![\\w-])/.exec(text) || [])[1] || null; };
   // 지도: 자리는 유튜브와 같게 알리고, 핀·길은 따로 넘김. 같은 칸에 다시 부르면 바뀐 것만 다시 그림
   const maps = new Map();
-  const map = (box, {pins = [], center, zoom, path, onPin, onTap} = {}) => {
+  const map = (box, {pins = [], center, zoom, path, me, onPin, onTap} = {}) => {
     if (!maps.has(box)) maps.set(box, 'm' + (maps.size + 1));
     const key = maps.get(box);
     mapEvents.set(key, {onPin, onTap});
-    post({id: 0, call: 'map', arg: {key, set: JSON.parse(JSON.stringify({pins, center, zoom, path, tap: Boolean(onTap)}))}});
+    post({id: 0, call: 'map', arg: {key, set: JSON.parse(JSON.stringify({pins, center, zoom, path, me, tap: Boolean(onTap)}))}});
     places.set(box, key); watch(); later();
   };
   const video = (box, what) => { const id = videoId(what); if (id) places.set(box, id); else places.delete(box); watch(); later(); return id; };
@@ -154,6 +154,11 @@ const BRIDGE = `<script>
     const small = photos === undefined || photos === null ? undefined : await Promise.all([photos].flat().map(photo => shrink(photo)));
     return call('ai', {text, like, photos: small, tapped});
   };
+  // 두 곳 사이의 거리(m). 자리는 {lat, lng}
+  const distance = (a, b) => {
+    const rad = Math.PI / 180, dy = (b.lat - a.lat) * rad, dx = (b.lng - a.lng) * rad;
+    return Math.round(12742000 * Math.asin(Math.sqrt(Math.sin(dy / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dx / 2) ** 2)));
+  };
   const alarms = Object.freeze({set: (items, options) => call('alarms', {items, everyone: options?.everyone === true}), get: options => call('alarms', {everyone: options?.everyone === true})});
   const {chart} = (${chartKit})();
   window.haru = Object.freeze({
@@ -165,6 +170,7 @@ const BRIDGE = `<script>
     copy: text => call('copy', String(text)), share: text => call('share', String(text)), saveFile: (name, content) => call('saveFile', {name, content}),
     open: url => call('open', String(url)), vibrate: ms => call('vibrate', ms), awake: on => call('awake', on !== false),
     sound, video, videoId, map, places: (query, options) => call('places', {query, near: options?.near}),
+    here: () => call('here'), addressAt: spot => call('addressAt', {lat: spot?.lat, lng: spot?.lng}), distance,
   });
 })();
 </script>`;

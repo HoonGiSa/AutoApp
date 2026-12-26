@@ -6,10 +6,12 @@ import {ApiError} from '../errors.mjs';
 // - 일정·길은 개인적인 것이라 사람마다 앱마다 처음 한 번 허락을 받음(mini_grants). 날씨는 그냥 됨. 그 기능 권한이 없는 계정은 못 봄.
 // - 새 자료 길을 만들지 않고 기능 모듈의 것을 그대로 씀. 일정의 메모와 좌표·주소는 주지 않음(꼭 필요한 것만).
 // - 길은 저장한 것만: 아무 곳이나 찾게 하면 ODsay 하루 30회를 앱이 다 써 버림(저장한 길은 12시간 저장된 경로를 씀).
+// - 지금 내 위치(here, 2026-12-26): 허락만 여기서 보고, 위치는 폰의 하루 화면이 앱에 바로 건넴 — 서버는 좌표를 받지 않음. 앱이 열려 있을 때만.
 // 받은 일정을 앱이 같이 쓰는 내용에 적으려 할 때 묻는 것은 화면(public/hunbis/mini/host.js)이 함.
 
-export const NEEDS = {calendar: '내 일정', transit: '저장한 길'}; // 허락이 필요한 것
-const SOURCES = {weather: 'weather', events: 'calendar', trips: 'transit', arrivals: 'transit'}; // 부르는 이름 → 기능
+export const NEEDS = {calendar: '내 일정', transit: '저장한 길', location: '내 위치'};
+const SHARES = ['share', 'share-here']; // 같이 쓰는 앱에 내 일정·길 / 내 위치를 적어도 되는지 // 허락이 필요한 것
+const SOURCES = {weather: 'weather', events: 'calendar', trips: 'transit', arrivals: 'transit', here: 'location'}; // 부르는 이름 → 기능
 const KEEP_MS = {weather: 5 * 60e3, events: 10e3, trips: 10e3, arrivals: 20e3}; // 앱이 자주 불러도 같은 답 (실시간 도착도 20초)
 const EVENTS_MAX = 200;
 const pick = (from, keys) => Object.fromEntries(keys.filter(key => from?.[key] !== undefined && from[key] !== null).map(key => [key, from[key]]));
@@ -85,12 +87,13 @@ export function createMiniSources({store, modules = [], userData = () => () => n
   async function get(account, app, what, args = {}) {
     if (!Object.hasOwn(SOURCES, String(what))) throw new ApiError(400, '볼 수 없는 자료예요.');
     const feature = SOURCES[what];
-    if (!module(feature) || !canUse(account, feature)) throw new ApiError(403, '이 계정에서는 쓸 수 없는 자료예요.');
+    if (feature !== 'location' && (!module(feature) || !canUse(account, feature))) throw new ApiError(403, '이 계정에서는 쓸 수 없는 자료예요.');
     if (NEEDS[feature]) {
       const allowed = store.grants(app.id, account.id)[feature];
       if (allowed === undefined) return {ask: feature};
       if (!allowed) return {denied: NEEDS[feature]};
     }
+    if (what === 'here') return {value: true}; // 위치는 화면이 폰에서 직접
     const key = JSON.stringify([account.id, what, args]);
     const t = now();
     for (const [old, one] of kept) if (one.until <= t) kept.delete(old);
@@ -102,11 +105,11 @@ export function createMiniSources({store, modules = [], userData = () => () => n
     return {value: await kept.get(key).value};
   }
   function allow(account, app, what, yes) {
-    if (!Object.hasOwn(NEEDS, String(what)) && what !== 'share') throw new ApiError(400, '볼 수 없는 자료예요.');
+    if (!Object.hasOwn(NEEDS, String(what)) && !SHARES.includes(what)) throw new ApiError(400, '볼 수 없는 자료예요.');
     store.setGrant(app.id, account.id, what, yes === true);
     return stateOf(account, app);
   }
   // 메뉴의 '하루 자료' 칸: 이 앱이 물어본 적 있는 것만
-  const stateOf = (account, app) => { const grants = store.grants(app.id, account.id); return {asked: Object.entries(NEEDS).filter(([what]) => grants[what] !== undefined).map(([what, name]) => ({what, name, allowed: grants[what]})), share: grants.share === true}; };
+  const stateOf = (account, app) => { const grants = store.grants(app.id, account.id); return {asked: Object.entries(NEEDS).filter(([what]) => grants[what] !== undefined).map(([what, name]) => ({what, name, allowed: grants[what]})), share: grants.share === true, shareHere: grants['share-here'] === true}; };
   return {get, allow, stateOf};
 }

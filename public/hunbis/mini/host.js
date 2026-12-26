@@ -1,7 +1,7 @@
 // 미니앱을 가둬 돌리는 틀과 창구. 규칙은 core/hunbis/mini.mjs 맨 위, 미니앱 쪽 창구(window.haru)는 core/hunbis/mini-frame.mjs.
 // 미니앱은 이 창구로만 하루와 이야기합니다. 여기 없는 부름은 거절.
 import {getJson, postJson} from '/api.js';
-import {leaks, wordsOf} from '/hunbis/mini/leaks.js';
+import {leaks, leaksSpot, wordsOf} from '/hunbis/mini/leaks.js';
 import {createSync} from '/hunbis/mini/sync.js';
 
 const CALLS_PER_MINUTE = 240; // 고장 난 미니앱이 서버를 쉬지 않고 부르지 않게
@@ -49,7 +49,7 @@ const PHONE = {
   },
 };
 
-// options: onAi(남은 횟수, 다 썼다는 글) AI를 썼거나 한도에 걸림, onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak() 같이 쓰는 앱에 내 일정을 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기, mapAt() 지도 화면을 띄울 하루의 다른 주소
+// options: onAi(남은 횟수, 다 썼다는 글) AI를 썼거나 한도에 걸림, onAllow(기능) 하루 자료를 봐도 되는지 묻기 → true·false, onLeak('share'·'share-here') 같이 쓰는 앱에 내 일정·내 위치를 적어도 되는지 → true·false, share() 같이 쓰는 사람들 {me, people}, onSeen(rev) 여기까지 봤음, onGone(글) 이제 볼 수 없는 앱, onTint(색) 앱의 바탕색(위쪽 막대가 따라감), onBroken(글) 앱이 잡지 못한 오류, onLeave() 바깥으로 나가려다 막힘, onEdited() 앱 화면 자체가 바뀜, onError(글) 저장 실패, onNoPush(상태) 알림을 걸었는데 이 사람에게는 안 울림, openLink(주소) 링크 열기, mapAt() 지도 화면을 띄울 하루의 다른 주소
 export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGone = () => {}, share = () => null, onBroken = () => {}, onLeave = () => {}, onEdited = () => {}, onError = () => {}, onNoPush = () => {}, onAllow = async () => false, onLeak = async () => false, onAi = () => {}, openLink = () => false, mapAt = () => null} = {}) {
   const query = extra => new URLSearchParams({id, ...extra});
   const frame = document.createElement('iframe');
@@ -133,7 +133,8 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
   const given = new Set(); // 이 앱에 건넨 내 일정·길의 말
   const asking = new Map();
   let last = null;         // 앱이 마지막으로 받았거나 저장한 내용
-  let shareOk = false;
+  const spots = [];        // 이 앱에 건넨 내 위치
+  const shareOk = new Set();
   async function source({what, args} = {}) {
     const get = () => postJson('/api/mini/source', {id, what, args});
     let got = await get();
@@ -159,14 +160,27 @@ export function openMini(place, id, {onTint = () => {}, onSeen = () => {}, onGon
     }
   }
   async function guard(value) {
-    if (shareOk || (share()?.people?.length || 1) < 2 || !leaks(given, last, value)) return;
-    if (!await onLeak()) throw new Error('내 일정이 들어 있어 저장하지 않았어요.');
-    shareOk = true;
+    if ((share()?.people?.length || 1) < 2) return;
+    for (const [what, found, name] of [['share', () => leaks(given, last, value), '내 일정이'], ['share-here', () => leaksSpot(spots, last, value), '내 위치가']]) {
+      if (shareOk.has(what) || !found()) continue;
+      if (!await onLeak(what)) throw new Error(`${name} 들어 있어 저장하지 않았어요.`);
+      shareOk.add(what);
+    }
+  }
+  // 지금 내 위치: 허락을 확인한 뒤 폰에서 바로 앱에 건넴 (하루 서버로는 안 보냄)
+  async function here() {
+    if (!navigator.geolocation) throw new Error('이 기기에서는 위치를 알 수 없어요.');
+    await source({what: 'here'});
+    const {coords} = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, error => reject(new Error(error.code === 1 ? '휴대폰에서 하루의 위치 사용이 꺼져 있어요. 휴대폰 설정에서 하루(또는 브라우저)의 위치 권한을 켜 주세요.' : '지금 위치를 잡지 못했어요. 잠시 후 다시 해 주세요.')), {enableHighAccuracy: true, timeout: 15000, maximumAge: 15000}));
+    const spot = {lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy)};
+    if (spots.length < 50) spots.push(spot);
+    return spot;
   }
 
   const calls = {
     ...PHONE,
-    source, ai,
+    source, ai, here,
+    addressAt: async ({lat, lng} = {}) => (await postJson('/api/mini/address', {id, lat, lng})).found,
     places: async ({query, near} = {}) => (await postJson('/api/mini/places', {id, query, near})).places,
     load: async () => { last = await sync.load(); return last; },
     people: async () => share()?.people || [],

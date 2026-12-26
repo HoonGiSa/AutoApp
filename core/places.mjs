@@ -20,6 +20,16 @@ export async function searchPlaces({query, kind = 'keyword', size = 10, near = n
   }));
 }
 
+// 좌표 → 주소 (미니앱의 '지금 여기'). 없으면 null
+export async function addressAt({lat, lng, env = process.env, fetchJson}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new ApiError(400, '위치가 올바르지 않아요.');
+  const endpoint = new URL('https://dapi.kakao.com/v2/local/geo/coord2address.json');
+  endpoint.search = new URLSearchParams({x: String(lng), y: String(lat)}).toString();
+  const [found] = (await fetchJson(endpoint, {Authorization: `KakaoAK ${requireEnv('KAKAO_REST_API_KEY', env)}`})).documents || [];
+  if (!found) return null;
+  return {address: found.road_address?.address_name || found.address?.address_name || '', ...(found.road_address?.building_name ? {name: found.road_address.building_name} : {})};
+}
+
 // 장소 이름이나 주소 하나를 좌표로 바꿉니다 (하루 도구용). 키워드로 먼저, 없으면 주소로 찾습니다. 못 찾으면 null.
 export async function findPlace(query, {env = process.env, fetchJson} = {}) {
   if (!query) return null;

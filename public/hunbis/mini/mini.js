@@ -75,7 +75,7 @@ function show() {
     onEdited: () => { toast('앱이 새로 바뀌었어요.'); start(); },
     onError: text => toast(text),
     onAllow: async what => {
-      const yes = await ask({title: `${SOURCE[what].name}을 보여 줄까요?`, text: `'${app.name}' 앱이 ${SOURCE[what].text} 보기만 하고 바꾸지는 못해요.${withOthers() ? ' 같이 쓰는 사람에게는 각자 자기 것이 보여요.' : ''} 나중에 ⋯ 메뉴에서 바꿀 수 있어요.`, yes: '보여 주기', no: '안 보여 주기'});
+      const yes = await ask({title: `${SOURCE[what].title} 보여 줄까요?`, text: `'${app.name}' 앱이 ${SOURCE[what].text}${withOthers() && what !== 'location' ? ' 같이 쓰는 사람에게는 각자 자기 것이 보여요.' : ''} 나중에 ⋯ 메뉴에서 바꿀 수 있어요.`, yes: '보여 주기', no: '안 보여 주기'});
       await allow(what, yes);
       return yes;
     },
@@ -86,10 +86,11 @@ function show() {
       else if (!ai.left) toast(`방금 것으로 ${ai.full === 'app' ? `이 앱의 오늘 AI ${ai.max}번` : `오늘 AI ${ai.allMax}번`}을 다 썼어요. 밤 12시에 다시 채워져요.`);
       else if (ai.left <= 3) toast(`오늘 이 앱에서 AI를 ${ai.left}번 더 쓸 수 있어요.`);
     },
-    onLeak: async () => {
-      if (sources?.share) return true;
-      const yes = await ask({title: '내 일정을 같이 쓰는 앱에 적을까요?', text: `앱이 내 일정이나 길에 있는 글을 저장하려고 해요. 저장하면 같이 쓰는 ${withOthers()}명도 볼 수 있어요.`, yes: '적기', no: '적지 않기'});
-      if (yes) await allow('share', true);
+    onLeak: async what => {
+      const spot = what === 'share-here';
+      if (spot ? sources?.shareHere : sources?.share) return true;
+      const yes = await ask({title: `${spot ? '내 위치를' : '내 일정을'} 같이 쓰는 앱에 적을까요?`, text: `앱이 ${spot ? '지금 내 위치를' : '내 일정이나 길에 있는 글을'} 저장하려고 해요. 저장하면 같이 쓰는 ${withOthers()}명도 볼 수 있어요.`, yes: '적기', no: '적지 않기'});
+      if (yes) await allow(what, true);
       return yes;
     },
     onNoPush: () => { if (!told) toast('알림은 걸었지만 지금은 울리지 않아요. ⋯ 메뉴의 알림을 확인해 주세요.'); told = true; },
@@ -181,18 +182,20 @@ $('mini-ai').addEventListener('click', async () => {
 
 // 하루 자료(내 일정·저장한 길): 앱이 물어본 적 있는 것만 메뉴에서 켜고 끔
 const SOURCE = {
-  calendar: {name: '내 일정', text: '내 캘린더 일정(제목·시간·장소)을 보려고 해요.', hint: '제목·시간·장소를 봐요. 바꾸지는 못해요.'},
-  transit: {name: '저장한 길', text: '대중교통에 저장한 길과 도착 정보를 보려고 해요.', hint: '길 이름과 실시간 도착 정보를 봐요.'},
+  calendar: {title: '내 일정을', text: '내 캘린더 일정(제목·시간·장소)을 보려고 해요. 보기만 하고 바꾸지는 못해요.', hint: '제목·시간·장소를 봐요. 바꾸지는 못해요.'},
+  transit: {title: '저장한 길을', text: '대중교통에 저장한 길과 도착 정보를 보려고 해요. 보기만 하고 바꾸지는 못해요.', hint: '길 이름과 실시간 도착 정보를 봐요.'},
+  location: {title: '내 위치를', text: '지금 내 위치를 보려고 해요. 앱을 열어 둔 동안에만 보고, 앱에 저장하지 않으면 남지 않아요.', hint: '앱을 열어 둔 동안에만 봐요. 앱에 저장하지 않으면 남지 않아요.'},
   share: {hint: '끄면 앱이 내 일정을 저장하려 할 때 다시 물어봐요.'},
+  'share-here': {hint: '끄면 앱이 내 위치를 저장하려 할 때 다시 물어봐요.'},
 };
 async function allow(what, yes) { ({sources} = await postJson('/api/mini/allow', {id, what, yes})); }
 function drawSources() {
-  const list = [...(sources?.asked || []), ...(sources?.share ? [{what: 'share', name: '내 일정을 이 앱에 적기', allowed: true}] : [])];
+  const list = [...(sources?.asked || []), ...(sources?.share ? [{what: 'share', name: '내 일정을 이 앱에 적기', allowed: true}] : []), ...(sources?.shareHere ? [{what: 'share-here', name: '내 위치를 이 앱에 적기', allowed: true}] : [])];
   $('menu-sources').hidden = !list.length;
   $('menu-sources').replaceChildren(...list.map(one => {
     const row = Object.assign(document.createElement('label'), {className: 'row'});
     const text = Object.assign(document.createElement('span'), {className: 'row-text'});
-    text.append(Object.assign(document.createElement('strong'), {textContent: one.what === 'share' ? one.name : `${one.name} 보기`}), Object.assign(document.createElement('small'), {textContent: SOURCE[one.what].hint}));
+    text.append(Object.assign(document.createElement('strong'), {textContent: one.what.startsWith('share') ? one.name : `${one.name} 보기`}), Object.assign(document.createElement('small'), {textContent: SOURCE[one.what].hint}));
     const box = Object.assign(document.createElement('input'), {type: 'checkbox', className: 'switch', checked: one.allowed});
     box.addEventListener('change', async () => {
       try { await allow(one.what, box.checked); show(); } catch (error) { toast(error.message); } // 앱을 다시 열어 바로 적용

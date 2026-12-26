@@ -37,10 +37,10 @@ function mapScript(parents) {
   let drawn = [];
   let line = null;
   let shown = ''; // 핀 자리가 그대로면 보던 자리를 움직이지 않음
-  function draw({pins = [], center, zoom, path, tap} = {}) {
+  function draw({pins = [], center, zoom, path, me, tap} = {}) {
     const at = one => new kakao.maps.LatLng(one.lat, one.lng);
     const list = (Array.isArray(pins) ? pins : []).filter(near).slice(0, 300);
-    map ||= new kakao.maps.Map(box, {center: at(near(center) ? center : list[0] || {lat: 37.5665, lng: 126.978}), level: 5});
+    map ||= new kakao.maps.Map(box, {center: at(near(center) ? center : list[0] || (near(me) && me) || {lat: 37.5665, lng: 126.978}), level: 5});
     if (!map.haru) {
       map.haru = true;
       map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
@@ -60,16 +60,18 @@ function mapScript(parents) {
       mark.addEventListener('click', event => { event.stopPropagation(); say({pin: String(pin.id ?? i)}); });
       return new kakao.maps.CustomOverlay({map, position: at(pin), content: mark, yAnchor: 1.15, zIndex: pin.on ? 9 : 1, clickable: true});
     });
+    if (near(me)) { const dot = document.createElement('i'); dot.className = 'me'; dot.title = '내 위치'; drawn.push(new kakao.maps.CustomOverlay({map, position: at(me), content: dot, yAnchor: .5, zIndex: 2})); }
     line?.setMap(null);
     const way = path === true ? list : Array.isArray(path) ? path.filter(near).slice(0, 2000) : [];
     line = way.length > 1 ? new kakao.maps.Polyline({map, path: way.map(at), strokeWeight: 4, strokeColor: '#3a6fd8', strokeOpacity: .85}) : null;
-    const now = JSON.stringify([list.map(one => [one.lat, one.lng]), center, zoom]);
+    const now = JSON.stringify([list.map(one => [one.lat, one.lng]), center, zoom, near(me) && [me.lat.toFixed(3), me.lng.toFixed(3)]]); // 내 위치는 100m쯤 움직였을 때만 다시 맞춤
     if (now === shown) return;
     shown = now;
+    const all = near(me) ? [...list, me] : list; // 핀과 내 위치가 함께 보이게
     const level = Math.min(Math.max(Math.round(Number(zoom) || 5), 1), 14);
     if (near(center)) { map.setLevel(level); map.setCenter(at(center)); }
-    else if (list.length > 1) { const all = new kakao.maps.LatLngBounds(); for (const one of list) all.extend(at(one)); map.setBounds(all, 60, 50, 30, 50); }
-    else if (list.length) { map.setLevel(Number(zoom) ? level : 4); map.setCenter(at(list[0])); }
+    else if (all.length > 1) { const bounds = new kakao.maps.LatLngBounds(); for (const one of all) bounds.extend(at(one)); map.setBounds(bounds, 60, 50, 30, 50); }
+    else if (all.length) { map.setLevel(Number(zoom) ? level : 4); map.setCenter(at(all[0])); }
   }
   if (!window.kakao?.maps) { fail('지도를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); return; }
   kakao.maps.load(() => {
@@ -81,6 +83,7 @@ function mapScript(parents) {
 
 const STYLE = `html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}#map.off{display:grid;place-items:center;padding:20px;box-sizing:border-box;font:14px sans-serif;color:#666;background:#eee;text-align:center}
 .pin{--pin:#ffffff;display:flex;align-items:center;gap:5px;max-width:170px;padding:5px 10px 5px 7px;border:1.5px solid #fff;border-radius:18px;background:var(--pin);color:#222;font:600 13px/1.2 -apple-system,'Noto Sans KR',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer}
+.me{display:block;width:16px;height:16px;border:3px solid #fff;border-radius:50%;background:#2f7bf6;box-shadow:0 0 0 6px rgba(47,123,246,.25),0 1px 4px rgba(0,0,0,.4)}
 .pin b{font-size:16px;font-weight:400}.pin span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:1px 0}.pin b:only-child{margin-right:-3px}.pin.on{border-color:#222;transform:scale(1.12)}`;
 
 export function mapPage(host, env = process.env) {

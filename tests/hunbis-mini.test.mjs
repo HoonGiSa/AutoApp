@@ -19,7 +19,7 @@ import {copyName} from '../core/hunbis/mini-share.mjs';
 import {FRAME_POLICY, framePage, framePolicy, TOKENS} from '../core/hunbis/mini-frame.mjs';
 import {sampleSources} from '../core/hunbis/mini-sources.mjs';
 import {ORDER_KEY, readOrder, sortApps, writeOrder} from '../public/hunbis/mini/order.js';
-import {leaks, wordsOf} from '../public/hunbis/mini/leaks.js';
+import {leaks, leaksSpot, wordsOf} from '../public/hunbis/mini/leaks.js';
 import {createSync} from '../public/hunbis/mini/sync.js';
 import {renderMarkdown} from '../public/hunbis/markdown.js';
 import {plainText} from '../public/hunbis/voice-rules.js';
@@ -556,6 +556,25 @@ test('the map lives on another Haru address and can reach nothing but Kakao', ()
   assert.ok(!body.includes('k"<x>') && body.includes('k%22%3Cx%3E'));
   assert.notEqual(mapPage('haru.tail1.ts.net:8443', env).headers['Content-Security-Policy'], headers['Content-Security-Policy'], '열 때마다 다른 표시');
   assert.equal(mapPage('localhost:4317', env).headers['Content-Security-Policy'].includes("frame-ancestors 'none'"), true);
+});
+
+test('my location: only a yes is kept on the server, and writing it into a shared app is noticed', async () => {
+  const t = setup();
+  const id = t.mini.store.create({userId: t.me.id, name: '산책', about: '', emoji: '', hue: 'mint', guide: '', html: HTML});
+  const see = () => t.post('/api/mini/source', {id, what: 'here'});
+  assert.deepEqual(await see(), {ask: 'location'});
+  t.post('/api/mini/allow', {id, what: 'location', yes: true});
+  assert.deepEqual(await see(), {value: true}, '좌표는 서버를 거치지 않음');
+  assert.deepEqual(t.get('/api/mini/app', {id}).sources.asked, [{what: 'location', name: '내 위치', allowed: true}]);
+  t.post('/api/mini/allow', {id, what: 'location', yes: false});
+  assert.deepEqual(await see(), {denied: '내 위치'});
+  assert.equal(t.post('/api/mini/allow', {id, what: 'share-here', yes: true}).sources.shareHere, true);
+  const spots = [{lat: 37.56651, lng: 126.97802}];
+  assert.equal(leaksSpot(spots, {items: []}, {items: [{where: [126.978, 37.5665]}]}), true, '이름이 달라도, 조금 줄여 적어도');
+  assert.equal(leaksSpot(spots, null, {items: [{lat: '37.56651', lng: '126.97802'}]}), true);
+  assert.equal(leaksSpot(spots, null, {items: [{lat: 37.57, lng: 126.99}]}), false);
+  assert.equal(leaksSpot(spots, {a: [37.56651, 126.97802]}, {a: [37.56651, 126.97802], b: 1}), false, '전부터 있던 것');
+  assert.equal(leaksSpot([], null, {lat: 37.56651, lng: 126.97802}), false);
 });
 
 test('places are found by name, near a spot if given, and remembered for a while', async () => {
